@@ -49,7 +49,7 @@ export const demoFetch: typeof fetch = async (input, init) => {
     return new Response(null, {status: 403});
   const json = (data: unknown) => new Response(JSON.stringify(data), {headers: {'Content-Type': 'application/json'}});
   if (url.pathname === '/api/server/version') return json({major: 3});
-  if (url.pathname === '/api/albums') return json([{id: albumId, albumName: 'Demo landscapes', assetCount: 3}]);
+  if (url.pathname === '/api/albums') return json([{id: albumId, albumName: 'Demo landscapes', assetCount: 3, albumThumbnailAssetId: photoIds[0]}]);
   if (url.pathname === '/api/search/metadata' && init?.method === 'POST') {
     const body = JSON.parse(String(init.body));
     if (body.albumIds?.[0] !== albumId) return new Response(null, {status: 404});

@@ -13,7 +13,40 @@ else
   vega virtual-device start
 fi
 vega device list
-vega run-app "$vpkg" "$component" -d VirtualDevice
+# Allow guest services and VDA transport to settle, not just the initial boot.
+ready=0
+for attempt in {1..12}; do
+  if timeout 15 vega exec vda wait-for-device &&
+     timeout 10 vega exec vda shell echo IMMICH_VVD_READY | tr -d '\r' | grep -Fxq IMMICH_VVD_READY; then
+    ready=$((ready+1))
+    [[ "$ready" -lt 3 ]] || break
+  else
+    ready=0
+  fi
+  sleep 5
+done
+if [[ "$ready" -lt 3 ]]; then
+  echo "INFRASTRUCTURE FAILURE: VDA transport did not remain ready." >&2
+  exit 2
+fi
+# Retry only explicit transport failures during installation, never a runtime crash.
+for attempt in 1 2 3; do
+  if output="$(timeout 60 vega run-app "$vpkg" "$component" -d VirtualDevice 2>&1)"; then
+    printf '%s\n' "$output"
+    break
+  fi
+  printf '%s\n' "$output" >&2
+  if ! grep -Eiq 'device offline|transport offline|error: closed' <<<"$output"; then
+    echo "INSTALL/LAUNCH FAILURE: non-transport error" >&2
+    exit 3
+  fi
+  if [[ "$attempt" == 3 ]]; then
+    echo "INFRASTRUCTURE FAILURE: repeated transport loss during installation" >&2
+    exit 2
+  fi
+  sleep 10
+  timeout 30 vega exec vda wait-for-device || exit 2
+done
 # CLI may report "not running" with exit code zero. Require exact membership
 # in the running-app list at multiple checkpoints.
 diagnostics() {
@@ -30,7 +63,7 @@ for delay in 2 6 15; do
   fi
   printf '%s\n' "$running"
   if ! printf '%s\n' "$running" | tr -d '\r' | grep -Fxq "$component"; then
-    echo "FAIL: $component is absent from the running-app list" >&2
+    echo "RUNTIME FAILURE: $component is absent from the running-app list" >&2
     vega device is-app-running --device VirtualDevice --appName "$component" || true
     diagnostics
     exit 1

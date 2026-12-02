@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
+set -euo pipefail
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+scratch="$(mktemp -d)"
+trap 'rm -rf "$scratch"' EXIT
+mkdir -p "$scratch/bin"
+cat > "$scratch/bin/vega" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$1 $2" == "project generate" ]]; then
+  while [[ $# -gt 0 ]]; do
+    if [[ "$1" == "--outputDir" ]]; then target="$2"; shift; fi
+    shift
+  done
+  mkdir -p "$target/src"
+  echo '{}' > "$target/package.json"
+  touch "$target/manifest.toml"
+  if [[ "$LAYOUT" == "root" ]]; then
+    echo 'export default function App() {}' > "$target/App.tsx"
+  else
+    echo 'export default function App() {}' > "$target/src/App.tsx"
+  fi
+elif [[ "$*" == "project update-manifest --os-min 2.0 --os-version 2.0" ]]; then
+  printf '[os.version]\nmin = "2.0"\ntarget = "2.0"\n' > manifest.toml
+else
+  exit 1
+fi
+STUB
+chmod +x "$scratch/bin/vega"
+export PATH="$scratch/bin:$PATH"
+for LAYOUT in root src; do
+  export LAYOUT
+  project="$scratch/$LAYOUT"
+  mkdir -p "$project/scripts"
+  cp "$repo/scripts/prepare-vega.sh" "$project/scripts/"
+  cp -R "$repo/src" "$project/"
+  bash "$project/scripts/prepare-vega.sh"
+  target="$project/.vega-local/ImmichVegaTV"
+  test -f "$target/immich-app/ImmichApp.tsx"
+  test -f "$target/immich-app/immich/demo.ts"
+  test -f "$target/App.original.txt"
+  if [[ "$LAYOUT" == "root" ]]; then
+    grep -Fx "export {default} from './immich-app/ImmichApp';" "$target/App.tsx"
+  else
+    grep -Fx "export {default} from '../immich-app/ImmichApp';" "$target/src/App.tsx"
+  fi
+  if bash "$project/scripts/prepare-vega.sh"; then
+    echo "Expected existing-project protection to fail." >&2; exit 1
+  fi
+done
+echo "Bootstrap stub checks passed (not a native SDK build)."

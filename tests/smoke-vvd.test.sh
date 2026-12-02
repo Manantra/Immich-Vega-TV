@@ -15,7 +15,7 @@ case "$1 $2" in
     printf '%s\n' com.amazon.keplerlauncherapp.main
     if [[ "${TEST_EXIT:-0}" == 0 ]]; then printf '%s\n' com.manantra.immichvegatv.main; fi
     ;;
-  'device run-cmd') echo 'synthetic diagnostic';;
+  'exec vda') echo 'synthetic diagnostic';;
   *) exit 1;;
 esac
 STUB

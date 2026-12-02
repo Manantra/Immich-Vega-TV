@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// In-process synthetic fixture. No fetch(), network connection or personal data.
+const albumId = '12345678-1234-4234-8234-123456789001';
+const photoIds = [
+  '12345678-1234-4234-8234-123456789002',
+  '12345678-1234-4234-8234-123456789003',
+  '12345678-1234-4234-8234-123456789004',
+];
+const names = ['Sunset (synthetic).png', 'Mountains (synthetic).png', 'Ocean (synthetic).png'];
+function u32(n: number) {
+  return [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+}
+function chunk(type: string, data: number[]) {
+  const bytes = [...type].map(c => c.charCodeAt(0)).concat(data);
+  let crc = -1;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let b = 0; b < 8; b++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+  }
+  return [...u32(data.length), ...bytes, ...u32(~crc)];
+}
+export function syntheticPng(index: number): Uint8Array {
+  // Tiny original landscape test fixture; PNG with a single uncompressed DEFLATE block.
+  const w = 96, h = 54;
+  const raw: number[] = [];
+  const skies = [[250, 140, 80], [115, 165, 205], [60, 170, 190]];
+  const sky = skies[index % skies.length];
+  for (let y = 0; y < h; y++) {
+    raw.push(0);
+    for (let x = 0; x < w; x++) {
+      const ridge = 32 + Math.sin(x / 8 + index) * 5 + Math.cos(x / 17) * 5;
+      const isGround = y > ridge;
+      const sun = (x - 65) ** 2 + (y - 15) ** 2 < 64;
+      raw.push(...(isGround ? [25 + y, 65 + y, 85 + index * 30] :
+        sun ? [255, 235, 155] : sky.map(c => Math.max(0, c - y))));
+    }
+  }
+  let a = 1, b = 0;
+  for (const byte of raw) { a = (a + byte) % 65521; b = (b + a) % 65521; }
+  const len = raw.length;
+  const zlib = [0x78, 0x01, 0x01, len & 255, len >>> 8, (~len) & 255, ((~len) >>> 8) & 255, ...raw, ...u32((b << 16) | a)];
+  return new Uint8Array([137,80,78,71,13,10,26,10,
+    ...chunk('IHDR', [...u32(w), ...u32(h), 8, 2, 0, 0, 0]),
+    ...chunk('IDAT', zlib), ...chunk('IEND', [])]);
+}
+export const demoFetch: typeof fetch = async (input, init) => {
+  const url = new URL(String(input));
+  if (url.origin !== 'https://demo.invalid' || new Headers(init?.headers).get('x-api-key') !== 'demo-only')
+    return new Response(null, {status: 403});
+  const json = (data: unknown) => new Response(JSON.stringify(data), {headers: {'Content-Type': 'application/json'}});
+  if (url.pathname === '/api/server/version') return json({major: 3});
+  if (url.pathname === '/api/albums') return json([{id: albumId, albumName: 'Demo landscapes', assetCount: 3}]);
+  if (url.pathname === '/api/search/metadata' && init?.method === 'POST') {
+    const body = JSON.parse(String(init.body));
+    if (body.albumIds?.[0] !== albumId) return new Response(null, {status: 404});
+    return json({assets: {items: photoIds.map((id, i) => ({id, type: 'IMAGE', originalFileName: names[i]})), nextPage: null}});
+  }
+  for (let i = 0; i < photoIds.length; i++) {
+    if (url.pathname === '/api/assets/' + photoIds[i] + '/thumbnail')
+      return new Response(syntheticPng(i), {headers: {'Content-Type': 'image/png'}});
+  }
+  return new Response(null, {status: 404});
+};

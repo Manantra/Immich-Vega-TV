@@ -14,8 +14,25 @@ else
 fi
 vega device list
 vega run-app "$vpkg" "$component" -d VirtualDevice
-# Allow startup to settle before the running-app probe. This is not a UI test.
-sleep 8
-vega device is-app-running --device VirtualDevice --appName "$component"
-vega device running-apps --device VirtualDevice
+# CLI may report "not running" with exit code zero. Require exact membership
+# in the running-app list at multiple checkpoints.
+diagnostics() {
+  echo "Capturing application-filtered device logs" >&2
+  timeout 30 vega device run-cmd --device VirtualDevice --command "loggingctl log -v com.manantra.immichvegatv" || true
+}
+for delay in 2 6 15; do
+  sleep "$delay"
+  if ! running="$(vega device running-apps --device VirtualDevice)"; then
+    diagnostics
+    exit 1
+  fi
+  printf '%s\n' "$running"
+  if ! printf '%s\n' "$running" | tr -d '\r' | grep -Fxq "$component"; then
+    echo "FAIL: $component is absent from the running-app list" >&2
+    vega device is-app-running --device VirtualDevice --appName "$component" || true
+    diagnostics
+    exit 1
+  fi
+done
+echo "PASS: app process remained running at all three checkpoints."
 echo "Check the visible app and the offline smoke-test checklist in docs/VEGA_SETUP.md."

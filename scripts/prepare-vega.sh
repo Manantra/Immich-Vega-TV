@@ -5,6 +5,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 target="$root/.vega-local/ImmichVegaTV"
 command -v vega >/dev/null || { echo "Install Vega SDK 2.0 first." >&2; exit 1; }
 command -v node >/dev/null || { echo "Install Node.js first." >&2; exit 1; }
+command -v ffmpeg >/dev/null || { echo "Install FFmpeg with libx264 support first." >&2; exit 1; }
 if [[ -e "$target" ]]; then
   echo "Refusing to overwrite $target. Move it aside or remove it manually after backing up changes." >&2
   exit 1
@@ -46,4 +47,6 @@ for (const field of ['dependencies', 'overrides']) {
 fs.writeFileSync('package.json', JSON.stringify(p, null, 2) + '\n');
 NODE
 vega project update-manifest --os-min 2.0 --os-version 2.0
-echo "Prepared $target. Inspect the generated manifest, then run npm install and npm run build:app in that directory."
+node "$root/scripts/configure-media.cjs"
+bash "$root/scripts/generate-demo-video.sh" "$target/assets/immich-demo.mp4"
+echo "Prepared $target. Inspect the generated manifest and Babel media configuration (see docs/VEGA_SETUP.md), then run npm install and npm run build:app in that directory."

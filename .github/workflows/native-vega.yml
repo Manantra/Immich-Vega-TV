@@ -7,6 +7,7 @@ on:
     paths:
       - .github/workflows/native-vega.yml
       - scripts/verify-packages.sh
+      - scripts/typecheck-native.sh
 permissions:
   contents: read
 concurrency:
@@ -47,8 +48,11 @@ jobs:
           vega --version
           bash scripts/build-native.sh
       - name: TypeScript diagnostics (SDK declarations)
+        id: sdk_types
         continue-on-error: true
         run: bash scripts/typecheck-native.sh .vega-local/ImmichVegaTV
+      - name: Report SDK typecheck outcome
+        run: echo 'SDK TypeScript check - ${{ steps.sdk_types.outcome }}' >> "$GITHUB_STEP_SUMMARY"
       - name: Verify actual VPKG contents
         run: |
           if [[ -f "$HOME/vega/env" ]]; then source "$HOME/vega/env"; fi

@@ -6,6 +6,7 @@ on:
       - feature/immich-photo-mvp
     paths:
       - .github/workflows/native-vega.yml
+      - scripts/verify-packages.sh
 permissions:
   contents: read
 concurrency:

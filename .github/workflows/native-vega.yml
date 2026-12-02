@@ -18,7 +18,7 @@ jobs:
     env:
       NONINTERACTIVE: 'true'
       SKIP_VVD_INSTALL: 'true'
-      VEGA_SDK_VERSION: '2.0.10945'
+      VEGA_SDK_VERSION: '2.0.13377'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,7 +33,10 @@ jobs:
       - name: Install pinned Vega SDK
         run: |
           curl -fsSL https://sdk-installer.vega.labcollab.net/get_vvm.sh -o "$RUNNER_TEMP/get_vvm.sh"
-          bash "$RUNNER_TEMP/get_vvm.sh"
+          SKIP_SDK_INSTALL=true bash "$RUNNER_TEMP/get_vvm.sh"
+          export PATH="$HOME/vega/bin:$PATH"
+          vega sdk list-remote
+          vega sdk install "$VEGA_SDK_VERSION" --non-interactive
           echo "$HOME/vega/bin" >> "$GITHUB_PATH"
       - name: Generate and compile native application
         run: |

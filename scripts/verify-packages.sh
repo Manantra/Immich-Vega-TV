@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Inspect actual release packages with the official VPT tool.
+set -euo pipefail
+project="$(realpath "${1:?Usage: bash scripts/verify-packages.sh PROJECT_DIR}")"
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+fixture="$project/assets/immich-demo.mp4"
+[[ -s "$fixture" ]] || { echo "Missing source video fixture" >&2; exit 1; }
+scratch="$(mktemp -d)"
+trap 'rm -rf "$scratch"' EXIT
+failed=0
+for arch in aarch64 armv7 x86_64; do
+  pkg="$project/build/$arch-release/immichvegatv_$arch.vpkg"
+  [[ -s "$pkg" ]] || { echo "Missing $arch package" >&2; exit 1; }
+  dest="$scratch/$arch"
+  mkdir -p "$dest"
+  vega exec vpt info "$pkg"
+  vega exec vpt show-contents "$pkg"
+  vega exec vpt unpack "$pkg" --dest-path "$dest"
+  python3 "$root/scripts/main-component.py" "$dest/manifest.toml"
+  if [[ ! -s "$dest/assets/immich-demo.mp4" ]]; then
+    echo "Missing assets/immich-demo.mp4 in $arch package" >&2
+    find "$dest" -type f -name '*.mp4' -print
+    failed=1
+    continue
+  fi
+  if ! cmp "$fixture" "$dest/assets/immich-demo.mp4"; then
+    echo "Packaged video differs from source in $arch" >&2
+    failed=1
+    continue
+  fi
+  codec="$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of default=nw=1:nk=1 "$dest/assets/immich-demo.mp4")"
+  [[ "$codec" == h264 ]] || { echo "Unexpected video codec: $codec" >&2; exit 1; }
+  sha256sum "$pkg"
+  echo "Verified $arch: manifest entry point, bundled MP4 and H.264 stream."
+done
+exit "$failed"

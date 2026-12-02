@@ -7,6 +7,7 @@ on:
     paths:
       - .github/workflows/virtual-vega.yml
       - scripts/smoke-vvd.sh
+      - scripts/configure-media.cjs
 permissions:
   contents: read
 concurrency:
@@ -63,7 +64,10 @@ jobs:
       - name: Capture runtime diagnostics
         if: failure()
         run: |
-          if command -v vega >/dev/null; then timeout 30 vega device run-cmd --device VirtualDevice --command 'loggingctl log -v com.manantra.immichvegatv' || true; fi
+          if command -v vega >/dev/null; then
+            timeout 30 vega exec vda shell loggingctl log -v com.manantra.immichvegatv || true
+            timeout 30 vega exec vda shell loggingctl vault --ls SYSTEM_TOMBSTONE/acr || true
+          fi
       - name: Stop virtual device
         if: always()
         run: |

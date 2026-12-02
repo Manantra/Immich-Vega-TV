@@ -18,7 +18,7 @@ jobs:
     env:
       NONINTERACTIVE: 'true'
       SKIP_VVD_INSTALL: 'true'
-      VEGA_SDK_VERSION: '2.0.13377'
+      VEGA_SDK_VERSION: '2.0.15159'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,11 +37,13 @@ jobs:
           export PATH="$HOME/vega/bin:$PATH"
           vega sdk list-remote
           vega sdk install "$VEGA_SDK_VERSION" --non-interactive
+          vega sdk list-installed
           echo "$HOME/vega/bin" >> "$GITHUB_PATH"
       - name: Generate and compile native application
         run: |
           if [[ -f "$HOME/vega/env" ]]; then source "$HOME/vega/env"; fi
           vega sdk use "$VEGA_SDK_VERSION"
+          vega --version
           bash scripts/build-native.sh
       - name: Upload development packages
         uses: actions/upload-artifact@v4

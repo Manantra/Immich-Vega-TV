@@ -40,6 +40,7 @@ for LAYOUT in root src; do
   test -f "$target/immich-app/ImmichApp.tsx"
   test -f "$target/immich-app/immich/demo.ts"
   test -f "$target/App.original.txt"
+  node -e 'const p=require(process.argv[1]);const k="@react-native-async-storage/async-storage";if(p.dependencies[k]!=="npm:@amazon-devices/react-native-async-storage__async-storage@~2.1.0"||p.overrides[k]!==p.dependencies[k]) process.exit(1)' "$target/package.json"
   if [[ "$LAYOUT" == "root" ]]; then
     grep -Fx "export {default} from './immich-app/ImmichApp';" "$target/App.tsx"
   else

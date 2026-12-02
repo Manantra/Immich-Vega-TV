@@ -14,7 +14,7 @@ jobs:
           node-version: '24'
       - name: Ensure FFmpeg is installed
         run: command -v ffmpeg && command -v ffprobe || (sudo apt-get update && sudo apt-get install -y ffmpeg)
-      - run: bash -n scripts/prepare-vega.sh && bash -n scripts/generate-demo-video.sh && bash -n scripts/smoke-vvd.sh
+      - run: bash -n scripts/prepare-vega.sh && bash -n scripts/generate-demo-video.sh && bash -n scripts/smoke-vvd.sh && bash -n scripts/build-baseline.sh && bash -n scripts/collect-vvd-crash.sh
       - run: python3 tests/test_main_component.py
       - run: bash tests/prepare-vega.test.sh
       - run: bash tests/smoke-vvd.test.sh

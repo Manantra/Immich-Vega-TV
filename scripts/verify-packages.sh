@@ -26,6 +26,7 @@ for arch in aarch64 armv7 x86_64; do
   fi
   package_root="$(dirname "${manifests[0]}")"
   python3 "$root/scripts/main-component.py" "${manifests[0]}"
+  python3 "$root/scripts/configure-package.py" --check "${manifests[0]}"
   node "$root/scripts/check-runtime.cjs" bundle "$package_root/assets/raw/keplerscript-app-config.json"
   if [[ ! -s "$package_root/assets/immich-demo.mp4" ]]; then
     echo "Missing assets/immich-demo.mp4 in $arch package" >&2
@@ -41,6 +42,6 @@ for arch in aarch64 armv7 x86_64; do
   codec="$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of default=nw=1:nk=1 "$package_root/assets/immich-demo.mp4")"
   [[ "$codec" == h264 ]] || { echo "Unexpected video codec: $codec" >&2; exit 1; }
   sha256sum "$pkg"
-  echo "Verified $arch: manifest entry point, bundled MP4 and H.264 stream."
+  echo "Verified $arch: manifest identity, entry point, bundled MP4 and H.264 stream."
 done
 exit "$failed"

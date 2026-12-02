@@ -61,3 +61,27 @@ for LAYOUT in root src; do
   fi
 done
 echo "Bootstrap stub checks passed (not a native SDK build)."
+
+# Assert that generated-only diagnostic variants isolate native dependencies.
+for variant in photo-memory photo-storage media-memory; do
+  project="$scratch/$variant"
+  mkdir -p "$project/scripts"
+  cp "$repo/scripts/"{prepare-vega.sh,configure-media.cjs,configure-diagnostic-variant.cjs,generate-demo-video.sh} "$project/scripts/"
+  cp -R "$repo/src" "$project/"
+  IMMICH_DIAGNOSTIC_VARIANT="$variant" bash "$project/scripts/prepare-vega.sh"
+  target="$project/.vega-local/ImmichVegaTV"
+  node -e 'const a=require("node:assert/strict");const p=require(process.argv[1]);const v=process.argv[2];a.equal(!!p.dependencies?.["@react-native-async-storage/async-storage"],v==="photo-storage");a.equal(!!p.dependencies?.["@amazon-devices/react-native-w3cmedia"],v==="media-memory");' "$target/package.json" "$variant"
+  grep -F "DIAGNOSTIC $variant" "$target/immich-app/ImmichApp.tsx"
+  if [[ "$variant" == photo-* ]]; then
+    ! grep -Fq '@amazon-devices/react-native-w3cmedia' "$target/immich-app/ui/VideoScreen.tsx"
+    ! grep -Fq 'com.amazon.media.server' "$target/manifest.toml"
+  else
+    test -s "$target/assets/immich-demo.mp4"
+  fi
+  if [[ "$variant" == *-memory ]]; then
+    test -f "$target/immich-app/ui/DiagnosticMemoryStorage.ts"
+    ! grep -Fq '@react-native-async-storage/async-storage' "$target/immich-app/ImmichApp.tsx"
+  fi
+  cmp "$repo/src/ImmichApp.tsx" "$project/src/ImmichApp.tsx"
+done
+echo "Diagnostic isolation checks passed (simulated SDK)."

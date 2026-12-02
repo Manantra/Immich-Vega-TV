@@ -85,3 +85,19 @@ for variant in photo-memory photo-storage media-memory; do
   cmp "$repo/src/ImmichApp.tsx" "$project/src/ImmichApp.tsx"
 done
 echo "Diagnostic isolation checks passed (simulated SDK)."
+
+for variant in entry-probe core-probe; do
+  project="$scratch/$variant"
+  mkdir -p "$project/scripts"
+  cp "$repo/scripts/"{prepare-vega.sh,configure-media.cjs,configure-diagnostic-variant.cjs,generate-demo-video.sh} "$project/scripts/"
+  cp -R "$repo/src" "$project/"
+  IMMICH_DIAGNOSTIC_VARIANT="$variant" bash "$project/scripts/prepare-vega.sh"
+  target="$project/.vega-local/ImmichVegaTV"
+  grep -F "DIAGNOSTIC $variant" "$target/immich-app/ImmichApp.tsx"
+  if [[ "$variant" == core-probe ]]; then
+    grep -F 'client.version()' "$target/immich-app/ImmichApp.tsx"
+  else
+    ! grep -Fq 'immich/client' "$target/immich-app/ImmichApp.tsx"
+  fi
+  cmp "$repo/src/ImmichApp.tsx" "$project/src/ImmichApp.tsx"
+done

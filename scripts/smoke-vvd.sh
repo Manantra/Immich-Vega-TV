@@ -18,7 +18,9 @@ vega run-app "$vpkg" "$component" -d VirtualDevice
 # in the running-app list at multiple checkpoints.
 diagnostics() {
   echo "Capturing application-filtered device logs" >&2
-  timeout 30 vega device run-cmd --device VirtualDevice --command "loggingctl log -v com.manantra.immichvegatv" || true
+  timeout 30 vega exec vda shell loggingctl log -v com.manantra.immichvegatv || true
+  timeout 30 vega exec vda shell loggingctl vault --ls SYSTEM_TOMBSTONE/acr || true
+  timeout 30 vega exec vda shell loggingctl log -p err | tail -n 150 || true
 }
 for delay in 2 6 15; do
   sleep "$delay"

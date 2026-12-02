@@ -86,7 +86,7 @@ export default function VideoScreen({copy,onBack}:{copy:Copy;onBack:()=>void}) {
     const target=seekTarget(p.currentTime,p.duration,delta);
     if(target!==null){try{p.currentTime=target;}catch{setStatus('error');}}
   };
-  const fraction=Number.isFinite(duration)&&duration>0?Math.max(0,Math.min(1,position/duration)):0;
+  const fraction=Number.isFinite(duration)&&duration>0&&Number.isFinite(position)?Math.max(0,Math.min(1,position/duration)):0;
   return <View style={styles.root}>
     <View style={styles.surface}>{player&&<KeplerVideoView style={styles.video} videoPlayer={player}/>}</View>
     {status==='loading'&&<Text style={styles.text}>{copy.videoLoading}</Text>}

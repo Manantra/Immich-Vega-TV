@@ -15,6 +15,7 @@ if [[ "$1 $2" == "project generate" ]]; then
   done
   mkdir -p "$target/src"
   echo '{}' > "$target/package.json"
+  printf '%s\n' "module.exports = {presets: ['module:metro-react-native-babel-preset'], plugins: ['existing-plugin']};" > "$target/babel.config.js"
   touch "$target/manifest.toml"
   if [[ "$LAYOUT" == "root" ]]; then
     echo 'export default function App() {}' > "$target/App.tsx"
@@ -46,6 +47,7 @@ for LAYOUT in root src; do
   cp "$target/manifest.toml" "$target/manifest.before"
   (cd "$target" && node "$project/scripts/configure-media.cjs")
   cmp "$target/manifest.before" "$target/manifest.toml"
+  node -e 'const assert=require("node:assert/strict");const b=require(process.argv[1]);assert.equal(b.presets[0][1].useTransformReactJSXExperimental,true);assert.deepEqual(b.plugins,["existing-plugin",["@babel/plugin-transform-react-jsx",{runtime:"automatic"}]])' "$target/babel.config.js"
   python3 -c 'import sys,tomllib; m=tomllib.load(open(sys.argv[1],"rb")); assert m["os"]["version"]["min"]=="2.0"; assert len(m["wants"]["service"])==8; assert m["offers"]["service"][0]["id"]=="com.amazon.gipc.uuid.*"' "$target/manifest.toml"
   ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of default=nw=1:nk=1 "$target/assets/immich-demo.mp4" | grep -Fx h264
   node -e 'const p=require(process.argv[1]);const k="@react-native-async-storage/async-storage";if(p.dependencies[k]!=="npm:@amazon-devices/react-native-async-storage__async-storage@~2.1.0"||p.overrides[k]!==p.dependencies[k]) process.exit(1)' "$target/package.json"

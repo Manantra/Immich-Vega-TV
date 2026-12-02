@@ -26,6 +26,7 @@ for arch in aarch64 armv7 x86_64; do
   fi
   package_root="$(dirname "${manifests[0]}")"
   python3 "$root/scripts/main-component.py" "${manifests[0]}"
+  node "$root/scripts/check-runtime.cjs" bundle "$package_root/assets/raw/keplerscript-app-config.json"
   if [[ ! -s "$package_root/assets/immich-demo.mp4" ]]; then
     echo "Missing assets/immich-demo.mp4 in $arch package" >&2
     find "$dest" -type f -name '*.mp4' -print

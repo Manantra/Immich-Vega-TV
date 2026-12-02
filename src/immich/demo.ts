@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // In-process synthetic fixture. No fetch(), network connection or personal data.
-import {readUrl} from './client';
 import type {ImmichTransport} from './client';
 const albumId = '12345678-1234-4234-8234-123456789001';
 const photoIds = [
@@ -48,21 +47,22 @@ export function syntheticPng(index: number): Uint8Array {
     ...chunk('IDAT', zlib), ...chunk('IEND', [])]);
 }
 export const demoFetch: ImmichTransport = async (input, init) => {
-  const url = readUrl(String(input));
-  if (url.origin !== 'https://demo.invalid' || url.username || url.password || init?.redirect !== 'error' || init?.credentials !== 'omit' || new Headers(init?.headers).get('x-api-key') !== 'demo-only')
+  // Match only the fixed synthetic origin, never parse or request a real host.
+  const match = /^https:\/\/demo\.invalid(\/[^?#]*)(?:\?[^#]*)?$/.exec(input);
+  if (!match || init?.redirect !== 'error' || init?.credentials !== 'omit' || new Headers(init?.headers).get('x-api-key') !== 'demo-only')
     return new Response(null, {status: 403});
   const json = (data: unknown) => new Response(JSON.stringify(data), {headers: {'Content-Type': 'application/json'}});
-  if (url.pathname === '/api/server/version') return json({major: 3});
-  if (url.pathname === '/api/albums') return json([{id: albumId, albumName: 'Demo landscapes', assetCount: 3, albumThumbnailAssetId: photoIds[0]}]);
-  if (url.pathname === '/api/people') {
+  if (match[1] === '/api/server/version') return json({major: 3});
+  if (match[1] === '/api/albums') return json([{id: albumId, albumName: 'Demo landscapes', assetCount: 3, albumThumbnailAssetId: photoIds[0]}]);
+  if (match[1] === '/api/people') {
     const people = personIds.map((id,i)=>({id,name: i === 0 ? 'Demo A' : '',isHidden:false}));
     return json({people,hasNextPage:false});
   }
   for (let i=0;i<personIds.length;i++) {
-    if (url.pathname === '/api/people/'+personIds[i]+'/thumbnail')
+    if (match[1] === '/api/people/'+personIds[i]+'/thumbnail')
       return new Response(syntheticPng(i), {headers:{'Content-Type':'image/png'}});
   }
-  if (url.pathname === '/api/search/metadata' && init?.method === 'POST') {
+  if (match[1] === '/api/search/metadata' && init?.method === 'POST') {
     const body = JSON.parse(String(init.body));
     if (body.albumIds && body.albumIds[0] !== albumId) return new Response(null, {status: 404});
     if (!body.albumIds && body.visibility !== 'timeline') return new Response(null, {status: 400});
@@ -81,7 +81,7 @@ export const demoFetch: ImmichTransport = async (input, init) => {
       nextPage: page*size < filtered.length ? String(page+1) : null}});
   }
   for (let i = 0; i < photoIds.length; i++) {
-    if (url.pathname === '/api/assets/' + photoIds[i] + '/thumbnail')
+    if (match[1] === '/api/assets/' + photoIds[i] + '/thumbnail')
       return new Response(syntheticPng(i), {headers: {'Content-Type': 'image/png'}});
   }
   return new Response(null, {status: 404});

@@ -1,27 +1,34 @@
-# Vega integration: first photo prototype
+# Vega integration: offline prototype
 
-This branch contains application source, not a generated native Vega project or VPKG. Run the official SDK 2.0 on a supported developer machine before attempting a device build.
+The repository contains application code and a script for generating the official native Vega project. It does not contain a generated SDK project or a built VPKG yet.
 
-1. Install the [Vega SDK](https://developer.amazon.com/docs/vega/2.0/) and check the official [build instructions](https://developer.amazon.com/docs/vega/2.0/build-an-app).
-2. Generate the native template in a separate directory, e.g.:
+## Build with Vega SDK 2.0
 
-       vega project generate --template helloWorld --name ImmichVegaTV --packageId com.manantra.immichvegatv --outputDir ImmichVegaTV
+Install [Vega SDK 2.0](https://developer.amazon.com/docs/vega/2.0/) and select the installed 2.0.x SDK using the CLI. Configure access to the Amazon package registry according to the SDK instructions. Then, from the repository root:
 
-   The package identifier is provisional. Check branding and ownership before distribution.
-3. Copy the repository's src directory into the generated project. Point the generated template's root React component at the default export of src/ImmichApp.tsx, preserving its platform registration and manifest. Install dependencies according to the generated project's instructions.
-4. Use the SDK's build tools (see CLI documentation) and run on the Vega Virtual Device.
-5. Check network permissions, URL and Fetch behavior, request timeouts, redirects, TV focus and back navigation, text input and rendering of a data URI. Do not distribute until cross-origin redirects are proven not to forward the API key.
+    bash scripts/prepare-vega.sh
+    cd .vega-local/ImmichVegaTV
+    npm install
+    npm run build:app
 
-## API behavior
+The script generates the official React Native 0.83 helloWorld template, preserves its app registration, replaces its App.tsx default export with our component and updates the OS version manifest. It refuses to overwrite an existing project. Generated files are ignored by Git. Check the original template, manifest and dependencies before building. The package ID is provisional (com.manantra.immichvegatv). The current target and minimum OS are 2.0; older devices are not yet supported.
 
-The v2 path reads embedded album assets. The v3 path uses metadata search because the embedded list was removed ([official migration guide](https://immich.app/blog/v3-migration)). The app currently shows photo filenames and a thumbnail-sized preview, not a gallery grid or a production image viewer. Shared album enumeration, server compatibility and pagination still require live tests. Test with disposable accounts and synthetic photos.
+See [Amazon's build guide](https://developer.amazon.com/docs/vega/2.0/build-an-app). Use Vega Studio to launch the virtual device and run the generated project. The VPKG architecture must match the target device.
 
-Start with a current HTTPS Immich 3.x server. Use a scoped key, not an administrative or full-access key. Check the exact read/search/view permissions against the installed version. HTTP and credential persistence are intentionally disabled for the prototype. The key stays in memory; no credentials appear in image URLs, logs or source files. Redirect prevention and transport policy still require platform testing.
+## First smoke test
 
-## Unit tests
+Open offline demo, select Demo landscapes, select each synthetic image, check Back navigation and the visible focus indicator. Verify there are no network requests from the demo transport. Test directional navigation, loading/error states, font size and display scaling.
 
-With Node.js 22.18+ (or 24), in the repository root:
+## Release-blocking security checks
 
-    node --experimental-transform-types --test tests/client.test.ts
+Live server login is deliberately disabled in the application. React Native's documented fetch limitations include redirect:manual and credentials:omit; redirect:error and credential isolation must be proven on the actual Vega transport before enabling live access. A response-level redirected check is not sufficient to prevent secret disclosure.
 
-These tests use mocked responses and do not establish device or live-server compatibility. Production work includes full-resolution playback, bounded image loading, focus restoration, secure storage, and localized UI.
+Use two controlled HTTPS test origins and an expendable dummy key, never production keys. Test 301, 302, 303, 307 and 308 for GET and POST, including cross-origin and HTTPS-to-HTTP redirects. The destination must not receive the API key. Verify cookie isolation, TLS errors and timeouts. If native fetch cannot enforce the policy, implement a verified alternative transport before enabling login. See [networking reference](https://developer.amazon.com/docs/react-native-vega/0.83/network).
+
+The core API client targets Immich v2/v3 with mocked tests only. Validate required scoped read permissions, shared albums, pagination, preview formats and supported versions against a disposable Immich instance before any release.
+
+## Automated tests
+
+    node --experimental-transform-types --test tests/*.test.ts
+
+The tests run without the Vega SDK and without network access. The native SDK build, render and real-device testing remain pending.

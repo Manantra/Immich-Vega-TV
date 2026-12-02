@@ -20,7 +20,8 @@ if [[ "$1 $2" == "project generate" ]]; then
   if [[ "$LAYOUT" == "root" ]]; then
     echo 'export default function App() {}' > "$target/App.tsx"
   else
-    echo 'export default function App() {}' > "$target/src/App.tsx"
+    echo 'export const App = () => null;' > "$target/src/App.tsx"
+    printf '%s\n' "import { App } from './src/App';" > "$target/index.js"
   fi
 elif [[ "$*" == "project update-manifest --os-min 2.0 --os-version 2.0" ]]; then
   printf '[os.version]\nmin = "2.0"\ntarget = "2.0"\n' > manifest.toml
@@ -52,9 +53,10 @@ for LAYOUT in root src; do
   ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of default=nw=1:nk=1 "$target/assets/immich-demo.mp4" | grep -Fx h264
   node -e 'const p=require(process.argv[1]);const k="@react-native-async-storage/async-storage";if(p.dependencies[k]!=="npm:@amazon-devices/react-native-async-storage__async-storage@~2.1.0"||p.overrides[k]!==p.dependencies[k]) process.exit(1)' "$target/package.json"
   if [[ "$LAYOUT" == "root" ]]; then
-    grep -Fx "export {default} from './immich-app/ImmichApp';" "$target/App.tsx"
+    grep -Fx "export {default, default as App} from './immich-app/ImmichApp';" "$target/App.tsx"
   else
-    grep -Fx "export {default} from '../immich-app/ImmichApp';" "$target/src/App.tsx"
+    grep -Fx "export {default, default as App} from '../immich-app/ImmichApp';" "$target/src/App.tsx"
+    grep -Fx "import { App } from './src/App';" "$target/index.js"
   fi
   if bash "$project/scripts/prepare-vega.sh"; then
     echo "Expected existing-project protection to fail." >&2; exit 1

@@ -33,13 +33,17 @@ for LAYOUT in root src; do
   export LAYOUT
   project="$scratch/$LAYOUT"
   mkdir -p "$project/scripts"
-  cp "$repo/scripts/prepare-vega.sh" "$project/scripts/"
+  cp "$repo/scripts/prepare-vega.sh" "$repo/scripts/configure-media.cjs" "$repo/scripts/generate-demo-video.sh" "$project/scripts/"
   cp -R "$repo/src" "$project/"
   bash "$project/scripts/prepare-vega.sh"
   target="$project/.vega-local/ImmichVegaTV"
   test -f "$target/immich-app/ImmichApp.tsx"
   test -f "$target/immich-app/immich/demo.ts"
   test -f "$target/App.original.txt"
+  test -s "$target/assets/immich-demo.mp4"
+  node -e 'const p=require(process.argv[1]);if(p.dependencies["@amazon-devices/react-native-w3cmedia"]!=="~2.3.2")process.exit(1)' "$target/package.json"
+  grep -F 'id = "com.amazon.media.server"' "$target/manifest.toml"
+  ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of default=nw=1:nk=1 "$target/assets/immich-demo.mp4" | grep -Fx h264
   node -e 'const p=require(process.argv[1]);const k="@react-native-async-storage/async-storage";if(p.dependencies[k]!=="npm:@amazon-devices/react-native-async-storage__async-storage@~2.1.0"||p.overrides[k]!==p.dependencies[k]) process.exit(1)' "$target/package.json"
   if [[ "$LAYOUT" == "root" ]]; then
     grep -Fx "export {default} from './immich-app/ImmichApp';" "$target/App.tsx"

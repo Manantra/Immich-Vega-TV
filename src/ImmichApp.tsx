@@ -61,7 +61,7 @@ export default function ImmichApp() {
     if (screen === 'preview') {setImage(null); setPhotoName(''); setScreen('photos');}
     else if (screen === 'photos') {setPhotos([]); setSelected(null); setNextPage(null); setScreen('albums');}
     else if (screen === 'albums') disconnect();
-    else {setKey(''); return true;}
+    else {setKey(''); return false;}
     return true;
   };
   React.useEffect(() => {

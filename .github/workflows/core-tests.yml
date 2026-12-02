@@ -13,4 +13,5 @@ jobs:
         with:
           node-version: '24'
       - run: bash -n scripts/prepare-vega.sh
+      - run: bash tests/prepare-vega.test.sh
       - run: node --experimental-transform-types --test tests/*.test.ts

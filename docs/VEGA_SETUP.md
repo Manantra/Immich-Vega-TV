@@ -17,7 +17,9 @@ See [Amazon's build guide](https://developer.amazon.com/docs/vega/2.0/build-an-a
 
 ## First smoke test
 
-Open offline demo, select Demo landscapes, select each synthetic image, check Back navigation and the visible focus indicator. Verify there are no network requests from the demo transport. Test directional navigation, loading/error states, font size and display scaling.
+Open offline demo, select Demo landscapes and verify the three thumbnail tiles. Check directional navigation, the visible focus indicator and Back navigation from a photo to its gallery page. Switch between Deutsch and English on each screen. Open a photo, test previous/next including wrapping from last to first, then start a slideshow. Change the interval in the gallery (5, 10 or 15 seconds), pause/resume and check that Back stops playback. A slideshow advances only after image load and loops through the currently loaded photos; it does not fetch another server page automatically. Verify there are no network requests from the demo transport. Test focus restoration, loading/error states, font size and display scaling.
+
+The photo grid displays at most 12 thumbnails per local page and fetches previews sequentially, with no persistent thumbnail cache. Album tiles show counts rather than cover art. Preview images are thumbnail-sized and not full resolution. Language and slideshow settings are session-only. All actual native rendering, remote input and slideshow timing remain unverified until the SDK build runs.
 
 ## Release-blocking security checks
 

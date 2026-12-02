@@ -29,10 +29,16 @@ if [[ -e "$target/immich-app" ]]; then
 fi
 cp -R "$root/src" "$target/immich-app"
 cp "$entry" "$target/App.original.txt"
+# The Amazon entry point may import App by name rather than as the default.
+# Retain index.js registration and expose the same component through both exports.
+if [[ -f "$target/index.js" ]]; then
+  echo "Generated template App import / registration:"
+  grep -E "import .*App.* from|registerComponent" "$target/index.js" || true
+fi
 if [[ "$entry" == "$target/src/App.tsx" ]]; then
-  printf '%s\n' "export {default} from '../immich-app/ImmichApp';" > "$entry"
+  printf '%s\n' "export {default, default as App} from '../immich-app/ImmichApp';" > "$entry"
 else
-  printf '%s\n' "export {default} from './immich-app/ImmichApp';" > "$entry"
+  printf '%s\n' "export {default, default as App} from './immich-app/ImmichApp';" > "$entry"
 fi
 cd "$target"
 # Official Vega RN 0.83-compatible AsyncStorage package alias.

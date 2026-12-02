@@ -8,6 +8,8 @@ test('offline demo navigates version, albums, photos and preview', async () => {
   const client = new ImmichClient('https://demo.invalid', 'demo-only', demoFetch);
   const version = await client.version();
   const albums = await client.albums();
+  assert.ok(albums[0].coverId);
+  assert.ok((await client.preview(albums[0].coverId!)).startsWith('data:image/png;base64,'));
   const page = await client.albumPhotos(albums[0].id, version);
   assert.equal(page.photos.length, 3);
   assert.equal(page.nextPage, null);

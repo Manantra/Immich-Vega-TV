@@ -5,7 +5,7 @@ import {createPreferenceStore, DEFAULT_PREFERENCES} from './ui/preferences';
 import type {Preferences} from './ui/preferences';
 import {ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import {ImmichClient, ImmichError} from './immich/client';
-import type {Album, Photo} from './immich/client';
+import type {Album, Photo, Person, ViewerImage} from './immich/client';
 import {demoFetch} from './immich/demo';
 import {galleryPage, pageRange, stepPhoto, SLIDE_SECONDS} from './ui/gallery';
 import {strings} from './ui/strings';
@@ -13,10 +13,10 @@ import type {Language} from './ui/strings';
 
 // Do not enable until native redirect and cookie isolation are verified.
 const LIVE_CONNECTIONS_ENABLED = false;
-type Screen = 'setup' | 'albums' | 'photos' | 'preview' | 'settings';
+type Screen = 'setup' | 'albums' | 'photos' | 'preview' | 'settings' | 'people';
 const preferenceStore = createPreferenceStore(AsyncStorage);
 type Copy = typeof strings.en;
-type GallerySource = {kind: 'album'; album: Album} | {kind: 'timeline' | 'favorites'};
+type GallerySource = {kind: 'album'; album: Album} | {kind: 'person'; person: Person} | {kind: 'timeline' | 'favorites'};
 type Session = {client: ImmichClient; major: number; demo: boolean};
 
 function Action({label, onPress, disabled = false, first = false, children, tile = false}: {
@@ -48,14 +48,15 @@ function PhotoCard({photo, uri, label, first, onPress, date, disabled}: {
 function Viewer({client, photo, copy, onReady, onFailed}: {
   client: ImmichClient; photo: Photo; copy: Copy; onReady: () => void; onFailed: () => void;
 }) {
-  const [uri, setUri] = useState<string | null>(null);
+  const [result, setResult] = useState<ViewerImage | null>(null);
+  const uri = result?.uri;
   const [failed, setFailed] = useState(false);
   const callbacks = useRef({onReady, onFailed});
   callbacks.current = {onReady, onFailed};
   useEffect(() => {
     let active = true;
-    client.preview(photo.id).then(value => {
-      if (active) setUri(value);
+    client.viewerImage(photo.id).then(value => {
+      if (active) setResult(value);
     }).catch(() => {
       if (active) {setFailed(true); callbacks.current.onFailed();}
     });
@@ -67,6 +68,7 @@ function Viewer({client, photo, copy, onReady, onFailed}: {
         onLoad={() => callbacks.current.onReady()}
         onError={() => {setFailed(true); callbacks.current.onFailed();}}/> :
       <ActivityIndicator accessibilityLabel={copy.loading} color="#93c5fd"/>}
+    {!!result && !failed && <Text style={styles.muted}>{result.quality === 'preview' ? copy.largerPreview : copy.lowPreview}</Text>}
   </View>;
 }
 
@@ -102,8 +104,12 @@ export default function ImmichApp() {
   const [server, setServer] = useState('');
   const [key, setKey] = useState('');
   const [screen, setScreen] = useState<Screen>('setup');
-  const [settingsFrom, setSettingsFrom] = useState<'setup' | 'albums' | 'photos'>('setup');
+  const [settingsFrom, setSettingsFrom] = useState<'setup' | 'albums' | 'photos' | 'people'>('setup');
   const [albumPage, setAlbumPage] = useState(0);
+  const [people, setPeople] = useState<Person[]>([]);
+  const [peoplePage, setPeoplePage] = useState(1);
+  const [peopleNext, setPeopleNext] = useState<number | null>(null);
+  const [portraits, setPortraits] = useState<Record<string, string | null>>({});
   const [covers, setCovers] = useState<Record<string, string | null>>({});
   const [albums, setAlbums] = useState<Album[]>([]);
   const [selected, setSelected] = useState<GallerySource | null>(null);
@@ -121,6 +127,23 @@ export default function ImmichApp() {
   const range = pageRange(page, photos.length);
   const albumRange = pageRange(albumPage, albums.length);
   const photo = photos[index];
+
+  useEffect(() => {
+    const s = session.current;
+    setPortraits({});
+    if (screen !== 'people' || !s) return;
+    let active = true;
+    const load = async () => {
+      for (const person of people) {
+        if (!active) return;
+        let uri: string | null = null;
+        try {uri = await s.client.personThumbnail(person.id);} catch {}
+        if (active) setPortraits(previous => ({...previous, [person.id]: uri}));
+      }
+    };
+    void load();
+    return () => {active = false;};
+  }, [screen, people]);
 
   // Covers are optional; missing or failed covers use the count tile.
   useEffect(() => {
@@ -181,6 +204,7 @@ export default function ImmichApp() {
   const disconnect = () => {
     generation.current++; session.current = null;
     setKey(''); setAlbums([]); setPhotos([]); setSelected(null); setNextPage(null); setAlbumPage(0);
+    setPeople([]); setPeoplePage(1); setPeopleNext(null); setPortraits({});
     setPlaying(false); setReady(false); setIndex(0); setPage(0);
     setBusy(false); setError(null); setScreen('setup');
   };
@@ -190,15 +214,16 @@ export default function ImmichApp() {
     else if (screen === 'preview') {
       setPlaying(false); setReady(false); setPage(galleryPage(index, photos.length)); setScreen('photos');
     } else if (screen === 'photos') {
-      setPhotos([]); setSelected(null); setNextPage(null); setPage(0); setScreen('albums');
-    } else if (screen === 'albums') disconnect();
+      setPhotos([]); setSelected(null); setNextPage(null); setPage(0); setScreen(selected?.kind === 'person' ? 'people' : 'albums');
+    } else if (screen === 'people') {setPeople([]); setPeopleNext(null); setPeoplePage(1); setScreen('albums');}
+    else if (screen === 'albums') disconnect();
     else {setKey(''); return false;}
     return true;
   };
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', back);
     return () => subscription.remove();
-  }, [screen, index, photos.length, settingsFrom]);
+  }, [screen, index, photos.length, settingsFrom, selected]);
   useEffect(() => () => {generation.current++;}, []);
 
   const connect = (demo = false) => run(async active => {
@@ -209,8 +234,16 @@ export default function ImmichApp() {
     if (!active()) return;
     session.current = {client, major, demo}; setKey(''); setAlbums(items); setAlbumPage(0); setScreen('albums');
   });
+  const openPeople = (page = 1) => run(async active => {
+    const s = session.current;
+    if (!s) return;
+    const result = await s.client.people(page);
+    if (!active()) return;
+    setPeople(result.people.slice(0,12)); setPeoplePage(page); setPeopleNext(result.nextPage); setScreen('people');
+  });
   const fetchGallery = (s: Session, source: GallerySource, page = 1) => source.kind === 'album'
     ? s.client.albumPhotos(source.album.id, s.major, page)
+    : source.kind === 'person' ? s.client.personPhotos(source.person.id, page)
     : s.client.libraryPhotos(source.kind === 'favorites', page);
   const openGallery = (source: GallerySource) => run(async active => {
     const s = session.current;
@@ -236,7 +269,8 @@ export default function ImmichApp() {
     if (next >= 0 && next !== index) {setReady(false); setIndex(next);}
   };
   const albumName = (a: Album) => session.current?.demo ? copy.demoAlbum : a.albumName;
-  const galleryTitle = selected?.kind === 'album' ? albumName(selected.album) : selected?.kind === 'favorites' ? copy.favorites : copy.timeline;
+  const personName = (person: Person) => person.name.trim() || copy.unnamed;
+  const galleryTitle = selected?.kind === 'album' ? albumName(selected.album) : selected?.kind === 'person' ? personName(selected.person) : selected?.kind === 'favorites' ? copy.favorites : copy.timeline;
   const dateLabel = (p: Photo) => p.takenAt ? p.takenAt.slice(0,10) : copy.dateUnknown;
 
   return <View style={styles.root}>
@@ -288,6 +322,7 @@ export default function ImmichApp() {
       <View style={styles.controls}>
         <Action label={copy.timeline} first onPress={() => openGallery({kind: 'timeline'})} disabled={busy}/>
         <Action label={copy.favorites} onPress={() => openGallery({kind: 'favorites'})} disabled={busy}/>
+        <Action label={copy.people} onPress={() => openPeople()} disabled={busy}/>
       </View>
       <Text style={styles.heading}>{copy.albums}</Text>
       {!albums.length && <Text style={styles.body}>{copy.noAlbums}</Text>}
@@ -307,6 +342,22 @@ export default function ImmichApp() {
         {albumRange.start > 0 && <Action label={copy.previousPage} onPress={() => setAlbumPage(p => p - 1)} disabled={busy}/>}
         {albumRange.end < albums.length && <Action label={copy.nextPage} onPress={() => setAlbumPage(p => p + 1)} disabled={busy}/>}
         <Action label={copy.disconnect} onPress={disconnect}/>
+      </View>
+    </ScrollView>}
+    {screen === 'people' && <ScrollView>
+      <Text style={styles.heading}>{copy.people}</Text>
+      <Text style={styles.muted}>{copy.page} {peoplePage}</Text>
+      {!people.length && <Text style={styles.body}>{copy.noPeople}</Text>}
+      <View style={styles.grid}>{people.map((p, i) => <Action key={p.id} tile label={personName(p)} first={i === 0}
+        onPress={() => openGallery({kind:'person', person:p})} disabled={busy}>
+        <View style={styles.thumbnail}>{portraits[p.id] ? <Image source={{uri:portraits[p.id]!}} resizeMode="contain" style={styles.thumbImage}
+          onError={() => setPortraits(previous => ({...previous,[p.id]:null}))}/> :
+          portraits[p.id] === undefined ? <ActivityIndicator color="#93c5fd"/> :
+          <Text style={styles.hero}>{personName(p).slice(0,1).toUpperCase()}</Text>}</View>
+      </Action>)}</View>
+      <View style={styles.controls}>
+        {peoplePage > 1 && <Action label={copy.previousPage} onPress={() => openPeople(peoplePage-1)} disabled={busy}/>}
+        {peopleNext !== null && <Action label={copy.nextPage} onPress={() => openPeople(peopleNext)} disabled={busy}/>}
       </View>
     </ScrollView>}
     {screen === 'photos' && <ScrollView>

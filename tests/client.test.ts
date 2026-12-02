@@ -72,3 +72,18 @@ test('album cover is optional and validated before image requests', async () => 
   await assert.rejects(new ImmichClient('https://example.test', 'dummy-key',
     mock([{...a, albumThumbnailAssetId: '../private'}])).albums(), {message: 'response'});
 });
+
+
+test('no implicit platform fetch is allowed without an explicit transport', async () => {
+  const client = new ImmichClient('https://example.test', 'synthetic-only');
+  await assert.rejects(client.version(), {message: 'unsupported'});
+});
+
+test('incomplete platform URL implementation fails closed', () => {
+  const original = globalThis.URL;
+  try {
+    // Simulate a platform whose URL class exposes only href.
+    globalThis.URL = class { href = 'https://example.test'; } as unknown as typeof URL;
+    assert.throws(() => normalizeServer('https://example.test'), {message: 'config'});
+  } finally { globalThis.URL = original; }
+});

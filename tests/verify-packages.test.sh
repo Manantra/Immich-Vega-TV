@@ -21,6 +21,7 @@ case "$3" in
   unpack)
     [[ "$5" == '--dest-path' ]]
     dest="$6"
+    if [[ "${TEST_NESTED:-0}" == 1 ]]; then dest="$dest/unpacked-package"; fi
     mkdir -p "$dest/assets"
     printf '[[components.interactive]]\nid = "com.manantra.immichvegatv.main"\n' > "$dest/manifest.toml"
     if [[ "${TEST_MISSING:-0}" == 0 ]]; then cp "$TEST_FIXTURE" "$dest/assets/immich-demo.mp4"; fi
@@ -31,6 +32,7 @@ STUB
 chmod +x "$scratch/bin/vega"
 export PATH="$scratch/bin:$PATH"
 bash "$root/scripts/verify-packages.sh" "$project"
+TEST_NESTED=1 bash "$root/scripts/verify-packages.sh" "$project"
 if TEST_MISSING=1 bash "$root/scripts/verify-packages.sh" "$project"; then
   echo "Expected missing packaged media to fail" >&2
   exit 1

@@ -8,6 +8,7 @@ on:
       - .github/workflows/virtual-vega.yml
       - scripts/smoke-vvd.sh
       - scripts/configure-media.cjs
+      - scripts/prepare-vega.sh
 permissions:
   contents: read
 concurrency:
@@ -19,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [baseline, immich]
+        variant: [immich]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // In-process synthetic fixture. No fetch(), network connection or personal data.
+import {readUrl} from './client';
+import type {ImmichTransport} from './client';
 const albumId = '12345678-1234-4234-8234-123456789001';
 const photoIds = [
   '12345678-1234-4234-8234-123456789002',
@@ -45,9 +47,9 @@ export function syntheticPng(index: number): Uint8Array {
     ...chunk('IHDR', [...u32(w), ...u32(h), 8, 2, 0, 0, 0]),
     ...chunk('IDAT', zlib), ...chunk('IEND', [])]);
 }
-export const demoFetch: typeof fetch = async (input, init) => {
-  const url = new URL(String(input));
-  if (url.origin !== 'https://demo.invalid' || new Headers(init?.headers).get('x-api-key') !== 'demo-only')
+export const demoFetch: ImmichTransport = async (input, init) => {
+  const url = readUrl(String(input));
+  if (url.origin !== 'https://demo.invalid' || url.username || url.password || init?.redirect !== 'error' || init?.credentials !== 'omit' || new Headers(init?.headers).get('x-api-key') !== 'demo-only')
     return new Response(null, {status: 403});
   const json = (data: unknown) => new Response(JSON.stringify(data), {headers: {'Content-Type': 'application/json'}});
   if (url.pathname === '/api/server/version') return json({major: 3});

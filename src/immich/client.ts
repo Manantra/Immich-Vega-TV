@@ -8,7 +8,30 @@ export type VideoPage = {videos:VideoAsset[]; nextPage:number|null};
 export type Person = {id: string; name: string};
 export type PersonPage = {people: Person[]; nextPage: number | null};
 export type ViewerImage = {uri: string; quality: 'preview' | 'thumbnail'};
-type Fetch = typeof fetch;
+// Required security options describe our transport contract, not a guarantee
+// that the platform's global fetch implements them. Never use global fetch implicitly.
+export type SecureRequestInit = RequestInit & {redirect: 'error'; credentials: 'omit'};
+export type ImmichTransport = (input: string, init: SecureRequestInit) => Promise<Response>;
+
+export function readUrl(input: string) {
+  // Vega documents these URL properties, but its SDK declarations omit them.
+  // Validate actual values instead of asserting an unsupported type.
+  const value: unknown = new URL(input);
+  if (!value || typeof value !== 'object' ||
+      !('protocol' in value) || typeof value.protocol !== 'string' ||
+      !('hostname' in value) || typeof value.hostname !== 'string' ||
+      !('username' in value) || typeof value.username !== 'string' ||
+      !('password' in value) || typeof value.password !== 'string' ||
+      !('search' in value) || typeof value.search !== 'string' ||
+      !('hash' in value) || typeof value.hash !== 'string' ||
+      !('pathname' in value) || typeof value.pathname !== 'string' ||
+      !('origin' in value) || typeof value.origin !== 'string') {
+    throw new ImmichError('config');
+  }
+  return {protocol: value.protocol, hostname: value.hostname, username: value.username,
+    password: value.password, search: value.search, hash: value.hash,
+    pathname: value.pathname, origin: value.origin};
+}
 
 export class ImmichError extends Error {
   constructor(public readonly kind: 'config' | 'auth' | 'permission' | 'network' | 'server' | 'response' | 'unsupported') {
@@ -18,8 +41,8 @@ export class ImmichError extends Error {
 }
 
 export function normalizeServer(input: string): string {
-  let url: URL;
-  try { url = new URL(input.trim()); } catch { throw new ImmichError('config'); }
+  let url: ReturnType<typeof readUrl>;
+  try { url = readUrl(input.trim()); } catch { throw new ImmichError('config'); }
   if (url.protocol !== 'https:' || !url.hostname || url.username || url.password ||
       url.search || url.hash) throw new ImmichError('config');
   const path = url.pathname.replace(/\/+$/, '').replace(/\/api$/, '');
@@ -72,8 +95,8 @@ function base64(bytes: Uint8Array): string {
 export class ImmichClient {
   readonly api: string;
   private readonly key: string;
-  private readonly transport: Fetch;
-  constructor(server: string, key: string, transport: Fetch = fetch) {
+  private readonly transport?: ImmichTransport;
+  constructor(server: string, key: string, transport?: ImmichTransport) {
     this.api = normalizeServer(server);
     this.key = key.trim();
     this.transport = transport;
@@ -82,6 +105,7 @@ export class ImmichClient {
 
   private async request<T>(path: string, decode: (r: Response) => Promise<T>,
       body?: object): Promise<T> {
+    if (!this.transport) throw new ImmichError('unsupported');
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
     try {

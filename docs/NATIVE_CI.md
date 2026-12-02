@@ -42,3 +42,9 @@ The first real integrity run (46987375015) successfully listed assets/immich-dem
 ## First actual VVD run (46986941480)
 
 The hosted VVD booted, installed the x86_64 package and reported successful launch of com.manantra.immichvegatv.main. Eight seconds later it reported the app was not running and the running-app list did not contain the component. The workflow was green because the CLI returned zero despite the negative result. Do not treat this as successful app execution. The corrected smoke script requires exact running-app membership after 2, 8 and 23 seconds and attempts app-filtered loggingctl diagnostics on failure. The regression test simulates the misleading zero exit code. The underlying runtime failure is not yet diagnosed; no UI behavior is verified.
+
+## Package and runtime results (December 2)
+
+[Package verification run 46987838208](https://github.com/Manantra/Immich-Vega-TV/actions/runs/46987838208) passed for aarch64, armv7 and x86_64: actual VPT extraction, manifest entry point, byte-identical MP4 and H.264. [Verified development archive](https://github.com/Manantra/Immich-Vega-TV/actions/runs/46987838208/artifacts/15662482374) (1,702,354 bytes). This is not a release.
+
+[Strict VVD run 46987998887](https://github.com/Manantra/Immich-Vega-TV/actions/runs/46987998887) failed at the first running-app checkpoint. The filtered log output was empty, so the exact crash cause is unknown. The next attempt adds the W3C Media JSX transform recommended in Amazon's [API documentation](https://developer.amazon.com/docs/vega-api/2.0/README.amazon-devices_react-native-w3cmedia), preserves the template Babel preset and other plugins, and uses the documented VDA shell for application logs, crash report listing and recent error logs. This is a candidate fix, not a confirmed diagnosis. All real connections remain disabled.

@@ -32,5 +32,18 @@ else
   printf '%s\n' "export {default} from './immich-app/ImmichApp';" > "$entry"
 fi
 cd "$target"
+# Official Vega RN 0.83-compatible AsyncStorage package alias.
+node <<'NODE'
+const fs = require('node:fs');
+const p = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+const key = '@react-native-async-storage/async-storage';
+const version = 'npm:@amazon-devices/react-native-async-storage__async-storage@~2.1.0';
+for (const field of ['dependencies', 'overrides']) {
+  p[field] ??= {};
+  if (p[field][key] && p[field][key] !== version) throw Error('Conflicting AsyncStorage dependency');
+  p[field][key] = version;
+}
+fs.writeFileSync('package.json', JSON.stringify(p, null, 2) + '\n');
+NODE
 vega project update-manifest --os-min 2.0 --os-version 2.0
 echo "Prepared $target. Inspect the generated manifest, then run npm install and npm run build:app in that directory."

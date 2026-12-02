@@ -24,7 +24,9 @@ case "$3" in
     if [[ "${TEST_NESTED:-0}" == 1 ]]; then dest="$dest/unpacked-package"; fi
     mkdir -p "$dest/assets/raw"
     printf '%s\n' '{"bundles":["index.amzn__react-native-kepler-4.hermes.bundle"]}' > "$dest/assets/raw/keplerscript-app-config.json"
-    printf '[[components.interactive]]\nid = "com.manantra.immichvegatv.main"\n' > "$dest/manifest.toml"
+    title='Immich Vega TV'
+    if [[ "${TEST_BAD_TITLE:-0}" == 1 ]]; then title='Unmodified template'; fi
+    printf '[package]\nid = "com.manantra.immichvegatv"\ntitle = "%s"\n[[components.interactive]]\nid = "com.manantra.immichvegatv.main"\n' "$title" > "$dest/manifest.toml"
     if [[ "${TEST_MISSING:-0}" == 0 ]]; then cp "$TEST_FIXTURE" "$dest/assets/immich-demo.mp4"; fi
     ;;
   *) exit 1;;
@@ -37,5 +39,8 @@ TEST_NESTED=1 bash "$root/scripts/verify-packages.sh" "$project"
 if TEST_MISSING=1 bash "$root/scripts/verify-packages.sh" "$project"; then
   echo "Expected missing packaged media to fail" >&2
   exit 1
+fi
+if TEST_BAD_TITLE=1 bash "$root/scripts/verify-packages.sh" "$project"; then
+  echo 'Expected incorrect package title to fail' >&2; exit 1
 fi
 echo "Package verification stub checks passed (not actual VPKG inspection)."

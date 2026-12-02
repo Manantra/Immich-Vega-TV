@@ -15,6 +15,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   vvd:
+    name: VVD ${{ matrix.variant }}
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [baseline, immich]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -54,7 +59,11 @@ jobs:
         run: |
           if [[ -f "$HOME/vega/env" ]]; then source "$HOME/vega/env"; fi
           vega sdk use "$VEGA_SDK_VERSION"
-          bash scripts/build-native.sh
+          if [[ "${{ matrix.variant }}" == baseline ]]; then
+            bash scripts/build-baseline.sh
+          else
+            bash scripts/build-native.sh
+          fi
           component="$(python3 scripts/main-component.py .vega-local/ImmichVegaTV/manifest.toml)"
           echo "APP_COMPONENT=$component" >> "$GITHUB_ENV"
       - name: Start VVD and app
@@ -66,7 +75,7 @@ jobs:
         run: |
           if command -v vega >/dev/null; then
             timeout 30 vega exec vda shell loggingctl log -v com.manantra.immichvegatv || true
-            timeout 30 vega exec vda shell loggingctl vault --ls SYSTEM_TOMBSTONE/acr || true
+            timeout 90 bash scripts/collect-vvd-crash.sh || true
           fi
       - name: Stop virtual device
         if: always()

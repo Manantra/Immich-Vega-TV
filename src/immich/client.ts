@@ -3,6 +3,8 @@
 export type Album = { id: string; albumName: string; assetCount: number; coverId?: string };
 export type Photo = { id: string; type: 'IMAGE'; originalFileName: string; takenAt?: string };
 export type PhotoPage = { photos: Photo[]; nextPage: number | null };
+export type VideoAsset = {id:string; type:'VIDEO'; originalFileName:string; duration?:string};
+export type VideoPage = {videos:VideoAsset[]; nextPage:number|null};
 export type Person = {id: string; name: string};
 export type PersonPage = {people: Person[]; nextPage: number | null};
 export type ViewerImage = {uri: string; quality: 'preview' | 'thumbnail'};
@@ -143,6 +145,25 @@ export class ImmichClient {
   }
   async personThumbnail(personId: string): Promise<string> {
     return this.image('/people/' + id(personId) + '/thumbnail', 2 * 1024 * 1024);
+  }
+  async libraryVideos(page = 1): Promise<VideoPage> {
+    if (!Number.isSafeInteger(page) || page < 1) throw new ImmichError('config');
+    const data = record(await this.json('/search/metadata', {visibility:'timeline',type:'VIDEO',page,size:12}));
+    const assets = record(data.assets);
+    if (!Array.isArray(assets.items)) throw new ImmichError('response');
+    const videos: VideoAsset[] = assets.items.map(record).filter(a => a.type === 'VIDEO').map(a => ({
+      id:id(a.id),type:'VIDEO',originalFileName:text(a.originalFileName),
+      ...(typeof a.duration === 'string' && /^\d{1,6}:\d{2}:\d{2}(\.\d+)?$/.test(a.duration) ? {duration:a.duration} : {})
+    }));
+    const next = assets.nextPage;
+    const nextPage = next == null ? null : Number(next);
+    if (nextPage !== null && (!Number.isSafeInteger(nextPage) || nextPage <= page)) throw new ImmichError('response');
+    return {videos,nextPage};
+  }
+  // Returns an endpoint only, never a credential-bearing URL. Not a playable source
+  // until the native transport has verified authentication for all range requests.
+  videoPlaybackUrl(videoId: string): string {
+    return this.api + '/assets/' + id(videoId) + '/video/playback';
   }
   private async searchPhotos(filter: object, page: number): Promise<PhotoPage> {
     if (!Number.isSafeInteger(page) || page < 1) throw new ImmichError('config');

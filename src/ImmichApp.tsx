@@ -16,6 +16,7 @@ const LIVE_CONNECTIONS_ENABLED = false;
 type Screen = 'setup' | 'albums' | 'photos' | 'preview' | 'settings';
 const preferenceStore = createPreferenceStore(AsyncStorage);
 type Copy = typeof strings.en;
+type GallerySource = {kind: 'album'; album: Album} | {kind: 'timeline' | 'favorites'};
 type Session = {client: ImmichClient; major: number; demo: boolean};
 
 function Action({label, onPress, disabled = false, first = false, children, tile = false}: {
@@ -30,16 +31,17 @@ function Action({label, onPress, disabled = false, first = false, children, tile
   </Pressable>;
 }
 
-function PhotoCard({photo, uri, label, first, onPress}: {
-  photo: Photo; uri?: string | null; label: string; first: boolean; onPress: () => void;
+function PhotoCard({photo, uri, label, first, onPress, date, disabled}: {
+  photo: Photo; uri?: string | null; label: string; first: boolean; onPress: () => void; date?: string; disabled?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
-  return <Action tile label={photo.originalFileName} first={first} onPress={onPress}>
+  return <Action tile label={photo.originalFileName} first={first} onPress={onPress} disabled={disabled}>
     <View style={styles.thumbnail}>
       {uri && !failed ? <Image source={{uri}} resizeMode="cover" style={styles.thumbImage}
         onError={() => setFailed(true)}/> : uri === undefined && !failed ?
         <ActivityIndicator color="#93c5fd"/> : <Text style={styles.body}>{label}</Text>}
     </View>
+    {!!date && <Text style={styles.muted}>{date}</Text>}
   </Action>;
 }
 
@@ -104,7 +106,7 @@ export default function ImmichApp() {
   const [albumPage, setAlbumPage] = useState(0);
   const [covers, setCovers] = useState<Record<string, string | null>>({});
   const [albums, setAlbums] = useState<Album[]>([]);
-  const [selected, setSelected] = useState<Album | null>(null);
+  const [selected, setSelected] = useState<GallerySource | null>(null);
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [nextPage, setNextPage] = useState<number | null>(null);
   const [page, setPage] = useState(0);
@@ -207,17 +209,20 @@ export default function ImmichApp() {
     if (!active()) return;
     session.current = {client, major, demo}; setKey(''); setAlbums(items); setAlbumPage(0); setScreen('albums');
   });
-  const openAlbum = (a: Album) => run(async active => {
+  const fetchGallery = (s: Session, source: GallerySource, page = 1) => source.kind === 'album'
+    ? s.client.albumPhotos(source.album.id, s.major, page)
+    : s.client.libraryPhotos(source.kind === 'favorites', page);
+  const openGallery = (source: GallerySource) => run(async active => {
     const s = session.current;
     if (!s) return;
-    const result = await s.client.albumPhotos(a.id, s.major);
+    const result = await fetchGallery(s, source);
     if (!active()) return;
-    setSelected(a); setPhotos(result.photos); setNextPage(result.nextPage); setPage(0); setIndex(0); setScreen('photos');
+    setSelected(source); setPhotos(result.photos); setNextPage(result.nextPage); setPage(0); setIndex(0); setScreen('photos');
   });
   const loadMore = () => run(async active => {
     const s = session.current;
     if (!s || !selected || nextPage === null) return;
-    const result = await s.client.albumPhotos(selected.id, s.major, nextPage);
+    const result = await fetchGallery(s, selected, nextPage);
     if (!active()) return;
     setPhotos(previous => [...new Map([...previous, ...result.photos].map(p => [p.id, p])).values()]);
     setNextPage(result.nextPage);
@@ -231,6 +236,8 @@ export default function ImmichApp() {
     if (next >= 0 && next !== index) {setReady(false); setIndex(next);}
   };
   const albumName = (a: Album) => session.current?.demo ? copy.demoAlbum : a.albumName;
+  const galleryTitle = selected?.kind === 'album' ? albumName(selected.album) : selected?.kind === 'favorites' ? copy.favorites : copy.timeline;
+  const dateLabel = (p: Photo) => p.takenAt ? p.takenAt.slice(0,10) : copy.dateUnknown;
 
   return <View style={styles.root}>
     <View style={styles.header}>
@@ -277,11 +284,16 @@ export default function ImmichApp() {
       </>}
     </View>}
     {screen === 'albums' && <ScrollView>
+      <Text style={styles.heading}>{copy.library}</Text>
+      <View style={styles.controls}>
+        <Action label={copy.timeline} first onPress={() => openGallery({kind: 'timeline'})} disabled={busy}/>
+        <Action label={copy.favorites} onPress={() => openGallery({kind: 'favorites'})} disabled={busy}/>
+      </View>
       <Text style={styles.heading}>{copy.albums}</Text>
       {!albums.length && <Text style={styles.body}>{copy.noAlbums}</Text>}
       <View style={styles.grid}>
-        {albums.slice(albumRange.start, albumRange.end).map((a, i) => <Action key={a.id} tile label={albumName(a)} first={i === 0}
-          onPress={() => openAlbum(a)} disabled={busy}>
+        {albums.slice(albumRange.start, albumRange.end).map(a => <Action key={a.id} tile label={albumName(a)}
+          onPress={() => openGallery({kind: 'album', album: a})} disabled={busy}>
           <View style={styles.thumbnail}>
             {covers[a.id] ? <Image source={{uri: covers[a.id]!}} resizeMode="cover" style={styles.thumbImage}
               onError={() => setCovers(previous => ({...previous, [a.id]: null}))}/> :
@@ -298,17 +310,17 @@ export default function ImmichApp() {
       </View>
     </ScrollView>}
     {screen === 'photos' && <ScrollView>
-      <Text style={styles.heading}>{selected && albumName(selected)}</Text>
+      <Text style={styles.heading}>{galleryTitle}</Text>
       <Text style={styles.muted}>{copy.photoCount}: {photos.length} · {copy.page} {galleryPage(range.start, photos.length) + 1}</Text>
       {photos.length > 0 && <View style={styles.controls}>
-        <Action label={copy.slideshow} onPress={() => openPhoto(range.start, true)} disabled={photos.length < 2}/>
+        <Action label={copy.slideshow} onPress={() => openPhoto(range.start, true)} disabled={busy || photos.length < 2}/>
         <Action label={copy.interval + ': ' + seconds + ' ' + copy.seconds}
           onPress={cycleSeconds} disabled={!preferencesReady}/>
       </View>}
       {!photos.length && <Text style={styles.body}>{copy.empty}</Text>}
       <View style={styles.grid}>
         {photos.slice(range.start, range.end).map((p, i) => <PhotoCard key={p.id} photo={p} uri={thumbs[p.id]}
-          label={copy.unavailable} first={range.start + i === index || (i === 0 && (index < range.start || index >= range.end))}
+          label={copy.unavailable} disabled={busy} date={dateLabel(p)} first={range.start + i === index || (i === 0 && (index < range.start || index >= range.end))}
           onPress={() => openPhoto(range.start + i)}/>)}
       </View>
       <View style={styles.controls}>
@@ -325,7 +337,7 @@ export default function ImmichApp() {
         <Action label={copy.previous} onPress={() => move(-1)} disabled={photos.length < 2}/>
         <Action label={playing ? copy.pause : copy.resume} first onPress={() => setPlaying(p => !p)} disabled={photos.length < 2 || !ready}/>
         <Action label={copy.next} onPress={() => move(1)} disabled={photos.length < 2}/>
-        <Action label={copy.returnAlbum} onPress={back}/>
+        <Action label={copy.returnGallery} onPress={back}/>
       </View>
     </View>}
   </View>;

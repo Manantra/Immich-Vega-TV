@@ -28,5 +28,5 @@ test('synthetic PNG is valid, decodable RGB scanline data', () => {
   assert.notDeepEqual(syntheticPng(0), syntheticPng(1));
 });
 test('demo rejects requests for a different origin', async () => {
-  assert.equal((await demoFetch('https://example.test/api/albums')).status, 403);
+  assert.equal((await demoFetch('https://example.test/api/albums', {redirect:'error', credentials:'omit', headers:{'x-api-key':'demo-only'}})).status, 403);
 });

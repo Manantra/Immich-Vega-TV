@@ -41,7 +41,7 @@ export default function VideoScreen({copy,onBack}:{copy:Copy;onBack:()=>void}) {
       const update = () => {if(active){setDuration(p.duration);setPosition(p.currentTime);}};
       const onReady = () => {if(active){update();setStatus('ready');}};
       const onPause = () => {if(active)setPaused(true);};
-      const onPlay = () => {if(active)setPaused(false);};
+      const onPlay = () => {if(active){setPaused(false);setStatus('ready');}};
       const onError = () => {if(active){setStatus('error');setPaused(true);}};
       handlers.push(['loadedmetadata',onReady],['durationchange',update],['timeupdate',update],
         ['playing',onPlay],['pause',onPause],['ended',onPause],['error',onError]);
@@ -72,7 +72,7 @@ export default function VideoScreen({copy,onBack}:{copy:Copy;onBack:()=>void}) {
   },[]);
   const toggle = async()=>{
     const p=activePlayer.current;
-    if(!p||status!=='ready')return;
+    if(!p||status==='error'||AppState.currentState==='background'||AppState.currentState==='inactive')return;
     try{
       if(p.paused){
         if(p.ended)p.currentTime=0;
@@ -95,7 +95,7 @@ export default function VideoScreen({copy,onBack}:{copy:Copy;onBack:()=>void}) {
     <Text style={styles.text}>{formatTime(position)} / {formatTime(duration)}</Text>
     <View style={styles.controls}>
       <Control label={copy.seekBack} onPress={()=>seek(-10)} disabled={status!=='ready'||!Number.isFinite(duration)}/>
-      <Control label={paused?copy.play:copy.pauseVideo} first onPress={()=>{void toggle();}} disabled={status!=='ready'}/>
+      <Control label={paused?copy.play:copy.pauseVideo} first onPress={()=>{void toggle();}} disabled={!player||status==='error'}/>
       <Control label={copy.seekAhead} onPress={()=>seek(10)} disabled={status!=='ready'||!Number.isFinite(duration)}/>
       <Control label={copy.back} onPress={onBack}/>
     </View>

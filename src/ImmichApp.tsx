@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import React, {useEffect, useRef, useState} from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {createPreferenceStore, DEFAULT_PREFERENCES} from './ui/preferences';
+import type {Preferences} from './ui/preferences';
 import {ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import {ImmichClient, ImmichError} from './immich/client';
 import type {Album, Photo} from './immich/client';
 import {demoFetch} from './immich/demo';
 import {galleryPage, pageRange, stepPhoto, SLIDE_SECONDS} from './ui/gallery';
-import type {SlideSeconds} from './ui/gallery';
 import {strings} from './ui/strings';
 import type {Language} from './ui/strings';
 
 // Do not enable until native redirect and cookie isolation are verified.
 const LIVE_CONNECTIONS_ENABLED = false;
-type Screen = 'setup' | 'albums' | 'photos' | 'preview';
+type Screen = 'setup' | 'albums' | 'photos' | 'preview' | 'settings';
+const preferenceStore = createPreferenceStore(AsyncStorage);
 type Copy = typeof strings.en;
 type Session = {client: ImmichClient; major: number; demo: boolean};
 
@@ -66,11 +69,40 @@ function Viewer({client, photo, copy, onReady, onFailed}: {
 }
 
 export default function ImmichApp() {
-  const [language, setLanguage] = useState<Language>('en');
+  const [prefs, setPrefs] = useState<Preferences>(DEFAULT_PREFERENCES);
+  const preferenceRef = useRef(prefs);
+  const [preferencesReady, setPreferencesReady] = useState(false);
+  const [storageError, setStorageError] = useState(false);
+  const writeGeneration = useRef(0);
+  const {language, seconds} = prefs;
   const copy = strings[language];
+  useEffect(() => {
+    let active = true;
+    preferenceStore.load().then(value => {
+      if (active) {preferenceRef.current = value; setPrefs(value);}
+    }).catch(() => {if (active) setStorageError(true);})
+      .finally(() => {if (active) setPreferencesReady(true);});
+    return () => {active = false; writeGeneration.current++;};
+  }, []);
+  const persist = (value: Preferences, reset = false) => {
+    if (!preferencesReady) return;
+    preferenceRef.current = value; setPrefs(value);
+    const current = ++writeGeneration.current;
+    setStorageError(false);
+    const write = reset ? preferenceStore.reset() : preferenceStore.save(value);
+    void write.catch(() => {if (current === writeGeneration.current) setStorageError(true);});
+  };
+  const setLanguage = (value: Language) => persist({...preferenceRef.current, language: value});
+  const cycleSeconds = () => {
+    const current = preferenceRef.current;
+    persist({...current, seconds: SLIDE_SECONDS[(SLIDE_SECONDS.indexOf(current.seconds) + 1) % SLIDE_SECONDS.length]});
+  };
   const [server, setServer] = useState('');
   const [key, setKey] = useState('');
   const [screen, setScreen] = useState<Screen>('setup');
+  const [settingsFrom, setSettingsFrom] = useState<'setup' | 'albums' | 'photos'>('setup');
+  const [albumPage, setAlbumPage] = useState(0);
+  const [covers, setCovers] = useState<Record<string, string | null>>({});
   const [albums, setAlbums] = useState<Album[]>([]);
   const [selected, setSelected] = useState<Album | null>(null);
   const [photos, setPhotos] = useState<Photo[]>([]);
@@ -79,14 +111,34 @@ export default function ImmichApp() {
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [ready, setReady] = useState(false);
-  const [seconds, setSeconds] = useState<SlideSeconds>(5);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<keyof Copy | null>(null);
   const [thumbs, setThumbs] = useState<Record<string, string | null>>({});
   const session = useRef<Session | null>(null);
   const generation = useRef(0);
   const range = pageRange(page, photos.length);
+  const albumRange = pageRange(albumPage, albums.length);
   const photo = photos[index];
+
+  // Covers are optional; missing or failed covers use the count tile.
+  useEffect(() => {
+    const s = session.current;
+    setCovers({});
+    if (screen !== 'albums' || !s) return;
+    let active = true;
+    const load = async () => {
+      for (const album of albums.slice(albumRange.start, albumRange.end)) {
+        if (!active) return;
+        let uri: string | null = null;
+        if (album.coverId) {
+          try {uri = await s.client.preview(album.coverId);} catch {}
+        }
+        if (active) setCovers(previous => ({...previous, [album.id]: uri}));
+      }
+    };
+    void load();
+    return () => {active = false;};
+  }, [screen, albums, albumRange.start, albumRange.end]);
 
   // Load at most one visible page, sequentially. No unbounded thumbnail cache.
   useEffect(() => {
@@ -126,13 +178,14 @@ export default function ImmichApp() {
   };
   const disconnect = () => {
     generation.current++; session.current = null;
-    setKey(''); setAlbums([]); setPhotos([]); setSelected(null); setNextPage(null);
+    setKey(''); setAlbums([]); setPhotos([]); setSelected(null); setNextPage(null); setAlbumPage(0);
     setPlaying(false); setReady(false); setIndex(0); setPage(0);
     setBusy(false); setError(null); setScreen('setup');
   };
   const back = () => {
     generation.current++; setBusy(false); setError(null);
-    if (screen === 'preview') {
+    if (screen === 'settings') {setScreen(settingsFrom);}
+    else if (screen === 'preview') {
       setPlaying(false); setReady(false); setPage(galleryPage(index, photos.length)); setScreen('photos');
     } else if (screen === 'photos') {
       setPhotos([]); setSelected(null); setNextPage(null); setPage(0); setScreen('albums');
@@ -143,7 +196,7 @@ export default function ImmichApp() {
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', back);
     return () => subscription.remove();
-  }, [screen, index, photos.length]);
+  }, [screen, index, photos.length, settingsFrom]);
   useEffect(() => () => {generation.current++;}, []);
 
   const connect = (demo = false) => run(async active => {
@@ -152,7 +205,7 @@ export default function ImmichApp() {
     const major = await client.version();
     const items = await client.albums();
     if (!active()) return;
-    session.current = {client, major, demo}; setKey(''); setAlbums(items); setScreen('albums');
+    session.current = {client, major, demo}; setKey(''); setAlbums(items); setAlbumPage(0); setScreen('albums');
   });
   const openAlbum = (a: Album) => run(async active => {
     const s = session.current;
@@ -186,13 +239,27 @@ export default function ImmichApp() {
         {session.current?.demo && <Text style={styles.muted}>{copy.offline}</Text>}
       </View>
       <View style={styles.controls}>
-        <Action label={language === 'en' ? 'Deutsch' : 'English'}
-          onPress={() => setLanguage(l => l === 'en' ? 'de' : 'en')}/>
+        {screen !== 'settings' && screen !== 'preview' && <Action label={copy.settings} disabled={busy || !preferencesReady}
+          onPress={() => {setSettingsFrom(screen); setScreen('settings');}}/>}
         {screen !== 'setup' && <Action label={copy.back} onPress={back}/>}
       </View>
     </View>
     {busy && <ActivityIndicator accessibilityLabel={copy.loading} color="#93c5fd"/>}
     {!!error && <Text accessibilityRole="alert" style={styles.error}>{copy[error]}</Text>}
+    {storageError && <Text accessibilityRole="alert" style={styles.error}>{copy.storageError}</Text>}
+    {screen === 'settings' && <ScrollView>
+      <Text style={styles.heading}>{copy.settings}</Text>
+      <Text style={styles.body}>{copy.language}</Text>
+      <View style={styles.controls}>
+        <Action label={(language === 'de' ? '✓ ' : '') + 'Deutsch'} first onPress={() => setLanguage('de')}/>
+        <Action label={(language === 'en' ? '✓ ' : '') + 'English'} onPress={() => setLanguage('en')}/>
+      </View>
+      <Text style={styles.body}>{copy.interval}</Text>
+      <View style={styles.controls}>{SLIDE_SECONDS.map(s => <Action key={s} label={(seconds === s ? '✓ ' : '') + s + ' ' + copy.seconds}
+        onPress={() => persist({...preferenceRef.current, seconds: s})}/>)}</View>
+      <Text style={styles.muted}>{copy.privacy}</Text>
+      <Action label={copy.reset} onPress={() => persist({...DEFAULT_PREFERENCES}, true)}/>
+    </ScrollView>}
     {screen === 'setup' && <View style={styles.setup}>
       <Text style={styles.hero}>{copy.welcome}</Text>
       <Text style={styles.body}>{copy.intro}</Text>
@@ -213,13 +280,22 @@ export default function ImmichApp() {
       <Text style={styles.heading}>{copy.albums}</Text>
       {!albums.length && <Text style={styles.body}>{copy.noAlbums}</Text>}
       <View style={styles.grid}>
-        {albums.map((a, i) => <Action key={a.id} tile label={albumName(a)} first={i === 0}
+        {albums.slice(albumRange.start, albumRange.end).map((a, i) => <Action key={a.id} tile label={albumName(a)} first={i === 0}
           onPress={() => openAlbum(a)} disabled={busy}>
-          <View style={styles.albumArt}><Text style={styles.hero}>{a.assetCount}</Text>
-            <Text style={styles.body}>{copy.mediaCount}</Text></View>
+          <View style={styles.thumbnail}>
+            {covers[a.id] ? <Image source={{uri: covers[a.id]!}} resizeMode="cover" style={styles.thumbImage}
+              onError={() => setCovers(previous => ({...previous, [a.id]: null}))}/> :
+              a.coverId && covers[a.id] === undefined ? <ActivityIndicator color="#93c5fd"/> :
+              <Text style={styles.hero}>{a.assetCount}</Text>}
+          </View>
+          <Text style={styles.muted}>{a.assetCount} · {copy.mediaCount}</Text>
         </Action>)}
       </View>
-      <Action label={copy.disconnect} onPress={disconnect}/>
+      <View style={styles.controls}>
+        {albumRange.start > 0 && <Action label={copy.previousPage} onPress={() => setAlbumPage(p => p - 1)} disabled={busy}/>}
+        {albumRange.end < albums.length && <Action label={copy.nextPage} onPress={() => setAlbumPage(p => p + 1)} disabled={busy}/>}
+        <Action label={copy.disconnect} onPress={disconnect}/>
+      </View>
     </ScrollView>}
     {screen === 'photos' && <ScrollView>
       <Text style={styles.heading}>{selected && albumName(selected)}</Text>
@@ -227,7 +303,7 @@ export default function ImmichApp() {
       {photos.length > 0 && <View style={styles.controls}>
         <Action label={copy.slideshow} onPress={() => openPhoto(range.start, true)} disabled={photos.length < 2}/>
         <Action label={copy.interval + ': ' + seconds + ' ' + copy.seconds}
-          onPress={() => setSeconds(s => SLIDE_SECONDS[(SLIDE_SECONDS.indexOf(s) + 1) % SLIDE_SECONDS.length])}/>
+          onPress={cycleSeconds} disabled={!preferencesReady}/>
       </View>}
       {!photos.length && <Text style={styles.body}>{copy.empty}</Text>}
       <View style={styles.grid}>

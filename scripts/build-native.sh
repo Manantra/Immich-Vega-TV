@@ -10,6 +10,7 @@ cd "$target"
 vega project install --fix
 npm install --no-audit --no-fund
 vega project doctor
+node "$root/scripts/check-runtime.cjs" lock package-lock.json
 npm run build:app
 # A green pipeline must contain actual packages, not just compiled JS.
 if [[ ! -d build ]] || ! find build -type f -name '*.vpkg' -size +0c -print -quit | grep -q .; then

@@ -2,10 +2,49 @@
 // Only modifies a freshly generated local project, never the tracked app.
 const fs = require('node:fs');
 const variant = process.argv[2];
-if (!['photo-memory','photo-storage','media-memory'].includes(variant)) throw Error('Invalid diagnostic variant');
+if (!['photo-memory','photo-storage','media-memory','entry-probe','core-probe'].includes(variant)) throw Error('Invalid diagnostic variant');
 if (!fs.existsSync('App.original.txt') || !fs.existsSync('manifest.toml')) throw Error('Run only in generated project');
 const entry = 'immich-app/ImmichApp.tsx';
 let source = fs.readFileSync(entry,'utf8');
+if (variant.endsWith('-probe')) {
+  const imports = variant === 'core-probe' ? `import {ImmichClient} from './immich/client';
+import {demoFetch} from './immich/demo';
+import {pageRange} from './ui/gallery';
+import {strings} from './ui/strings';
+import {DEFAULT_PREFERENCES} from './ui/preferences';
+` : '';
+  const check = variant === 'core-probe' ? `
+    console.log('IMMICH_PROBE: core imports evaluated');
+    const range = pageRange(0, 3);
+    const client = new ImmichClient('https://demo.invalid','demo-only',demoFetch);
+    client.version().then(version => {
+      console.log('IMMICH_PROBE: offline API result', version);
+      setMessage(strings[DEFAULT_PREFERENCES.language].welcome + ' / ' + version + ' / ' + range.end);
+    }).catch(error => {
+      console.error('IMMICH_PROBE: offline API rejected', String(error));
+      setMessage('Offline API rejected');
+    });
+` : "    console.log('IMMICH_PROBE: entry mounted');";
+  fs.writeFileSync(entry,`import React, {useEffect,useState} from 'react';
+import {Text,View} from 'react-native';
+${imports}
+console.log('IMMICH_PROBE: module evaluated');
+export default function DiagnosticProbe() {
+  const [message,setMessage] = useState('DIAGNOSTIC ${variant}');
+  useEffect(() => {
+    try {
+${check}
+    } catch (error) {
+      console.error('IMMICH_PROBE: synchronous error', String(error));
+      setMessage('Probe error');
+    }
+  }, []);
+  return <View style={{flex:1,backgroundColor:'#101827',padding:48}}><Text style={{color:'#fff',fontSize:32}}>{message}</Text></View>;
+}
+`);
+  console.log('Diagnostic variant:',variant);
+  process.exit(0);
+}
 if (variant.endsWith('-memory')) {
   const original = "import AsyncStorage from '@react-native-async-storage/async-storage';";
   if (!source.includes(original)) throw Error('Storage import changed; inspect diagnostic setup');

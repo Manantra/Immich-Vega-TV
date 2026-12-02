@@ -32,3 +32,7 @@ A separate workflow, [virtual-vega.yml](../.github/workflows/virtual-vega.yml), 
 GitHub does not officially support nested virtualization on standard hosted runners. Amazon recommends dedicated device test infrastructure and requires testing on a physical Fire TV before submission. A KVM preflight success is not a guarantee of boot or rendering. If this experiment fails because of host limitations, use an authorized dedicated Ubuntu or macOS development machine. No self-hosted runner has been installed or registered. Do not expose a private machine to untrusted pull request code.
 
 The earlier build log also reported a missing Metro bundle assets directory. Whether the generated MP4 was actually packaged remains unverified. A successful launch would not resolve this question. Check the packaged video asset and native player behavior separately.
+
+## Package integrity gate
+
+The next native build uses the official [VPT unpack command](https://developer.amazon.com/docs/vega/2.0/vpt) to inspect each of the three architecture-specific VPKG files before artifact upload. It validates the packaged interactive entry point and checks that assets/immich-demo.mp4 is byte-identical to the generated source and contains an H.264 stream. SHA-256 checksums of the packages are logged. A missing file fails the workflow instead of treating compilation alone as sufficient. A passing package check does not prove that the media service can play the file URI at runtime. The package check has a simulated-VPT regression test in the core workflow.

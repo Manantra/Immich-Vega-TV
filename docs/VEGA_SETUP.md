@@ -1,6 +1,6 @@
 # Vega integration: offline prototype
 
-The repository contains application code and a script for generating the official native Vega project. It does not contain a generated SDK project or a built VPKG yet.
+The repository contains application code and a script for generating the official native Vega project. Generated SDK files are not checked into Git. The first native VPKG build succeeded on December 2, 2026; see [NATIVE_CI.md](NATIVE_CI.md) for packages and verified build status. Device startup is not yet verified.
 
 ## Build with Vega SDK 2.0
 
@@ -33,7 +33,7 @@ The core API client targets Immich v2/v3 with mocked tests only. Validate requir
 
     node --experimental-transform-types --test tests/*.test.ts
 
-The tests run without the Vega SDK and without network access. The native SDK build, render and real-device testing remain pending.
+The tests run without the Vega SDK and without network access. The native SDK build passed on GitHub Actions. Rendering and actual device testing remain pending.
 
 ## Library and favorites smoke test
 

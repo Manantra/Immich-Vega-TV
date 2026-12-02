@@ -3,6 +3,8 @@
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 target="$root/.vega-local/ImmichVegaTV"
+variant="${IMMICH_DIAGNOSTIC_VARIANT:-full}"
+case "$variant" in full|photo-memory|photo-storage|media-memory) ;; *) echo "Invalid build variant" >&2; exit 1;; esac
 command -v vega >/dev/null || { echo "Install Vega SDK 2.0 first." >&2; exit 1; }
 command -v node >/dev/null || { echo "Install Node.js first." >&2; exit 1; }
 command -v ffmpeg >/dev/null || { echo "Install FFmpeg with libx264 support first." >&2; exit 1; }
@@ -34,6 +36,7 @@ else
 fi
 cd "$target"
 # Official Vega RN 0.83-compatible AsyncStorage package alias.
+if [[ "$variant" == full || "$variant" == photo-storage ]]; then
 node <<'NODE'
 const fs = require('node:fs');
 const p = JSON.parse(fs.readFileSync('package.json', 'utf8'));
@@ -46,7 +49,13 @@ for (const field of ['dependencies', 'overrides']) {
 }
 fs.writeFileSync('package.json', JSON.stringify(p, null, 2) + '\n');
 NODE
+fi
 vega project update-manifest --os-min 2.0 --os-version 2.0
-node "$root/scripts/configure-media.cjs"
-bash "$root/scripts/generate-demo-video.sh" "$target/assets/immich-demo.mp4"
+if [[ "$variant" == full || "$variant" == media-memory ]]; then
+  node "$root/scripts/configure-media.cjs"
+  bash "$root/scripts/generate-demo-video.sh" "$target/assets/immich-demo.mp4"
+fi
+if [[ "$variant" != full ]]; then
+  node "$root/scripts/configure-diagnostic-variant.cjs" "$variant"
+fi
 echo "Prepared $target. Inspect the generated manifest and Babel media configuration (see docs/VEGA_SETUP.md), then run npm install and npm run build:app in that directory."

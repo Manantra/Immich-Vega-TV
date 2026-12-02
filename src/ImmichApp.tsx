@@ -21,23 +21,23 @@ type Copy = typeof strings.en;
 type GallerySource = {kind: 'album'; album: Album} | {kind: 'person'; person: Person} | {kind: 'timeline' | 'favorites'};
 type Session = {client: ImmichClient; major: number; demo: boolean};
 
-function Action({label, onPress, disabled = false, first = false, children, tile = false}: {
+function Action({label, onPress, disabled = false, first = false, children, tile = false, testID}: {
   label: string; onPress: () => void; disabled?: boolean; first?: boolean;
-  children?: React.ReactNode; tile?: boolean;
+  children?: React.ReactNode; tile?: boolean; testID?: string;
 }) {
   const [focused, setFocused] = useState(false);
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled}
+  return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} disabled={disabled}
     onPress={onPress} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
     hasTVPreferredFocus={first} style={[styles.button, tile && styles.tile, focused && styles.focus, disabled && styles.disabled]}>
     {children}<Text numberOfLines={2} style={styles.buttonText}>{label}</Text>
   </Pressable>;
 }
 
-function PhotoCard({photo, uri, label, first, onPress, date, disabled}: {
-  photo: Photo; uri?: string | null; label: string; first: boolean; onPress: () => void; date?: string; disabled?: boolean;
+function PhotoCard({photo, uri, label, first, onPress, date, disabled, testID}: {
+  photo: Photo; uri?: string | null; label: string; first: boolean; onPress: () => void; date?: string; disabled?: boolean; testID?: string;
 }) {
   const [failed, setFailed] = useState(false);
-  return <Action tile label={photo.originalFileName} first={first} onPress={onPress} disabled={disabled}>
+  return <Action tile testID={testID} label={photo.originalFileName} first={first} onPress={onPress} disabled={disabled}>
     <View style={styles.thumbnail}>
       {uri && !failed ? <Image source={{uri}} resizeMode="cover" style={styles.thumbImage}
         onError={() => setFailed(true)}/> : uri === undefined && !failed ?
@@ -324,7 +324,7 @@ export default function ImmichApp() {
     {screen === 'setup' && <View style={styles.setup}>
       <Text style={styles.hero}>{copy.welcome}</Text>
       <Text style={styles.body}>{copy.intro}</Text>
-      <Action label={copy.demo} first onPress={() => connect(true)} disabled={busy}/>
+      <Action testID="open-demo" label={copy.demo} first onPress={() => connect(true)} disabled={busy}/>
       {!LIVE_CONNECTIONS_ENABLED && <Text style={styles.muted}>{copy.disabled}</Text>}
       {LIVE_CONNECTIONS_ENABLED && <>
         <Text style={styles.body}>{copy.https}</Text>
@@ -338,10 +338,10 @@ export default function ImmichApp() {
       </>}
     </View>}
     {screen === 'albums' && <ScrollView>
-      <Text style={styles.heading}>{copy.library}</Text>
+      <Text testID="library-heading" style={styles.heading}>{copy.library}</Text>
       <View style={styles.controls}>
-        <Action label={copy.timeline} first onPress={() => openGallery({kind: 'timeline'})} disabled={busy}/>
-        <Action label={copy.favorites} onPress={() => openGallery({kind: 'favorites'})} disabled={busy}/>
+        <Action testID="open-timeline" label={copy.timeline} first onPress={() => openGallery({kind: 'timeline'})} disabled={busy}/>
+        <Action testID="open-favorites" label={copy.favorites} onPress={() => openGallery({kind: 'favorites'})} disabled={busy}/>
         <Action label={copy.people} onPress={() => openPeople()} disabled={busy}/>
         <Action label={copy.videos} onPress={() => openVideos()} disabled={busy}/>
       </View>
@@ -362,7 +362,7 @@ export default function ImmichApp() {
       <View style={styles.controls}>
         {albumRange.start > 0 && <Action label={copy.previousPage} onPress={() => setAlbumPage(p => p - 1)} disabled={busy}/>}
         {albumRange.end < albums.length && <Action label={copy.nextPage} onPress={() => setAlbumPage(p => p + 1)} disabled={busy}/>}
-        <Action label={copy.disconnect} onPress={disconnect}/>
+        <Action testID="disconnect" label={copy.disconnect} onPress={disconnect}/>
       </View>
     </ScrollView>}
     {screen === 'videos' && <ScrollView>
@@ -398,7 +398,7 @@ export default function ImmichApp() {
       </View>
     </ScrollView>}
     {screen === 'photos' && <ScrollView>
-      <Text style={styles.heading}>{galleryTitle}</Text>
+      <Text testID="gallery-heading" style={styles.heading}>{galleryTitle}</Text>
       <Text style={styles.muted}>{copy.photoCount}: {photos.length} · {copy.page} {galleryPage(range.start, photos.length) + 1}</Text>
       {photos.length > 0 && <View style={styles.controls}>
         <Action label={copy.slideshow} onPress={() => openPhoto(range.start, true)} disabled={busy || photos.length < 2}/>
@@ -407,25 +407,25 @@ export default function ImmichApp() {
       </View>}
       {!photos.length && <Text style={styles.body}>{copy.empty}</Text>}
       <View style={styles.grid}>
-        {photos.slice(range.start, range.end).map((p, i) => <PhotoCard key={p.id} photo={p} uri={thumbs[p.id]}
+        {photos.slice(range.start, range.end).map((p, i) => <PhotoCard key={p.id} testID={`photo-card-${range.start+i}`} photo={p} uri={thumbs[p.id]}
           label={copy.unavailable} disabled={busy} date={dateLabel(p)} first={range.start + i === index || (i === 0 && (index < range.start || index >= range.end))}
           onPress={() => openPhoto(range.start + i)}/>)}
       </View>
       <View style={styles.controls}>
         {range.start > 0 && <Action label={copy.previousPage} onPress={() => setPage(p => p - 1)}/>}
         {range.end < photos.length && <Action label={copy.nextPage} onPress={() => setPage(p => p + 1)}/>}
-        {nextPage !== null && <Action label={copy.loadMore} onPress={loadMore} disabled={busy}/>}
+        {nextPage !== null && <Action testID="load-more-photos" label={copy.loadMore} onPress={loadMore} disabled={busy}/>}
       </View>
     </ScrollView>}
-    {screen === 'preview' && photo && session.current && <View style={styles.viewer}>
+    {screen === 'preview' && photo && session.current && <View testID={ready ? "viewer-image-ready" : "viewer-image-pending"} style={styles.viewer}>
       <Viewer key={photo.id} client={session.current.client} photo={photo} copy={copy}
         onReady={() => setReady(true)} onFailed={() => {setReady(false); setPlaying(false);}}/>
-      <Text style={styles.body} numberOfLines={1}>{copy.photoPosition} {index + 1}/{photos.length} · {photo.originalFileName} · {copy.preview}</Text>
+      <Text testID={`viewer-position-${index+1}`} style={styles.body} numberOfLines={1}>{copy.photoPosition} {index + 1}/{photos.length} · {photo.originalFileName} · {copy.preview}</Text>
       <View style={styles.controls}>
-        <Action label={copy.previous} onPress={() => move(-1)} disabled={photos.length < 2}/>
+        <Action testID="previous-photo" label={copy.previous} onPress={() => move(-1)} disabled={photos.length < 2}/>
         <Action label={playing ? copy.pause : copy.resume} first onPress={() => setPlaying(p => !p)} disabled={photos.length < 2 || !ready}/>
-        <Action label={copy.next} onPress={() => move(1)} disabled={photos.length < 2}/>
-        <Action label={copy.returnGallery} onPress={back}/>
+        <Action testID="next-photo" label={copy.next} onPress={() => move(1)} disabled={photos.length < 2}/>
+        <Action testID="return-gallery" label={copy.returnGallery} onPress={back}/>
       </View>
     </View>}
   </View>;

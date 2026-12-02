@@ -9,6 +9,8 @@ on:
       - scripts/smoke-vvd.sh
       - scripts/configure-media.cjs
       - scripts/prepare-vega.sh
+      - scripts/run-vvd-ui.sh
+      - tests/vvd-offline-ui.py
 permissions:
   contents: read
 concurrency:
@@ -47,7 +49,7 @@ jobs:
       - name: Install host prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends curl tar jq ca-certificates build-essential ffmpeg lz4 libgl1 libegl1 libxkbcommon0
+          sudo apt-get install -y --no-install-recommends curl tar jq ca-certificates build-essential ffmpeg lz4 libgl1 libegl1 libxkbcommon0 python3-venv
       - name: Install SDK including virtual device
         run: |
           curl -fsSL https://sdk-installer.vega.labcollab.net/get_vvm.sh -o "$RUNNER_TEMP/get_vvm.sh"
@@ -71,6 +73,10 @@ jobs:
         run: |
           if [[ -f "$HOME/vega/env" ]]; then source "$HOME/vega/env"; fi
           timeout 300 bash scripts/smoke-vvd.sh .vega-local/ImmichVegaTV/build/x86_64-release/immichvegatv_x86_64.vpkg "$APP_COMPONENT"
+      - name: Offline gallery UI smoke (Appium)
+        run: |
+          if [[ -f "$HOME/vega/env" ]]; then source "$HOME/vega/env"; fi
+          timeout 600 bash scripts/run-vvd-ui.sh
       - name: Capture runtime diagnostics
         if: failure()
         run: |

@@ -38,3 +38,9 @@ The tests run without the Vega SDK and without network access. The native SDK bu
 ## Library and favorites smoke test
 
 Open the offline demo, select Photos by date, verify two photos on the first server page and load the remaining photo. Open Favorites and verify only the two preselected favorites appear. Return to the library, then open the album and verify all three photos. Verify date labels, slideshow scope, and Back navigation. These are read-only views: marking or unmarking favorites is not implemented. Timeline and favorites explicitly request timeline visibility to avoid including archived/hidden items by default in v3. The current implementation uses the legacy flat metadata search supported by v2/v3 and relies on server-default descending date order; cursor-based search migration and live server validation remain pending.
+
+## People and larger previews
+
+Open People in the offline library, select either synthetic demo entry and verify the corresponding gallery, then return to the same people page. Demo portraits are abstract landscapes, not real faces. Verify missing portrait and unnamed-person fallbacks, page navigation and hidden-person filtering with a disposable test server. The app reads server-managed person groups; it does not run facial recognition locally or edit people.
+
+The viewer requests Immich's server-generated preview (6 MiB encoded response limit), with a thumbnail fallback (2 MiB limit) on server/format failures. Authentication and network failures are not retried. These limits check Content-Length and downloaded byte count; they do not bound native fetch buffering or decoded image memory. Actual preview dimensions depend on server configuration. No original-file downloads, 4K guarantee or verified high-resolution rendering yet. Verify WebP/JPEG rendering and native memory usage before release.

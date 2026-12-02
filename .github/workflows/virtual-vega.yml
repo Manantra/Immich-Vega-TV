@@ -6,6 +6,7 @@ on:
       - feature/immich-photo-mvp
     paths:
       - .github/workflows/virtual-vega.yml
+      - scripts/smoke-vvd.sh
 permissions:
   contents: read
 concurrency:
@@ -59,6 +60,10 @@ jobs:
         run: |
           if [[ -f "$HOME/vega/env" ]]; then source "$HOME/vega/env"; fi
           timeout 300 bash scripts/smoke-vvd.sh .vega-local/ImmichVegaTV/build/x86_64-release/immichvegatv_x86_64.vpkg "$APP_COMPONENT"
+      - name: Capture runtime diagnostics
+        if: failure()
+        run: |
+          if command -v vega >/dev/null; then timeout 30 vega device run-cmd --device VirtualDevice --command 'loggingctl log -v com.manantra.immichvegatv' || true; fi
       - name: Stop virtual device
         if: always()
         run: |

@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Platform-independent read-only Immich transport.
+export type Album = { id: string; albumName: string; assetCount: number };
+export type Photo = { id: string; type: 'IMAGE'; originalFileName: string };
+export type PhotoPage = { photos: Photo[]; nextPage: number | null };
+type Fetch = typeof fetch;
+
+export class ImmichError extends Error {
+  constructor(public readonly kind: 'config' | 'auth' | 'permission' | 'network' | 'server' | 'response' | 'unsupported') {
+    super(kind);
+    this.name = 'ImmichError';
+  }
+}
+
+export function normalizeServer(input: string): string {
+  let url: URL;
+  try { url = new URL(input.trim()); } catch { throw new ImmichError('config'); }
+  if (url.protocol !== 'https:' || !url.hostname || url.username || url.password ||
+      url.search || url.hash) throw new ImmichError('config');
+  const path = url.pathname.replace(/\/+$/, '').replace(/\/api$/, '');
+  return url.origin + path + '/api';
+}
+
+function record(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ImmichError('response');
+  return value as Record<string, unknown>;
+}
+function id(value: unknown): string {
+  if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value))
+    throw new ImmichError('response');
+  return value;
+}
+function text(value: unknown): string {
+  if (typeof value !== 'string') throw new ImmichError('response');
+  return value;
+}
+function album(value: unknown): Album {
+  const a = record(value);
+  if (typeof a.assetCount !== 'number' || !Number.isSafeInteger(a.assetCount) || a.assetCount < 0)
+    throw new ImmichError('response');
+  return {id: id(a.id), albumName: text(a.albumName), assetCount: a.assetCount};
+}
+function photos(value: unknown): Photo[] {
+  if (!Array.isArray(value)) throw new ImmichError('response');
+  return value.filter(v => record(v).type === 'IMAGE').map(v => {
+    const a = record(v);
+    return {id: id(a.id), type: 'IMAGE', originalFileName: text(a.originalFileName)};
+  });
+}
+const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+function base64(bytes: Uint8Array): string {
+  const parts: string[] = [];
+  let chunk = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const n = (bytes[i] << 16) | ((bytes[i + 1] ?? 0) << 8) | (bytes[i + 2] ?? 0);
+    chunk += BASE64[n >>> 18] + BASE64[(n >>> 12) & 63] +
+      (i + 1 < bytes.length ? BASE64[(n >>> 6) & 63] : '=') +
+      (i + 2 < bytes.length ? BASE64[n & 63] : '=');
+    if (chunk.length >= 8192) { parts.push(chunk); chunk = ''; }
+  }
+  parts.push(chunk);
+  return parts.join('');
+}
+
+export class ImmichClient {
+  readonly api: string;
+  private readonly key: string;
+  private readonly transport: Fetch;
+  constructor(server: string, key: string, transport: Fetch = fetch) {
+    this.api = normalizeServer(server);
+    this.key = key.trim();
+    this.transport = transport;
+    if (!this.key || /[^\x21-\x7e]/.test(this.key)) throw new ImmichError('config');
+  }
+
+  private async request<T>(path: string, decode: (r: Response) => Promise<T>,
+      body?: object): Promise<T> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await this.transport(this.api + path, {
+        method: body ? 'POST' : 'GET',
+        headers: {'x-api-key': this.key, ...(body ? {'Content-Type': 'application/json'} : {})},
+        redirect: 'error', credentials: 'omit', signal: controller.signal,
+        ...(body ? {body: JSON.stringify(body)} : {}),
+      });
+      if (response.redirected) throw new ImmichError('network');
+      if (response.status === 401) throw new ImmichError('auth');
+      if (response.status === 403) throw new ImmichError('permission');
+      if (!response.ok) throw new ImmichError('server');
+      try { return await decode(response); } catch (e) {
+        if (e instanceof ImmichError) throw e;
+        throw new ImmichError('response');
+      }
+    } catch (e) {
+      if (e instanceof ImmichError) throw e;
+      throw new ImmichError('network');
+    } finally { clearTimeout(timeout); }
+  }
+  private json(path: string, body?: object): Promise<unknown> {
+    return this.request(path, r => r.json(), body);
+  }
+
+  async version(): Promise<number> {
+    const v = record(await this.json('/server/version'));
+    if (v.major !== 2 && v.major !== 3) throw new ImmichError('unsupported');
+    return v.major;
+  }
+  async albums(): Promise<Album[]> {
+    const data = await this.json('/albums');
+    if (!Array.isArray(data)) throw new ImmichError('response');
+    return data.map(album);
+  }
+  async albumPhotos(albumId: string, major: number, page = 1): Promise<PhotoPage> {
+    const safeId = id(albumId);
+    if (!Number.isSafeInteger(page) || page < 1) throw new ImmichError('config');
+    if (major === 2) {
+      if (page !== 1) throw new ImmichError('config');
+      const data = record(await this.json('/albums/' + safeId));
+      return {photos: photos(data.assets), nextPage: null};
+    }
+    if (major !== 3) throw new ImmichError('unsupported');
+    const data = record(await this.json('/search/metadata', {albumIds: [safeId], type: 'IMAGE', page, size: 50}));
+    const assets = record(data.assets);
+    const next = assets.nextPage;
+    const nextPage = next === null || next === undefined ? null : Number(next);
+    if (nextPage !== null && (!Number.isSafeInteger(nextPage) || nextPage <= page))
+      throw new ImmichError('response');
+    return {photos: photos(assets.items), nextPage};
+  }
+  async preview(photoId: string): Promise<string> {
+    // Thumbnail-sized proof of concept: no API key in the image URI or disk cache.
+    return this.request('/assets/' + id(photoId) + '/thumbnail?size=thumbnail', async r => {
+      const mime = r.headers.get('content-type')?.split(';')[0].trim();
+      if (mime !== 'image/jpeg' && mime !== 'image/png' && mime !== 'image/webp')
+        throw new ImmichError('response');
+      const limit = 2 * 1024 * 1024;
+      if (Number(r.headers.get('content-length')) > limit) throw new ImmichError('response');
+      const bytes = new Uint8Array(await r.arrayBuffer());
+      if (!bytes.length || bytes.length > limit) throw new ImmichError('response');
+      return 'data:' + mime + ';base64,' + base64(bytes);
+    });
+  }
+}

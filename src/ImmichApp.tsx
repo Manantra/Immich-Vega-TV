@@ -2,6 +2,9 @@
 import React, {useRef, useState} from 'react';
 import {ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import {ImmichClient, ImmichError} from './immich/client';
+import {demoFetch} from './immich/demo';
+// Keep real credentials out of the unverified native transport.
+const LIVE_CONNECTIONS_ENABLED = false;
 import type {Album, Photo} from './immich/client';
 
 type Screen = 'setup' | 'albums' | 'photos' | 'preview';
@@ -58,15 +61,16 @@ export default function ImmichApp() {
     if (screen === 'preview') {setImage(null); setPhotoName(''); setScreen('photos');}
     else if (screen === 'photos') {setPhotos([]); setSelected(null); setNextPage(null); setScreen('albums');}
     else if (screen === 'albums') disconnect();
-    else return false;
+    else {setKey(''); return true;}
     return true;
   };
   React.useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', back);
     return () => subscription.remove();
   }, [screen]);
-  const connect = () => run(async active => {
-    const client = new ImmichClient(server, key);
+  const connect = (demo = false) => run(async active => {
+    if (!demo && !LIVE_CONNECTIONS_ENABLED) throw new ImmichError('unsupported');
+    const client = demo ? new ImmichClient('https://demo.invalid', 'demo-only', demoFetch) : new ImmichClient(server, key);
     const major = await client.version();
     const items = await client.albums();
     if (!active()) return;
@@ -103,7 +107,11 @@ export default function ImmichApp() {
     {busy && <ActivityIndicator accessibilityLabel="Loading" color="#93c5fd"/>}
     {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
     {screen === 'setup' && <View style={styles.setup}>
-      <Text style={styles.heading}>Connect to your Immich server</Text>
+      <Text style={styles.heading}>Welcome to Immich Vega TV</Text>
+      <Text style={styles.body}>Try the offline demo with three synthetic images. No account or network is needed.</Text>
+      <Action label="Open offline demo" first onPress={() => connect(true)} disabled={busy}/>
+      {!LIVE_CONNECTIONS_ENABLED && <Text style={styles.body}>Live server login is disabled until Vega networking security has been verified.</Text>}
+      {LIVE_CONNECTIONS_ENABLED && <>
       <Text style={styles.body}>HTTPS only in this prototype. Your API key stays in memory until you disconnect.</Text>
       <TextInput accessibilityLabel="Server URL" autoCapitalize="none" autoCorrect={false}
         keyboardType="url" placeholder="https://photos.example.com" placeholderTextColor="#a0a9ba"
@@ -111,7 +119,8 @@ export default function ImmichApp() {
       <TextInput accessibilityLabel="API key" autoCapitalize="none" autoCorrect={false}
         secureTextEntry placeholder="Read-only API key" placeholderTextColor="#a0a9ba"
         value={key} onChangeText={setKey} editable={!busy} style={styles.input}/>
-      <Action label="Connect" onPress={connect} disabled={busy || !server.trim() || !key.trim()}/>
+      <Action label="Connect" onPress={() => connect()} disabled={busy || !server.trim() || !key.trim()}/>
+      </>}
     </View>}
     {screen === 'albums' && <ScrollView>
       <Text style={styles.heading}>Albums</Text>

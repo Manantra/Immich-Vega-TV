@@ -10,8 +10,8 @@ cat > "$scratch/bin/vega" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
 case "$1 $2" in
-  'virtual-device start'|'device list'|'device is-app-running') exit 0;;
-  'run-app '*)
+  'virtual-device start'|'device list'|'device is-app-running'|'device launch-app') exit 0;;
+  'device install-app')
     if [[ "${TEST_TRANSPORT:-0}" == 1 ]]; then echo 'Incomplete: error: closed' >&2; exit 254; fi
     exit 0;;
   'device running-apps')

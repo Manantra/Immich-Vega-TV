@@ -4,14 +4,14 @@ The repository contains application code and a script for generating the officia
 
 ## Build with Vega SDK 2.0
 
-Install [Vega SDK 2.0](https://developer.amazon.com/docs/vega/2.0/) and select the installed 2.0.x SDK using the CLI. Configure access to the Amazon package registry according to the SDK instructions. Then, from the repository root:
+Install [Vega SDK 2.0](https://developer.amazon.com/docs/vega/2.0/) and select the installed 2.0.x SDK using the CLI. Configure access to the Amazon package registry according to the SDK instructions. Install FFmpeg with libx264 and ffprobe for the synthetic video fixture. Then, from the repository root:
 
     bash scripts/prepare-vega.sh
     cd .vega-local/ImmichVegaTV
     npm install
     npm run build:app
 
-The script generates the official React Native 0.83 helloWorld template, preserves its app registration, replaces its App.tsx default export with our component and updates the OS version manifest. It refuses to overwrite an existing project. Generated files are ignored by Git. Check the original template, manifest and dependencies before building. The package ID is provisional (com.manantra.immichvegatv). The current target and minimum OS are 2.0; older devices are not yet supported.
+The script generates the official React Native 0.83 helloWorld template, preserves its app registration, replaces its App.tsx default export with our component and updates the OS version manifest. It refuses to overwrite an existing project. Generated files are ignored by Git. Check the original template, manifest and dependencies before building. Before running the build, verify the Babel configuration against Amazon's [Media Player Setup](https://developer.amazon.com/docs/vega/2.0/media-player-setup); preserve the generated RN 0.83 preset and other settings rather than blindly replacing them. The package ID is provisional (com.manantra.immichvegatv). The current target and minimum OS are 2.0; older devices are not yet supported.
 
 See [Amazon's build guide](https://developer.amazon.com/docs/vega/2.0/build-an-app). Use Vega Studio to launch the virtual device and run the generated project. The VPKG architecture must match the target device.
 
@@ -44,3 +44,11 @@ Open the offline demo, select Photos by date, verify two photos on the first ser
 Open People in the offline library, select either synthetic demo entry and verify the corresponding gallery, then return to the same people page. Demo portraits are abstract landscapes, not real faces. Verify missing portrait and unnamed-person fallbacks, page navigation and hidden-person filtering with a disposable test server. The app reads server-managed person groups; it does not run facial recognition locally or edit people.
 
 The viewer requests Immich's server-generated preview (6 MiB encoded response limit), with a thumbnail fallback (2 MiB limit) on server/format failures. Authentication and network failures are not retried. These limits check Content-Length and downloaded byte count; they do not bound native fetch buffering or decoded image memory. Actual preview dimensions depend on server configuration. No original-file downloads, 4K guarantee or verified high-resolution rendering yet. Verify WebP/JPEG rendering and native memory usage before release.
+
+## Native video prototype
+
+The library now has a separate Videos tab. It lists visible video metadata using read-only search. The offline demo contains one synthetic 20-second, silent H.264 MP4, generated locally by FFmpeg during setup. The script writes it to the generated project's assets directory and configures W3C media dependency and required manifest services. Confirm the RN 0.83 packager includes the asset in the VPKG and that file:///pkg/assets/immich-demo.mp4 is playable by the native media service; this path is an unverified assumption. If local-file URL playback is unsupported, use a verified local asset resolver/transport before releasing. No external video URL is used.
+
+Smoke test: open the demo, Videos, then the demo file; press Play, Pause, seek ±10 seconds, resume, replay, and return using Back. Check time/duration updates, progress, background pause, failure/timeout behavior and repeated player open/close. Use actual Vega virtual device and hardware. CI checks the generated file with ffprobe, the manifest with a simulated SDK, and the video metadata and seek calculations; it does not compile or execute VideoScreen.tsx under Vega.
+
+The Immich playback endpoint is constructed without credentials; private playback is explicitly blocked, including URL-mode redirects and native range requests. Implement and verify authenticated range streaming, redirects, TLS, token handling, codec support and playback lifecycle before enabling this route. Do not put API keys or auth tokens into media URLs. The documented native media services include OS media metrics; review actual data flows and disclosure before release. See [native media API](https://developer.amazon.com/docs/vega-api/2.0/README.amazon-devices_react-native-w3cmedia) and [Immich playback controller](https://github.com/immich-app/immich/blob/main/server/src/controllers/asset-media.controller.ts).

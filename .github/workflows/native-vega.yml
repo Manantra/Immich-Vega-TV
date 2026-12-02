@@ -45,11 +45,15 @@ jobs:
           vega sdk use "$VEGA_SDK_VERSION"
           vega --version
           bash scripts/build-native.sh
+      - name: Verify actual VPKG contents
+        run: |
+          if [[ -f "$HOME/vega/env" ]]; then source "$HOME/vega/env"; fi
+          bash scripts/verify-packages.sh .vega-local/ImmichVegaTV
       - name: Upload development packages
         uses: actions/upload-artifact@v4
         with:
           name: immich-vega-development-${{ github.sha }}
-          path: .vega-local/ImmichVegaTV/build/**/*.vpkg
+          path: .vega-local/ImmichVegaTV/build/*-release/*.vpkg
           if-no-files-found: error
           retention-days: 7
           include-hidden-files: true

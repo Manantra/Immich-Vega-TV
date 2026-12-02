@@ -12,6 +12,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: bash -n scripts/prepare-vega.sh
+      - name: Ensure FFmpeg is installed
+        run: command -v ffmpeg && command -v ffprobe || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - run: bash -n scripts/prepare-vega.sh scripts/generate-demo-video.sh
       - run: bash tests/prepare-vega.test.sh
       - run: node --experimental-transform-types --test tests/*.test.ts

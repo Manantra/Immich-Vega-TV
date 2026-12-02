@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Platform-independent read-only Immich transport.
 export type Album = { id: string; albumName: string; assetCount: number; coverId?: string };
-export type Photo = { id: string; type: 'IMAGE'; originalFileName: string };
+export type Photo = { id: string; type: 'IMAGE'; originalFileName: string; takenAt?: string };
 export type PhotoPage = { photos: Photo[]; nextPage: number | null };
 type Fetch = typeof fetch;
 
@@ -45,7 +45,8 @@ function photos(value: unknown): Photo[] {
   if (!Array.isArray(value)) throw new ImmichError('response');
   return value.filter(v => record(v).type === 'IMAGE').map(v => {
     const a = record(v);
-    return {id: id(a.id), type: 'IMAGE', originalFileName: text(a.originalFileName)};
+    return {id: id(a.id), type: 'IMAGE', originalFileName: text(a.originalFileName),
+      ...(typeof a.fileCreatedAt === 'string' && Number.isFinite(Date.parse(a.fileCreatedAt)) ? {takenAt: a.fileCreatedAt} : {})};
   });
 }
 const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -121,7 +122,15 @@ export class ImmichClient {
       return {photos: photos(data.assets), nextPage: null};
     }
     if (major !== 3) throw new ImmichError('unsupported');
-    const data = record(await this.json('/search/metadata', {albumIds: [safeId], type: 'IMAGE', page, size: 50}));
+    return this.searchPhotos({albumIds: [safeId]}, page);
+  }
+  async libraryPhotos(favorites = false, page = 1): Promise<PhotoPage> {
+    // Explicit timeline visibility: Immich v3 changed the default to all visible assets.
+    return this.searchPhotos({visibility: 'timeline', ...(favorites ? {isFavorite: true} : {})}, page);
+  }
+  private async searchPhotos(filter: object, page: number): Promise<PhotoPage> {
+    if (!Number.isSafeInteger(page) || page < 1) throw new ImmichError('config');
+    const data = record(await this.json('/search/metadata', {...filter, type: 'IMAGE', page, size: 50}));
     const assets = record(data.assets);
     const next = assets.nextPage;
     const nextPage = next === null || next === undefined ? null : Number(next);

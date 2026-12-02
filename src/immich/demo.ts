@@ -52,8 +52,17 @@ export const demoFetch: typeof fetch = async (input, init) => {
   if (url.pathname === '/api/albums') return json([{id: albumId, albumName: 'Demo landscapes', assetCount: 3, albumThumbnailAssetId: photoIds[0]}]);
   if (url.pathname === '/api/search/metadata' && init?.method === 'POST') {
     const body = JSON.parse(String(init.body));
-    if (body.albumIds?.[0] !== albumId) return new Response(null, {status: 404});
-    return json({assets: {items: photoIds.map((id, i) => ({id, type: 'IMAGE', originalFileName: names[i]})), nextPage: null}});
+    if (body.albumIds && body.albumIds[0] !== albumId) return new Response(null, {status: 404});
+    if (!body.albumIds && body.visibility !== 'timeline') return new Response(null, {status: 400});
+    const items = photoIds.map((id, i) => ({id, type: 'IMAGE', originalFileName: names[i],
+      fileCreatedAt: ['2026-11-28T15:00:00Z','2026-10-12T10:00:00Z','2026-07-04T12:00:00Z'][i],
+      isFavorite: i !== 1}));
+    const filtered = body.isFavorite === true ? items.filter(p => p.isFavorite) : items;
+    // Intentionally split library results so the TV pagination path is testable.
+    const size = body.albumIds ? 3 : 2;
+    const page = body.page ?? 1;
+    return json({assets: {items: filtered.slice((page-1)*size, page*size),
+      nextPage: page*size < filtered.length ? String(page+1) : null}});
   }
   for (let i = 0; i < photoIds.length; i++) {
     if (url.pathname === '/api/assets/' + photoIds[i] + '/thumbnail')

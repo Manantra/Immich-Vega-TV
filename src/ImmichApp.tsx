@@ -417,5 +417,5 @@ const styles = StyleSheet.create({
   thumbImage: {width: '100%', height: '100%'},
   viewer: {flex: 1, alignItems: 'center'},
   viewerImage: {flex: 1, width: '100%', minHeight: 100, alignItems: 'center', justifyContent: 'center'},
-  image: {width: '100%', height: '100%'},
+  image: {width: '100%', flex: 1, minHeight: 0},
 });

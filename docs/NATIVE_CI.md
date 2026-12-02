@@ -1,6 +1,9 @@
 # Native build gate
 
-This experimental build uses the official Vega CLI on GitHub-hosted Ubuntu. The first run tests whether the SDK and dependencies can be installed without private credentials. The first run failed because the example version 2.0.10945 in Amazon's CI documentation is no longer available on the main channel. The second attempt pins 2.0.13377, shown in Amazon's [SDK installation documentation](https://developer.amazon.com/docs/vega/latest/install-vega-sdk). Availability is checked through the CLI; the second run remains experimental.
+This experimental build uses the official Vega CLI on GitHub-hosted Ubuntu. Both initial attempts failed before app compilation because the SDK versions 2.0.10945 and 2.0.13377, taken from Amazon documentation examples, are no longer available on the main channel. The second run successfully queried `vega sdk list-remote` and reported 2.0.15159 as latest, released November 18, 2026, alongside 2.0.14568 and 2.0.13986. The third attempt pins 2.0.15159 from that actual list. The pin is intentionally retained for reproducibility. Installation and app compilation remain to be verified.
+
+- [First attempt](https://github.com/Manantra/Immich-Vega-TV/actions/runs/46985277357)
+- [Second attempt and remote version list](https://github.com/Manantra/Immich-Vega-TV/actions/runs/46985622220)
 
 The workflow is opt-in: it runs when its own workflow file is changed on the feature branch, or manually after the workflow is on the default branch. It does not publish an Appstore release. It installs the SDK without the virtual device, generates the native project, resolves SDK-compatible dependencies, checks the project with Vega doctor and builds. Only successful nonempty VPKG files are uploaded as short-lived development artifacts.
 

@@ -31,13 +31,13 @@ if [[ "$ready" -lt 3 ]]; then
 fi
 # Retry only explicit transport failures during installation, never a runtime crash.
 for attempt in 1 2 3; do
-  if output="$(timeout 60 vega run-app "$vpkg" "$component" -d VirtualDevice 2>&1)"; then
+  if output="$(timeout 60 vega device install-app -p "$vpkg" --device VirtualDevice 2>&1)"; then
     printf '%s\n' "$output"
     break
   fi
   printf '%s\n' "$output" >&2
   if ! grep -Eiq 'device offline|transport offline|error: closed' <<<"$output"; then
-    echo "INSTALL/LAUNCH FAILURE: non-transport error" >&2
+    echo "INSTALL FAILURE: non-transport error" >&2
     exit 3
   fi
   if [[ "$attempt" == 3 ]]; then
@@ -47,6 +47,24 @@ for attempt in 1 2 3; do
   sleep 10
   timeout 30 vega exec vda wait-for-device || exit 2
 done
+# Begin package-filtered log capture after install and before launch.
+# Only synthetic data is used in CI; never upload unfiltered logs.
+log="$(mktemp)"
+timeout 90 vega exec vda shell loggingctl log -v com.manantra.immichvegatv -f > "$log" 2>&1 &
+logpid=$!
+finish_log() {
+  kill "$logpid" 2>/dev/null || true
+  wait "$logpid" 2>/dev/null || true
+  echo "Early application logs:"
+  grep -Eiv 'api.?key|authorization|bearer|password|access.?token|refresh.?token|cookie|secret' "$log" | tail -n 120 || true
+  rm -f "$log"
+}
+trap finish_log EXIT
+sleep 2
+if ! timeout 30 vega device launch-app --device VirtualDevice --appName "$component"; then
+  echo "LAUNCH FAILURE" >&2
+  exit 3
+fi
 # CLI may report "not running" with exit code zero. Require exact membership
 # in the running-app list at multiple checkpoints.
 diagnostics() {

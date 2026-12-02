@@ -24,3 +24,9 @@ Amazon und das Betriebssystem können unabhängig davon Daten nach eigenen Richt
 - Confirm network and storage behavior on Vega, including dependencies, OS caching, crash reporting and any diagnostics.
 - Publish a stable public privacy URL and ensure Amazon submission declarations match the tested release.
 - Update this draft whenever behavior changes.
+
+## Native media player review / Prüfung des nativen Medienplayers
+
+The experimental native video player requests documented Vega media services, including the OS media metrics service. Its actual data flows have not yet been verified. No project-operated telemetry is implemented; do not claim that the operating system or native player never transmits diagnostic data. Review this before publication.
+
+Der experimentelle native Videoplayer benötigt dokumentierte Vega-Mediendienste, einschließlich des systemeigenen Media-Metrics-Dienstes. Dessen tatsächliche Datenflüsse sind noch nicht überprüft. Eigene Telemetrie der App ist nicht implementiert; daraus folgt nicht, dass Betriebssystem oder nativer Player niemals Diagnosedaten übertragen. Vor Veröffentlichung prüfen.

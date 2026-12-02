@@ -43,6 +43,10 @@ for LAYOUT in root src; do
   test -s "$target/assets/immich-demo.mp4"
   node -e 'const p=require(process.argv[1]);if(p.dependencies["@amazon-devices/react-native-w3cmedia"]!=="~2.3.2")process.exit(1)' "$target/package.json"
   grep -F 'id = "com.amazon.media.server"' "$target/manifest.toml"
+  cp "$target/manifest.toml" "$target/manifest.before"
+  (cd "$target" && node "$project/scripts/configure-media.cjs")
+  cmp "$target/manifest.before" "$target/manifest.toml"
+  python3 -c 'import sys,tomllib; m=tomllib.load(open(sys.argv[1],"rb")); assert m["os"]["version"]["min"]=="2.0"; assert len(m["wants"]["service"])==8; assert m["offers"]["service"][0]["id"]=="com.amazon.gipc.uuid.*"' "$target/manifest.toml"
   ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of default=nw=1:nk=1 "$target/assets/immich-demo.mp4" | grep -Fx h264
   node -e 'const p=require(process.argv[1]);const k="@react-native-async-storage/async-storage";if(p.dependencies[k]!=="npm:@amazon-devices/react-native-async-storage__async-storage@~2.1.0"||p.overrides[k]!==p.dependencies[k]) process.exit(1)' "$target/package.json"
   if [[ "$LAYOUT" == "root" ]]; then

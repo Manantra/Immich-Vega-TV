@@ -47,11 +47,11 @@ jobs:
           vega sdk use "$VEGA_SDK_VERSION"
           vega --version
           bash scripts/build-native.sh
-      - name: TypeScript diagnostics (SDK declarations)
+      - name: Required TypeScript check (SDK declarations)
         id: sdk_types
-        continue-on-error: true
         run: bash scripts/typecheck-native.sh .vega-local/ImmichVegaTV
       - name: Report SDK typecheck outcome
+        if: always() && steps.sdk_types.outcome != 'skipped'
         run: echo 'SDK TypeScript check - ${{ steps.sdk_types.outcome }}' >> "$GITHUB_STEP_SUMMARY"
       - name: Verify actual VPKG contents
         run: |

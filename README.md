@@ -2,7 +2,7 @@
 
 An independent, open-source, remote-friendly Immich client for Amazon Fire TV devices running Vega OS.
 
-**Status:** Planning and initial development. No installable app or Amazon Appstore release is available yet.
+**Status:** Offline photo prototype in development. No installable app or Amazon Appstore release is available yet. Live server login remains disabled until Vega transport security is verified.
 
 ## Goals
 
@@ -20,6 +20,8 @@ The intended foundation is Amazon's official Vega SDK 2.0 helloWorld template (R
 - [Hello World template](https://www.developer.amazon.com/docs/vega/2.0/hello-world)
 - [Immich documentation](https://docs.immich.app/)
 - [Development roadmap](docs/ROADMAP.md)
+- [Vega setup and test checklist](docs/VEGA_SETUP.md)
+- [Privacy notice (draft)](docs/PRIVACY.md)
 
 The `main` branch is reserved for reviewed changes. Development takes place on `develop` and feature branches.
 

@@ -3,6 +3,9 @@
 export type Album = { id: string; albumName: string; assetCount: number; coverId?: string };
 export type Photo = { id: string; type: 'IMAGE'; originalFileName: string; takenAt?: string };
 export type PhotoPage = { photos: Photo[]; nextPage: number | null };
+export type Person = {id: string; name: string};
+export type PersonPage = {people: Person[]; nextPage: number | null};
+export type ViewerImage = {uri: string; quality: 'preview' | 'thumbnail'};
 type Fetch = typeof fetch;
 
 export class ImmichError extends Error {
@@ -128,6 +131,19 @@ export class ImmichClient {
     // Explicit timeline visibility: Immich v3 changed the default to all visible assets.
     return this.searchPhotos({visibility: 'timeline', ...(favorites ? {isFavorite: true} : {})}, page);
   }
+  async people(page = 1): Promise<PersonPage> {
+    if (!Number.isSafeInteger(page) || page < 1) throw new ImmichError('config');
+    const data = record(await this.json('/people?withHidden=false&size=12&page=' + page));
+    if (!Array.isArray(data.people) || typeof data.hasNextPage !== 'boolean') throw new ImmichError('response');
+    const people = data.people.map(record).filter(p => p.isHidden === false).map(p => ({id:id(p.id), name:text(p.name)}));
+    return {people, nextPage: data.hasNextPage ? page + 1 : null};
+  }
+  async personPhotos(personId: string, page = 1): Promise<PhotoPage> {
+    return this.searchPhotos({personIds: [id(personId)], visibility: 'timeline'}, page);
+  }
+  async personThumbnail(personId: string): Promise<string> {
+    return this.image('/people/' + id(personId) + '/thumbnail', 2 * 1024 * 1024);
+  }
   private async searchPhotos(filter: object, page: number): Promise<PhotoPage> {
     if (!Number.isSafeInteger(page) || page < 1) throw new ImmichError('config');
     const data = record(await this.json('/search/metadata', {...filter, type: 'IMAGE', page, size: 50}));
@@ -139,12 +155,23 @@ export class ImmichClient {
     return {photos: photos(assets.items), nextPage};
   }
   async preview(photoId: string): Promise<string> {
-    // Thumbnail-sized proof of concept: no API key in the image URI or disk cache.
-    return this.request('/assets/' + id(photoId) + '/thumbnail?size=thumbnail', async r => {
+    return this.image('/assets/' + id(photoId) + '/thumbnail?size=thumbnail', 2 * 1024 * 1024);
+  }
+  async viewerImage(photoId: string): Promise<ViewerImage> {
+    const safeId = id(photoId);
+    try {
+      return {uri: await this.image('/assets/' + safeId + '/thumbnail?size=preview', 6 * 1024 * 1024), quality:'preview'};
+    } catch (e) {
+      // Do not retry on authentication, permission or transport failures.
+      if (!(e instanceof ImmichError) || (e.kind !== 'server' && e.kind !== 'response')) throw e;
+      return {uri: await this.preview(safeId), quality:'thumbnail'};
+    }
+  }
+  private image(path: string, limit: number): Promise<string> {
+    return this.request(path, async r => {
       const mime = r.headers.get('content-type')?.split(';')[0].trim();
       if (mime !== 'image/jpeg' && mime !== 'image/png' && mime !== 'image/webp')
         throw new ImmichError('response');
-      const limit = 2 * 1024 * 1024;
       if (Number(r.headers.get('content-length')) > limit) throw new ImmichError('response');
       const bytes = new Uint8Array(await r.arrayBuffer());
       if (!bytes.length || bytes.length > limit) throw new ImmichError('response');

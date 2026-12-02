@@ -5,15 +5,17 @@ import {createPreferenceStore, DEFAULT_PREFERENCES} from './ui/preferences';
 import type {Preferences} from './ui/preferences';
 import {ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import {ImmichClient, ImmichError} from './immich/client';
-import type {Album, Photo, Person, ViewerImage} from './immich/client';
-import {demoFetch} from './immich/demo';
+import type {Album, Photo, Person, ViewerImage, VideoAsset} from './immich/client';
+import {demoFetch, DEMO_VIDEO_ID} from './immich/demo';
+import VideoScreen from './ui/VideoScreen';
+import {demoVideoSource} from './ui/video';
 import {galleryPage, pageRange, stepPhoto, SLIDE_SECONDS} from './ui/gallery';
 import {strings} from './ui/strings';
 import type {Language} from './ui/strings';
 
 // Do not enable until native redirect and cookie isolation are verified.
 const LIVE_CONNECTIONS_ENABLED = false;
-type Screen = 'setup' | 'albums' | 'photos' | 'preview' | 'settings' | 'people';
+type Screen = 'setup' | 'albums' | 'photos' | 'preview' | 'settings' | 'people' | 'videos' | 'video';
 const preferenceStore = createPreferenceStore(AsyncStorage);
 type Copy = typeof strings.en;
 type GallerySource = {kind: 'album'; album: Album} | {kind: 'person'; person: Person} | {kind: 'timeline' | 'favorites'};
@@ -104,9 +106,13 @@ export default function ImmichApp() {
   const [server, setServer] = useState('');
   const [key, setKey] = useState('');
   const [screen, setScreen] = useState<Screen>('setup');
-  const [settingsFrom, setSettingsFrom] = useState<'setup' | 'albums' | 'photos' | 'people'>('setup');
+  const [settingsFrom, setSettingsFrom] = useState<'setup' | 'albums' | 'photos' | 'people' | 'videos'>('setup');
   const [albumPage, setAlbumPage] = useState(0);
   const [people, setPeople] = useState<Person[]>([]);
+  const [videos, setVideos] = useState<VideoAsset[]>([]);
+  const [videoPage, setVideoPage] = useState(1);
+  const [videoNext, setVideoNext] = useState<number | null>(null);
+  const [videoBlocked, setVideoBlocked] = useState(false);
   const [peoplePage, setPeoplePage] = useState(1);
   const [peopleNext, setPeopleNext] = useState<number | null>(null);
   const [portraits, setPortraits] = useState<Record<string, string | null>>({});
@@ -205,12 +211,15 @@ export default function ImmichApp() {
     generation.current++; session.current = null;
     setKey(''); setAlbums([]); setPhotos([]); setSelected(null); setNextPage(null); setAlbumPage(0);
     setPeople([]); setPeoplePage(1); setPeopleNext(null); setPortraits({});
+    setVideos([]); setVideoPage(1); setVideoNext(null); setVideoBlocked(false);
     setPlaying(false); setReady(false); setIndex(0); setPage(0);
     setBusy(false); setError(null); setScreen('setup');
   };
   const back = () => {
     generation.current++; setBusy(false); setError(null);
     if (screen === 'settings') {setScreen(settingsFrom);}
+    else if (screen === 'video') {setScreen('videos');}
+    else if (screen === 'videos') {setVideos([]); setVideoPage(1); setVideoNext(null); setVideoBlocked(false); setScreen('albums');}
     else if (screen === 'preview') {
       setPlaying(false); setReady(false); setPage(galleryPage(index, photos.length)); setScreen('photos');
     } else if (screen === 'photos') {
@@ -234,6 +243,17 @@ export default function ImmichApp() {
     if (!active()) return;
     session.current = {client, major, demo}; setKey(''); setAlbums(items); setAlbumPage(0); setScreen('albums');
   });
+  const openVideos = (page = 1) => run(async active => {
+    const s = session.current;
+    if (!s) return;
+    const result = await s.client.libraryVideos(page);
+    if (!active()) return;
+    setVideos(result.videos.slice(0,12)); setVideoPage(page); setVideoNext(result.nextPage); setVideoBlocked(false); setScreen('videos');
+  });
+  const openVideo = (video: VideoAsset) => {
+    if (!demoVideoSource(session.current?.demo === true, video.id, DEMO_VIDEO_ID)) {setVideoBlocked(true);return;}
+    setVideoBlocked(false); setScreen('video');
+  };
   const openPeople = (page = 1) => run(async active => {
     const s = session.current;
     if (!s) return;
@@ -280,7 +300,7 @@ export default function ImmichApp() {
         {session.current?.demo && <Text style={styles.muted}>{copy.offline}</Text>}
       </View>
       <View style={styles.controls}>
-        {screen !== 'settings' && screen !== 'preview' && <Action label={copy.settings} disabled={busy || !preferencesReady}
+        {screen !== 'settings' && screen !== 'preview' && screen !== 'video' && <Action label={copy.settings} disabled={busy || !preferencesReady}
           onPress={() => {setSettingsFrom(screen); setScreen('settings');}}/>}
         {screen !== 'setup' && <Action label={copy.back} onPress={back}/>}
       </View>
@@ -323,6 +343,7 @@ export default function ImmichApp() {
         <Action label={copy.timeline} first onPress={() => openGallery({kind: 'timeline'})} disabled={busy}/>
         <Action label={copy.favorites} onPress={() => openGallery({kind: 'favorites'})} disabled={busy}/>
         <Action label={copy.people} onPress={() => openPeople()} disabled={busy}/>
+        <Action label={copy.videos} onPress={() => openVideos()} disabled={busy}/>
       </View>
       <Text style={styles.heading}>{copy.albums}</Text>
       {!albums.length && <Text style={styles.body}>{copy.noAlbums}</Text>}
@@ -344,6 +365,22 @@ export default function ImmichApp() {
         <Action label={copy.disconnect} onPress={disconnect}/>
       </View>
     </ScrollView>}
+    {screen === 'videos' && <ScrollView>
+      <Text style={styles.heading}>{copy.videos}</Text>
+      <Text style={styles.muted}>{copy.page} {videoPage}</Text>
+      {videoBlocked && <Text accessibilityRole="alert" style={styles.error}>{copy.videoBlocked}</Text>}
+      {!videos.length && <Text style={styles.body}>{copy.noVideos}</Text>}
+      <View style={styles.grid}>{videos.map((v,i)=><Action key={v.id} tile label={v.originalFileName}
+        onPress={()=>openVideo(v)} first={i===0} disabled={busy}>
+        <View style={styles.thumbnail}><Text style={styles.hero}>▶</Text>
+          <Text style={styles.muted}>{v.duration ?? '—'}</Text></View>
+      </Action>)}</View>
+      <View style={styles.controls}>
+        {videoPage>1&&<Action label={copy.previousPage} onPress={()=>openVideos(videoPage-1)} disabled={busy}/>}
+        {videoNext!==null&&<Action label={copy.nextPage} onPress={()=>openVideos(videoNext)} disabled={busy}/>}
+      </View>
+    </ScrollView>}
+    {screen === 'video' && session.current?.demo && <VideoScreen copy={copy} onBack={back}/>}
     {screen === 'people' && <ScrollView>
       <Text style={styles.heading}>{copy.people}</Text>
       <Text style={styles.muted}>{copy.page} {peoplePage}</Text>

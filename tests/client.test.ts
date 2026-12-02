@@ -63,3 +63,12 @@ test('rejects unexpected preview content', async () => {
   const client = new ImmichClient('https://example.test', 'dummy-key', mock({error: true}));
   await assert.rejects(client.preview(id), {message: 'response'});
 });
+
+test('album cover is optional and validated before image requests', async () => {
+  const a = {id, albumName: 'Covered', assetCount: 1};
+  const cover = {...a, albumThumbnailAssetId: id};
+  const client = new ImmichClient('https://example.test', 'dummy-key', mock([cover, {...a, albumThumbnailAssetId: null}]));
+  assert.deepEqual(await client.albums(), [{...a, coverId: id}, a]);
+  await assert.rejects(new ImmichClient('https://example.test', 'dummy-key',
+    mock([{...a, albumThumbnailAssetId: '../private'}])).albums(), {message: 'response'});
+});

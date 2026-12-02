@@ -17,4 +17,5 @@ jobs:
       - run: bash -n scripts/prepare-vega.sh && bash -n scripts/generate-demo-video.sh && bash -n scripts/smoke-vvd.sh
       - run: python3 tests/test_main_component.py
       - run: bash tests/prepare-vega.test.sh
+      - run: bash -n scripts/verify-packages.sh && bash tests/verify-packages.test.sh
       - run: node --experimental-transform-types --test tests/*.test.ts

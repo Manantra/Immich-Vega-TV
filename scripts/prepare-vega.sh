@@ -4,7 +4,7 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 target="$root/.vega-local/ImmichVegaTV"
 variant="${IMMICH_DIAGNOSTIC_VARIANT:-full}"
-case "$variant" in full|photo-memory|photo-storage|media-memory) ;; *) echo "Invalid build variant" >&2; exit 1;; esac
+case "$variant" in full|photo-memory|photo-storage|media-memory|entry-probe|core-probe) ;; *) echo "Invalid build variant" >&2; exit 1;; esac
 command -v vega >/dev/null || { echo "Install Vega SDK 2.0 first." >&2; exit 1; }
 command -v node >/dev/null || { echo "Install Node.js first." >&2; exit 1; }
 command -v ffmpeg >/dev/null || { echo "Install FFmpeg with libx264 support first." >&2; exit 1; }

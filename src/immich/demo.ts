@@ -6,6 +6,7 @@ const photoIds = [
   '12345678-1234-4234-8234-123456789003',
   '12345678-1234-4234-8234-123456789004',
 ];
+export const DEMO_VIDEO_ID = '12345678-1234-4234-8234-123456789021';
 const personIds = ['12345678-1234-4234-8234-123456789011','12345678-1234-4234-8234-123456789012'];
 const names = ['Sunset (synthetic).png', 'Mountains (synthetic).png', 'Ocean (synthetic).png'];
 function u32(n: number) {
@@ -63,6 +64,9 @@ export const demoFetch: typeof fetch = async (input, init) => {
     const body = JSON.parse(String(init.body));
     if (body.albumIds && body.albumIds[0] !== albumId) return new Response(null, {status: 404});
     if (!body.albumIds && body.visibility !== 'timeline') return new Response(null, {status: 400});
+    if (body.type === 'VIDEO') {
+      return json({assets:{items:body.page === 1 ? [{id:DEMO_VIDEO_ID,type:'VIDEO',originalFileName:'Demo video.mp4',duration:'00:00:20.000'}] : [],nextPage:null}});
+    }
     const items = photoIds.map((id, i) => ({id, type: 'IMAGE', originalFileName: names[i],
       fileCreatedAt: ['2026-11-28T15:00:00Z','2026-10-12T10:00:00Z','2026-07-04T12:00:00Z'][i],
       isFavorite: i !== 1}));

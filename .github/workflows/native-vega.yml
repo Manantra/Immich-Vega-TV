@@ -46,6 +46,9 @@ jobs:
           vega sdk use "$VEGA_SDK_VERSION"
           vega --version
           bash scripts/build-native.sh
+      - name: TypeScript diagnostics (SDK declarations)
+        continue-on-error: true
+        run: bash scripts/typecheck-native.sh .vega-local/ImmichVegaTV
       - name: Verify actual VPKG contents
         run: |
           if [[ -f "$HOME/vega/env" ]]; then source "$HOME/vega/env"; fi

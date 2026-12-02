@@ -1,34 +1,73 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import React, {useRef, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import {ImmichClient, ImmichError} from './immich/client';
-import {demoFetch} from './immich/demo';
-// Keep real credentials out of the unverified native transport.
-const LIVE_CONNECTIONS_ENABLED = false;
 import type {Album, Photo} from './immich/client';
+import {demoFetch} from './immich/demo';
+import {galleryPage, pageRange, stepPhoto, SLIDE_SECONDS} from './ui/gallery';
+import type {SlideSeconds} from './ui/gallery';
+import {strings} from './ui/strings';
+import type {Language} from './ui/strings';
 
+// Do not enable until native redirect and cookie isolation are verified.
+const LIVE_CONNECTIONS_ENABLED = false;
 type Screen = 'setup' | 'albums' | 'photos' | 'preview';
-const messages: Record<string, string> = {
-  config: 'Enter an HTTPS server URL and a valid API key.',
-  auth: 'Authentication failed. Check your API key.',
-  permission: 'The API key is missing a required read permission.',
-  network: 'Could not connect securely to the server.',
-  server: 'The server returned an error.',
-  response: 'The server returned an unexpected response.',
-  unsupported: 'This prototype targets Immich 2.x and 3.x.',
-};
-function Action({label, onPress, disabled = false, first = false}: {
+type Copy = typeof strings.en;
+type Session = {client: ImmichClient; major: number; demo: boolean};
+
+function Action({label, onPress, disabled = false, first = false, children, tile = false}: {
   label: string; onPress: () => void; disabled?: boolean; first?: boolean;
+  children?: React.ReactNode; tile?: boolean;
 }) {
   const [focused, setFocused] = useState(false);
-  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
-    onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-    hasTVPreferredFocus={first} style={[styles.button, focused && styles.focus, disabled && styles.disabled]}>
-    <Text style={styles.buttonText}>{label}</Text>
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled}
+    onPress={onPress} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+    hasTVPreferredFocus={first} style={[styles.button, tile && styles.tile, focused && styles.focus, disabled && styles.disabled]}>
+    {children}<Text numberOfLines={2} style={styles.buttonText}>{label}</Text>
   </Pressable>;
 }
 
+function PhotoCard({photo, uri, label, first, onPress}: {
+  photo: Photo; uri?: string | null; label: string; first: boolean; onPress: () => void;
+}) {
+  const [failed, setFailed] = useState(false);
+  return <Action tile label={photo.originalFileName} first={first} onPress={onPress}>
+    <View style={styles.thumbnail}>
+      {uri && !failed ? <Image source={{uri}} resizeMode="cover" style={styles.thumbImage}
+        onError={() => setFailed(true)}/> : uri === undefined && !failed ?
+        <ActivityIndicator color="#93c5fd"/> : <Text style={styles.body}>{label}</Text>}
+    </View>
+  </Action>;
+}
+
+function Viewer({client, photo, copy, onReady, onFailed}: {
+  client: ImmichClient; photo: Photo; copy: Copy; onReady: () => void; onFailed: () => void;
+}) {
+  const [uri, setUri] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const callbacks = useRef({onReady, onFailed});
+  callbacks.current = {onReady, onFailed};
+  useEffect(() => {
+    let active = true;
+    client.preview(photo.id).then(value => {
+      if (active) setUri(value);
+    }).catch(() => {
+      if (active) {setFailed(true); callbacks.current.onFailed();}
+    });
+    return () => {active = false;};
+  }, [client, photo.id]);
+  return <View style={styles.viewerImage}>
+    {failed ? <Text style={styles.error}>{copy.unavailable}</Text> : uri ?
+      <Image accessibilityLabel={copy.preview} source={{uri}} resizeMode="contain" style={styles.image}
+        onLoad={() => callbacks.current.onReady()}
+        onError={() => {setFailed(true); callbacks.current.onFailed();}}/> :
+      <ActivityIndicator accessibilityLabel={copy.loading} color="#93c5fd"/>}
+  </View>;
+}
+
 export default function ImmichApp() {
+  const [language, setLanguage] = useState<Language>('en');
+  const copy = strings[language];
   const [server, setServer] = useState('');
   const [key, setKey] = useState('');
   const [screen, setScreen] = useState<Screen>('setup');
@@ -36,52 +75,91 @@ export default function ImmichApp() {
   const [selected, setSelected] = useState<Album | null>(null);
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [nextPage, setNextPage] = useState<number | null>(null);
-  const [image, setImage] = useState<string | null>(null);
-  const [photoName, setPhotoName] = useState('');
+  const [page, setPage] = useState(0);
+  const [index, setIndex] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [seconds, setSeconds] = useState<SlideSeconds>(5);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const session = useRef<{client: ImmichClient; major: number} | null>(null);
+  const [error, setError] = useState<keyof Copy | null>(null);
+  const [thumbs, setThumbs] = useState<Record<string, string | null>>({});
+  const session = useRef<Session | null>(null);
   const generation = useRef(0);
+  const range = pageRange(page, photos.length);
+  const photo = photos[index];
+
+  // Load at most one visible page, sequentially. No unbounded thumbnail cache.
+  useEffect(() => {
+    const s = session.current;
+    setThumbs({});
+    if (screen !== 'photos' || !s) return;
+    let active = true;
+    const load = async () => {
+      for (const p of photos.slice(range.start, range.end)) {
+        if (!active) return;
+        let uri: string | null = null;
+        try {uri = await s.client.preview(p.id);} catch {}
+        if (active) setThumbs(previous => ({...previous, [p.id]: uri}));
+      }
+    };
+    void load();
+    return () => {active = false;};
+  }, [screen, photos, range.start, range.end]);
+
+  useEffect(() => {
+    if (screen !== 'preview' || !playing || !ready || photos.length < 2) return;
+    const timer = setTimeout(() => {
+      setReady(false);
+      setIndex(previous => stepPhoto(previous, photos.length, 1));
+    }, seconds * 1000);
+    return () => clearTimeout(timer);
+  }, [screen, playing, ready, seconds, index, photos.length]);
 
   const run = async (work: (active: () => boolean) => Promise<void>) => {
     const current = ++generation.current;
     const active = () => current === generation.current;
-    setBusy(true); setError('');
-    try { await work(active); }
-    catch (e) { if (active()) setError(e instanceof ImmichError ? messages[e.kind] : 'Unexpected error.'); }
-    finally { if (active()) setBusy(false); }
+    setBusy(true); setError(null);
+    try {await work(active);}
+    catch (e) {
+      if (active()) setError(e instanceof ImmichError ? (e.kind === 'server' ? 'serverError' : e.kind) : 'unknown');
+    } finally {if (active()) setBusy(false);}
   };
   const disconnect = () => {
     generation.current++; session.current = null;
-    setKey(''); setAlbums([]); setPhotos([]); setSelected(null); setImage(null);
-    setNextPage(null); setBusy(false); setError(''); setPhotoName(''); setScreen('setup');
+    setKey(''); setAlbums([]); setPhotos([]); setSelected(null); setNextPage(null);
+    setPlaying(false); setReady(false); setIndex(0); setPage(0);
+    setBusy(false); setError(null); setScreen('setup');
   };
   const back = () => {
-    generation.current++; setBusy(false); setError('');
-    if (screen === 'preview') {setImage(null); setPhotoName(''); setScreen('photos');}
-    else if (screen === 'photos') {setPhotos([]); setSelected(null); setNextPage(null); setScreen('albums');}
-    else if (screen === 'albums') disconnect();
+    generation.current++; setBusy(false); setError(null);
+    if (screen === 'preview') {
+      setPlaying(false); setReady(false); setPage(galleryPage(index, photos.length)); setScreen('photos');
+    } else if (screen === 'photos') {
+      setPhotos([]); setSelected(null); setNextPage(null); setPage(0); setScreen('albums');
+    } else if (screen === 'albums') disconnect();
     else {setKey(''); return false;}
     return true;
   };
-  React.useEffect(() => {
+  useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', back);
     return () => subscription.remove();
-  }, [screen]);
+  }, [screen, index, photos.length]);
+  useEffect(() => () => {generation.current++;}, []);
+
   const connect = (demo = false) => run(async active => {
     if (!demo && !LIVE_CONNECTIONS_ENABLED) throw new ImmichError('unsupported');
     const client = demo ? new ImmichClient('https://demo.invalid', 'demo-only', demoFetch) : new ImmichClient(server, key);
     const major = await client.version();
     const items = await client.albums();
     if (!active()) return;
-    session.current = {client, major}; setKey(''); setAlbums(items); setScreen('albums');
+    session.current = {client, major, demo}; setKey(''); setAlbums(items); setScreen('albums');
   });
   const openAlbum = (a: Album) => run(async active => {
     const s = session.current;
     if (!s) return;
     const result = await s.client.albumPhotos(a.id, s.major);
     if (!active()) return;
-    setSelected(a); setPhotos(result.photos); setNextPage(result.nextPage); setScreen('photos');
+    setSelected(a); setPhotos(result.photos); setNextPage(result.nextPage); setPage(0); setIndex(0); setScreen('photos');
   });
   const loadMore = () => run(async active => {
     const s = session.current;
@@ -91,72 +169,114 @@ export default function ImmichApp() {
     setPhotos(previous => [...new Map([...previous, ...result.photos].map(p => [p.id, p])).values()]);
     setNextPage(result.nextPage);
   });
-  const openPhoto = (p: Photo) => run(async active => {
-    const s = session.current;
-    if (!s) return;
-    const uri = await s.client.preview(p.id);
-    if (!active()) return;
-    setImage(uri); setPhotoName(p.originalFileName); setScreen('preview');
-  });
+  const openPhoto = (i: number, auto = false) => {
+    if (!photos[i]) return;
+    setIndex(i); setReady(false); setPlaying(auto && photos.length > 1); setScreen('preview');
+  };
+  const move = (delta: number) => {
+    const next = stepPhoto(index, photos.length, delta);
+    if (next >= 0 && next !== index) {setReady(false); setIndex(next);}
+  };
+  const albumName = (a: Album) => session.current?.demo ? copy.demoAlbum : a.albumName;
 
   return <View style={styles.root}>
     <View style={styles.header}>
-      <Text style={styles.title}>Immich Vega TV</Text>
-      {screen !== 'setup' && <Action label="Back" onPress={back}/>}
+      <View>
+        <Text style={styles.title}>Immich Vega TV</Text>
+        {session.current?.demo && <Text style={styles.muted}>{copy.offline}</Text>}
+      </View>
+      <View style={styles.controls}>
+        <Action label={language === 'en' ? 'Deutsch' : 'English'}
+          onPress={() => setLanguage(l => l === 'en' ? 'de' : 'en')}/>
+        {screen !== 'setup' && <Action label={copy.back} onPress={back}/>}
+      </View>
     </View>
-    {busy && <ActivityIndicator accessibilityLabel="Loading" color="#93c5fd"/>}
-    {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+    {busy && <ActivityIndicator accessibilityLabel={copy.loading} color="#93c5fd"/>}
+    {!!error && <Text accessibilityRole="alert" style={styles.error}>{copy[error]}</Text>}
     {screen === 'setup' && <View style={styles.setup}>
-      <Text style={styles.heading}>Welcome to Immich Vega TV</Text>
-      <Text style={styles.body}>Try the offline demo with three synthetic images. No account or network is needed.</Text>
-      <Action label="Open offline demo" first onPress={() => connect(true)} disabled={busy}/>
-      {!LIVE_CONNECTIONS_ENABLED && <Text style={styles.body}>Live server login is disabled until Vega networking security has been verified.</Text>}
+      <Text style={styles.hero}>{copy.welcome}</Text>
+      <Text style={styles.body}>{copy.intro}</Text>
+      <Action label={copy.demo} first onPress={() => connect(true)} disabled={busy}/>
+      {!LIVE_CONNECTIONS_ENABLED && <Text style={styles.muted}>{copy.disabled}</Text>}
       {LIVE_CONNECTIONS_ENABLED && <>
-      <Text style={styles.body}>HTTPS only in this prototype. Your API key stays in memory until you disconnect.</Text>
-      <TextInput accessibilityLabel="Server URL" autoCapitalize="none" autoCorrect={false}
-        keyboardType="url" placeholder="https://photos.example.com" placeholderTextColor="#a0a9ba"
-        value={server} onChangeText={setServer} editable={!busy} style={styles.input}/>
-      <TextInput accessibilityLabel="API key" autoCapitalize="none" autoCorrect={false}
-        secureTextEntry placeholder="Read-only API key" placeholderTextColor="#a0a9ba"
-        value={key} onChangeText={setKey} editable={!busy} style={styles.input}/>
-      <Action label="Connect" onPress={() => connect()} disabled={busy || !server.trim() || !key.trim()}/>
+        <Text style={styles.body}>{copy.https}</Text>
+        <TextInput accessibilityLabel={copy.server} autoCapitalize="none" autoCorrect={false}
+          keyboardType="url" placeholder="https://photos.example.com" placeholderTextColor="#a0a9ba"
+          value={server} onChangeText={setServer} editable={!busy} style={styles.input}/>
+        <TextInput accessibilityLabel={copy.key} autoCapitalize="none" autoCorrect={false}
+          secureTextEntry placeholder={copy.key} placeholderTextColor="#a0a9ba"
+          value={key} onChangeText={setKey} editable={!busy} style={styles.input}/>
+        <Action label={copy.connect} onPress={() => connect()} disabled={busy || !server.trim() || !key.trim()}/>
       </>}
     </View>}
     {screen === 'albums' && <ScrollView>
-      <Text style={styles.heading}>Albums</Text>
-      {!albums.length && <Text style={styles.body}>No albums found.</Text>}
-      {albums.map((a, i) => <Action key={a.id} label={a.albumName + ' · ' + a.assetCount}
-        onPress={() => openAlbum(a)} first={i === 0} disabled={busy}/>)}
-      <Action label="Disconnect" onPress={disconnect}/>
+      <Text style={styles.heading}>{copy.albums}</Text>
+      {!albums.length && <Text style={styles.body}>{copy.noAlbums}</Text>}
+      <View style={styles.grid}>
+        {albums.map((a, i) => <Action key={a.id} tile label={albumName(a)} first={i === 0}
+          onPress={() => openAlbum(a)} disabled={busy}>
+          <View style={styles.albumArt}><Text style={styles.hero}>{a.assetCount}</Text>
+            <Text style={styles.body}>{copy.mediaCount}</Text></View>
+        </Action>)}
+      </View>
+      <Action label={copy.disconnect} onPress={disconnect}/>
     </ScrollView>}
     {screen === 'photos' && <ScrollView>
-      <Text style={styles.heading}>{selected?.albumName}</Text>
-      {!photos.length && <Text style={styles.body}>No photos on this page.</Text>}
-      {photos.map((p, i) => <Action key={p.id} label={p.originalFileName}
-        onPress={() => openPhoto(p)} first={i === 0} disabled={busy}/>)}
-      {nextPage !== null && <Action label="Load more" onPress={loadMore} disabled={busy}/>}
+      <Text style={styles.heading}>{selected && albumName(selected)}</Text>
+      <Text style={styles.muted}>{copy.photoCount}: {photos.length} · {copy.page} {galleryPage(range.start, photos.length) + 1}</Text>
+      {photos.length > 0 && <View style={styles.controls}>
+        <Action label={copy.slideshow} onPress={() => openPhoto(range.start, true)} disabled={photos.length < 2}/>
+        <Action label={copy.interval + ': ' + seconds + ' ' + copy.seconds}
+          onPress={() => setSeconds(s => SLIDE_SECONDS[(SLIDE_SECONDS.indexOf(s) + 1) % SLIDE_SECONDS.length])}/>
+      </View>}
+      {!photos.length && <Text style={styles.body}>{copy.empty}</Text>}
+      <View style={styles.grid}>
+        {photos.slice(range.start, range.end).map((p, i) => <PhotoCard key={p.id} photo={p} uri={thumbs[p.id]}
+          label={copy.unavailable} first={range.start + i === index || (i === 0 && (index < range.start || index >= range.end))}
+          onPress={() => openPhoto(range.start + i)}/>)}
+      </View>
+      <View style={styles.controls}>
+        {range.start > 0 && <Action label={copy.previousPage} onPress={() => setPage(p => p - 1)}/>}
+        {range.end < photos.length && <Action label={copy.nextPage} onPress={() => setPage(p => p + 1)}/>}
+        {nextPage !== null && <Action label={copy.loadMore} onPress={loadMore} disabled={busy}/>}
+      </View>
     </ScrollView>}
-    {screen === 'preview' && <View style={styles.viewer}>
-      {!!image && <Image accessibilityLabel="Photo preview" source={{uri: image}} resizeMode="contain"
-        onError={() => setError('Could not render the photo preview.')} style={styles.image}/>}
-      <Text style={styles.body}>{photoName} · thumbnail preview</Text>
-      <Action label="Return to album" first onPress={back}/>
+    {screen === 'preview' && photo && session.current && <View style={styles.viewer}>
+      <Viewer key={photo.id} client={session.current.client} photo={photo} copy={copy}
+        onReady={() => setReady(true)} onFailed={() => {setReady(false); setPlaying(false);}}/>
+      <Text style={styles.body} numberOfLines={1}>{copy.photoPosition} {index + 1}/{photos.length} · {photo.originalFileName} · {copy.preview}</Text>
+      <View style={styles.controls}>
+        <Action label={copy.previous} onPress={() => move(-1)} disabled={photos.length < 2}/>
+        <Action label={playing ? copy.pause : copy.resume} first onPress={() => setPlaying(p => !p)} disabled={photos.length < 2 || !ready}/>
+        <Action label={copy.next} onPress={() => move(1)} disabled={photos.length < 2}/>
+        <Action label={copy.returnAlbum} onPress={back}/>
+      </View>
     </View>}
   </View>;
 }
+
 const styles = StyleSheet.create({
-  root: {flex: 1, backgroundColor: '#0d1320', padding: 48},
+  root: {flex: 1, backgroundColor: '#0d1320', paddingHorizontal: 48, paddingVertical: 28},
   header: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16},
   title: {fontSize: 32, color: '#ffffff', fontWeight: '700'},
-  heading: {fontSize: 26, color: '#ffffff', marginVertical: 12},
-  body: {fontSize: 18, color: '#d1d9e8', marginBottom: 12},
+  hero: {fontSize: 38, fontWeight: '700', color: '#ffffff', marginBottom: 12},
+  heading: {fontSize: 28, color: '#ffffff', fontWeight: '600', marginVertical: 12},
+  body: {fontSize: 18, color: '#e2e8f0', marginVertical: 8},
+  muted: {fontSize: 16, color: '#b5c3d6', marginVertical: 6},
   error: {fontSize: 18, color: '#fca5a5', marginVertical: 8},
-  setup: {maxWidth: 760},
+  setup: {maxWidth: 760, paddingVertical: 24},
   input: {color: '#ffffff', fontSize: 22, backgroundColor: '#202c40', padding: 16, marginBottom: 12, borderRadius: 8},
-  button: {backgroundColor: '#233249', borderColor: 'transparent', borderWidth: 3, borderRadius: 8, padding: 12, marginBottom: 8},
+  button: {backgroundColor: '#233249', borderColor: 'transparent', borderWidth: 3, borderRadius: 10, padding: 12, marginBottom: 8},
   focus: {borderColor: '#93c5fd', backgroundColor: '#334d70'},
   disabled: {opacity: 0.5},
-  buttonText: {color: '#ffffff', fontSize: 21},
+  buttonText: {color: '#ffffff', fontSize: 19, fontWeight: '600'},
+  controls: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginVertical: 6},
+  grid: {flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginVertical: 12},
+  tile: {width: '31%', minWidth: 160, padding: 8},
+  albumArt: {height: 128, borderRadius: 6, backgroundColor: '#304664', alignItems: 'center', justifyContent: 'center'},
+  thumbnail: {aspectRatio: 16 / 9, backgroundColor: '#182438', borderRadius: 6, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', marginBottom: 8},
+  thumbImage: {width: '100%', height: '100%'},
   viewer: {flex: 1, alignItems: 'center'},
-  image: {flex: 1, width: '100%', minHeight: 180},
+  viewerImage: {flex: 1, width: '100%', minHeight: 100, alignItems: 'center', justifyContent: 'center'},
+  image: {width: '100%', height: '100%'},
 });

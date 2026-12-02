@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 export type Language = 'en' | 'de';
 const en = {
+  library: 'Library', timeline: 'Photos by date', favorites: 'Favorites', dateUnknown: 'Unknown date', returnGallery: 'Return to gallery',
   settings: 'Settings', language: 'Language', reset: 'Reset preferences', storageError: 'Preferences could not be saved or loaded on this device.', privacy: 'Only language and slideshow duration are stored locally. No credentials or photos are saved by the preference store.',
   welcome: 'Your photos. On the big screen.',
   intro: 'Explore the offline demo with synthetic images. No account or network required.',
@@ -27,6 +28,7 @@ const en = {
   unknown: 'Unexpected error.',
 };
 const de: Record<keyof typeof en, string> = {
+  library: 'Mediathek', timeline: 'Fotos nach Datum', favorites: 'Favoriten', dateUnknown: 'Unbekanntes Datum', returnGallery: 'Zurück zur Galerie',
   settings: 'Einstellungen', language: 'Sprache', reset: 'Einstellungen zurücksetzen', storageError: 'Einstellungen konnten nicht gespeichert oder geladen werden.', privacy: 'Nur Sprache und Diashow-Dauer werden lokal gespeichert. Keine Zugangsdaten oder Fotos im Einstellungsspeicher.',
   welcome: 'Deine Fotos. Auf dem großen Bildschirm.',
   intro: 'Entdecke die Offline-Demo mit künstlichen Bildern. Kein Konto oder Netzwerk nötig.',

@@ -1,6 +1,6 @@
 # Native build gate
 
-This experimental build uses the official Vega CLI on GitHub-hosted Ubuntu. Both initial attempts failed before app compilation because the SDK versions 2.0.10945 and 2.0.13377, taken from Amazon documentation examples, are no longer available on the main channel. The second run successfully queried `vega sdk list-remote` and reported 2.0.15159 as latest, released November 18, 2026, alongside 2.0.14568 and 2.0.13986. The third attempt pins 2.0.15159 from that actual list. The pin is intentionally retained for reproducibility. Installation and app compilation remain to be verified.
+This experimental build uses the official Vega CLI on GitHub-hosted Ubuntu. Both initial attempts failed before app compilation because the SDK versions 2.0.10945 and 2.0.13377, taken from Amazon documentation examples, are no longer available on the main channel. The second run successfully queried `vega sdk list-remote` and reported 2.0.15159 as latest, released November 18, 2026, alongside 2.0.14568 and 2.0.13986. The third attempt pins 2.0.15159 from that actual list. The pin is intentionally retained for reproducibility. Installation and app compilation succeeded in the third attempt (see below).
 
 - [First attempt](https://github.com/Manantra/Immich-Vega-TV/actions/runs/46985277357)
 - [Second attempt and remote version list](https://github.com/Manantra/Immich-Vega-TV/actions/runs/46985622220)
@@ -24,3 +24,11 @@ Install the official Vega Virtual Device on a supported developer host. Amazon d
     bash scripts/smoke-vvd.sh /path/to/immichvegatv_x86_64.vpkg COMPONENT_ID
 
 Replace COMPONENT_ID with the actual manifest interactive component ID; do not assume the package ID alone is the component ID. On ARM64 hosts use the aarch64 package. See [Amazon's run instructions](https://developer.amazon.com/docs/vega/2.0/run-apps). The script starts the VVD, installs and launches the app and queries its running status. It leaves the device open for visual inspection. It does not assert successful rendering, media decoding, remote navigation or safe networking. Complete the manual checks in VEGA_SETUP.md before enabling live login.
+
+## Experimental hosted VVD test
+
+A separate workflow, [virtual-vega.yml](../.github/workflows/virtual-vega.yml), attempts a headless launch on a disposable standard Ubuntu GitHub-hosted runner. It checks access to the Linux KVM API before installing the SDK including the VVD, rebuilds the app, resolves the interactive component from the actual manifest and uses the x86_64 package. It does not change the native build workflow or require a paid GPU runner. The device is stopped at the end of the job. See [SDK manager](https://developer.amazon.com/docs/vega/2.0/sdk-manager) and [run instructions](https://developer.amazon.com/docs/vega/2.0/run-apps).
+
+GitHub does not officially support nested virtualization on standard hosted runners. Amazon recommends dedicated device test infrastructure and requires testing on a physical Fire TV before submission. A KVM preflight success is not a guarantee of boot or rendering. If this experiment fails because of host limitations, use an authorized dedicated Ubuntu or macOS development machine. No self-hosted runner has been installed or registered. Do not expose a private machine to untrusted pull request code.
+
+The earlier build log also reported a missing Metro bundle assets directory. Whether the generated MP4 was actually packaged remains unverified. A successful launch would not resolve this question. Check the packaged video asset and native player behavior separately.

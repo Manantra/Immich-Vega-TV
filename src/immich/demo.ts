@@ -6,6 +6,7 @@ const photoIds = [
   '12345678-1234-4234-8234-123456789003',
   '12345678-1234-4234-8234-123456789004',
 ];
+const personIds = ['12345678-1234-4234-8234-123456789011','12345678-1234-4234-8234-123456789012'];
 const names = ['Sunset (synthetic).png', 'Mountains (synthetic).png', 'Ocean (synthetic).png'];
 function u32(n: number) {
   return [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
@@ -50,6 +51,14 @@ export const demoFetch: typeof fetch = async (input, init) => {
   const json = (data: unknown) => new Response(JSON.stringify(data), {headers: {'Content-Type': 'application/json'}});
   if (url.pathname === '/api/server/version') return json({major: 3});
   if (url.pathname === '/api/albums') return json([{id: albumId, albumName: 'Demo landscapes', assetCount: 3, albumThumbnailAssetId: photoIds[0]}]);
+  if (url.pathname === '/api/people') {
+    const people = personIds.map((id,i)=>({id,name: i === 0 ? 'Demo A' : '',isHidden:false}));
+    return json({people,hasNextPage:false});
+  }
+  for (let i=0;i<personIds.length;i++) {
+    if (url.pathname === '/api/people/'+personIds[i]+'/thumbnail')
+      return new Response(syntheticPng(i), {headers:{'Content-Type':'image/png'}});
+  }
   if (url.pathname === '/api/search/metadata' && init?.method === 'POST') {
     const body = JSON.parse(String(init.body));
     if (body.albumIds && body.albumIds[0] !== albumId) return new Response(null, {status: 404});
@@ -57,7 +66,8 @@ export const demoFetch: typeof fetch = async (input, init) => {
     const items = photoIds.map((id, i) => ({id, type: 'IMAGE', originalFileName: names[i],
       fileCreatedAt: ['2026-11-28T15:00:00Z','2026-10-12T10:00:00Z','2026-07-04T12:00:00Z'][i],
       isFavorite: i !== 1}));
-    const filtered = body.isFavorite === true ? items.filter(p => p.isFavorite) : items;
+    const filtered = body.personIds ? items.filter((_p,i) => body.personIds[0] === personIds[0] ? i !== 1 : body.personIds[0] === personIds[1] && i === 1) :
+      body.isFavorite === true ? items.filter(p => p.isFavorite) : items;
     // Intentionally split library results so the TV pagination path is testable.
     const size = body.albumIds ? 3 : 2;
     const page = body.page ?? 1;

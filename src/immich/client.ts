@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Platform-independent read-only Immich transport.
-export type Album = { id: string; albumName: string; assetCount: number };
+export type Album = { id: string; albumName: string; assetCount: number; coverId?: string };
 export type Photo = { id: string; type: 'IMAGE'; originalFileName: string };
 export type PhotoPage = { photos: Photo[]; nextPage: number | null };
 type Fetch = typeof fetch;
@@ -38,7 +38,8 @@ function album(value: unknown): Album {
   const a = record(value);
   if (typeof a.assetCount !== 'number' || !Number.isSafeInteger(a.assetCount) || a.assetCount < 0)
     throw new ImmichError('response');
-  return {id: id(a.id), albumName: text(a.albumName), assetCount: a.assetCount};
+  return {id: id(a.id), albumName: text(a.albumName), assetCount: a.assetCount,
+    ...(a.albumThumbnailAssetId == null ? {} : {coverId: id(a.albumThumbnailAssetId)})};
 }
 function photos(value: unknown): Photo[] {
   if (!Array.isArray(value)) throw new ImmichError('response');

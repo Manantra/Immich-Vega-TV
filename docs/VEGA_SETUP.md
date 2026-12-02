@@ -34,3 +34,7 @@ The core API client targets Immich v2/v3 with mocked tests only. Validate requir
     node --experimental-transform-types --test tests/*.test.ts
 
 The tests run without the Vega SDK and without network access. The native SDK build, render and real-device testing remain pending.
+
+## Library and favorites smoke test
+
+Open the offline demo, select Photos by date, verify two photos on the first server page and load the remaining photo. Open Favorites and verify only the two preselected favorites appear. Return to the library, then open the album and verify all three photos. Verify date labels, slideshow scope, and Back navigation. These are read-only views: marking or unmarking favorites is not implemented. Timeline and favorites explicitly request timeline visibility to avoid including archived/hidden items by default in v3. The current implementation uses the legacy flat metadata search supported by v2/v3 and relies on server-default descending date order; cursor-based search migration and live server validation remain pending.

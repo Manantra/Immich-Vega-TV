@@ -12,4 +12,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --experimental-transform-types --test tests/client.test.ts
+      - run: bash -n scripts/prepare-vega.sh
+      - run: node --experimental-transform-types --test tests/*.test.ts

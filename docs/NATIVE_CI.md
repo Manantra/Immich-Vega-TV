@@ -64,3 +64,9 @@ Amazon's November 20, 2026 [release notes](https://developer.amazon.com/docs/veg
 ## Comparison run 46990737343: baseline transport failure
 
 The Amazon helloWorld control built successfully, but failed during installation with `Incomplete: error: closed`; a subsequent VDA call reported transport offline. It did NOT reach application launch and no baseline application crash report was present. This establishes instability of the hosted test transport, not a shared application crash. The Immich runtime crash remains independently unresolved. The smoke script now requires three consecutive successful VDA shell probes, retries only explicitly transient transport errors during installation, and distinguishes infrastructure failures (exit 2), non-transport install/launch failures (exit 3), and post-launch liveness failures. See [VDA reference](https://developer.amazon.com/docs/vega/2.0/vda-tools). No runtime crash is retried or treated as a pass.
+
+## SDK type checking and runtime audit results
+
+Run 46991399387 passed actual native build and integrity checks on all three architectures. Its lockfile audit logged react-native-kepler 4.0.2 and w3cmedia 2.3.5; the extracted runtime config listed only index.amzn__react-native-kepler-4.hermes.bundle. The targeted checks did not detect the documented RN 0.72/0.83 conflict. This does not exclude other ABI or runtime issues.
+
+The native CI workflow now runs a separate TypeScript check using the generated project's installed compiler, tsconfig and Vega SDK declarations, with no emission and skipLibCheck. It is an initial diagnostic step (continue-on-error), not evidence of type safety until it passes. A typecheck failure must be fixed before release; it does not prevent uploading separately verified development packages for debugging. No SDK type stubs are used. Previously launched VVD comparison jobs remain untouched.

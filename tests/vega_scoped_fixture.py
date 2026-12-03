@@ -40,6 +40,12 @@ def expected():
 def expected_render():
     gallery=[event(i,"thumbnail") for i in range(12)]
     return [VERSION,*gallery,VERSION,event(0,"preview"),event(1,"preview"),*gallery]
+def expected_navigation():
+    first=list(range(12))
+    returned=[2,*[i for i in first if i!=2]]
+    return [event(i,"thumbnail") for i in [*first,1,0,1,2,*returned]]
+def verify_navigation(path):
+    if read_events(path)!=expected_navigation():raise ValueError("Unexpected scoped navigation sequence")
 def verify_render(path):
     if read_events(path)!=expected_render():raise ValueError("Unexpected scoped gallery rendering sequence")
 def verify(path):

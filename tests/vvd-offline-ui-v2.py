@@ -17,7 +17,7 @@ from selenium.common.exceptions import NoSuchElementException, StaleElementRefer
 COMPONENT = ("com.manantra.immichvegatv.mediaprobe.main"
              if os.environ.get("IMMICH_UI_SCENARIO") == "media-probe"
              else "com.manantra.immichvegatv.netprobe.main"
-             if os.environ.get("IMMICH_UI_SCENARIO") == "quality-probe"
+             if os.environ.get("IMMICH_UI_SCENARIO") in ("quality-probe", "scoped-navigation")
              else "com.manantra.immichvegatv.main")
 SCREENSHOTS = Path(os.environ.get("IMMICH_UI_SCREENSHOTS", "ui-screenshots"))
 
@@ -183,6 +183,52 @@ def run(driver):
         open_settings("preview")
         view("preview")
         print("PASS remote quality selection and viewer labels", flush=True)
+        return
+
+    if os.environ.get("IMMICH_UI_SCENARIO") == "scoped-navigation":
+        assert os.environ.get("IMMICH_SCOPED_NAV_APPROVED") == "1"
+        initial = app_state()
+        assert initial and initial[1] == "VISIBLE"
+        print(f"SCOPED_NAVIGATION_PID {initial[0]}", flush=True)
+        click("open-gallery")
+        visible("gallery-all-ready")
+        for i in range(12):
+            visible(f"photo-card-{i}")
+        print("PASS scoped navigation full gallery", flush=True)
+        click("photo-card-1", (106,))
+        visible("viewer-position-2")
+        visible("viewer-image-ready")
+        visible("viewer-quality-thumbnail")
+        click("previous-photo", (105, 105))
+        visible("viewer-position-1")
+        visible("viewer-image-ready")
+        print("PASS scoped navigation selection and previous photo", flush=True)
+        click("slideshow-toggle", (106,))
+        visible("slideshow-playing")
+        visible("viewer-position-2")
+        visible("viewer-image-ready")
+        click("slideshow-toggle")
+        visible("slideshow-paused")
+        deadline = time.monotonic() + 11
+        while time.monotonic() < deadline:
+            element = driver.find_element("UiSelector", json.dumps({"args":{"test_id":"viewer-position-2"}}))
+            assert element.is_displayed()
+            time.sleep(.5)
+        click("slideshow-toggle")
+        visible("slideshow-playing")
+        visible("viewer-position-3")
+        visible("viewer-image-ready")
+        click("slideshow-toggle")
+        visible("slideshow-paused")
+        print("PASS scoped navigation slideshow pause and resume", flush=True)
+        key(158)
+        visible("gallery-all-ready")
+        focus("photo-card-2")
+        print("PASS scoped navigation return focus", flush=True)
+        key(158)
+        visible("session-closed")
+        assert app_state() == initial
+        print("PASS scoped navigation closed same process", flush=True)
         return
 
     # Fresh installation; the demo button has preferred TV focus.

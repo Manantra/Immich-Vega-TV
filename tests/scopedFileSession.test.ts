@@ -213,3 +213,43 @@ test('failed release invalidates the entire scoped source before another request
   assert.throws(()=>s.source(),{message:'network'});
   assert.equal(f.starts.length,1);
 });
+
+test('navigation scopes drive actual managed page and viewer lifecycles in one session',async()=>{
+  const {createScopedNavigation}=await import('../src/ui/scopedNavigation.ts');
+  const {createViewerLifecycle}=await import('../src/ui/viewerLifecycle.ts');
+  const f=fixture(),s=f.session(),nav=createScopedNavigation(s,page,5,()=>{});
+  const initial=nav.snapshot();assert.equal(initial.kind,'gallery');
+  if(initial.kind!=='gallery')assert.fail('gallery');
+  let tiles:readonly ThumbnailTile[]=[];
+  const gallery=createGalleryThumbnailPage(initial.source,{change:next=>{tiles=next;},cleanupFailed:()=>assert.fail('cleanup')});
+  gallery.show(page,0);
+  for(let i=0;i<12;i++){f.file();await tickMicrotasks();}
+  assert.equal(tiles.filter(t=>t.uri).length,12);
+  assert.ok(await nav.open(1));assert.ok(tiles.every(t=>!t.uri));assert.equal(f.files.size,0);
+  const state=nav.snapshot();if(state.kind!=='viewer')assert.fail('viewer');
+  let displayed:import('../src/ui/viewerLifecycle.ts').ViewerSourceImage|undefined;
+  const viewer=createViewerLifecycle(state.source,page[state.index],'thumbnail',{
+    change:state=>{displayed='image' in state?state.image:undefined;},
+    ready:()=>nav.ready(state.revision),failed:()=>nav.failed(state.revision),
+    cleanupFailed:()=>assert.fail('cleanup'),
+  });
+  const start=viewer.start();f.file();await start;viewer.loaded(displayed!);
+  assert.equal((nav.snapshot() as typeof state).ready,true);
+  assert.ok(await nav.back());assert.equal(displayed,undefined);assert.equal(f.files.size,0);
+  const restored=nav.snapshot();if(restored.kind!=='gallery')assert.fail('gallery');
+  assert.equal(restored.focus,1);assert.notEqual(restored.source,initial.source);
+  assert.deepEqual(f.calls.filter(c=>c.startsWith('switch ')),['switch viewer','switch gallery']);
+  assert.equal(f.calls.filter(c=>c.startsWith('release ')).length,13);
+  assert.ok(nav.close());viewer.dispose();gallery.close();
+});
+test('native release failure closes navigation through actual source invalidation',async()=>{
+  const {createScopedNavigation}=await import('../src/ui/scopedNavigation.ts');
+  const f=fixture(),s=f.session(),nav=createScopedNavigation(s,page,5,()=>{});
+  const state=nav.snapshot();if(state.kind!=='gallery')assert.fail('gallery');
+  const pending=state.source.viewerImage(page[0],new AbortController().signal,'thumbnail');
+  f.file();const lease=await pending;
+  f.module.releaseImage=()=>false;
+  assert.equal(lease.release!(),'failed');
+  assert.equal(nav.snapshot().kind,'failed');
+  assert.equal(await nav.open(1),false);assert.equal(f.timers.size,0);
+});

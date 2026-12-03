@@ -2,6 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Run only against the disposable offline test device after strict liveness.
 set -euo pipefail
+if [[ "${IMMICH_UI_SCENARIO:-}" == scoped-navigation && "${IMMICH_SCOPED_NAV_APPROVED:-}" != 1 ]]; then
+  echo "Scoped navigation requires the approved test runner" >&2
+  exit 1
+fi
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 scratch="$(mktemp -d)"
 server_pid=""
@@ -39,7 +43,7 @@ done
 component=com.manantra.immichvegatv.main
 if [[ "${IMMICH_UI_SCENARIO:-}" == media-probe ]]; then
   component=com.manantra.immichvegatv.mediaprobe.main
-elif [[ "${IMMICH_UI_SCENARIO:-}" == quality-probe ]]; then
+elif [[ "${IMMICH_UI_SCENARIO:-}" == quality-probe || "${IMMICH_UI_SCENARIO:-}" == scoped-navigation ]]; then
   component=com.manantra.immichvegatv.netprobe.main
 fi
 vega device info | jq -e '.simulated == true and .profile == "tv"' >/dev/null

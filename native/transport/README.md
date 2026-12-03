@@ -4642,3 +4642,110 @@ unchanged. No previously blocked cache investigation was
 repeated. Next evaluate application-level gallery navigation
 and longer synthetic rendering with the existing guard before
 considering production integration.
+
+### Scoped application navigation (host-tested; remote UI package built)
+
+The new scopedNavigation controller and ScopedNavigationScreen
+provide an isolated TV interaction candidate. They use the actual
+scoped file adapter, full-page gallery owner and PhotoViewer, but
+are not connected to the existing main app. The controller assumes
+an initially gallery-scoped session and a fixed, distinct UUID list.
+It preserves the existing twelve-card page size. Focus changes
+retain the current gallery source; page changes choose the first
+photo of the new page. Selecting a photo or starting the slideshow
+switches scope through the shared queue, publishes a transitional
+screen without image sources, and admits the new screen only after
+the native switch succeeds. Returning from the viewer chooses
+the page and focus corresponding to the last viewed index.
+
+Remote input cannot start overlapping scope changes. Back during
+a pending transition closes the session; Back from the gallery
+also closes it. An inactive/background component closes the
+candidate session instead of silently resuming it. Unexpected
+source invalidation and cleanup failures close navigation.
+The slideshow timer starts only after the current viewer's
+matching readiness callback, and each movement resets readiness.
+Timer epochs and viewer revisions reject outdated callbacks.
+A failed image stops automatic advance; a late readiness callback
+cannot restart that failed revision. Pause invalidates pending
+timer callbacks, and resume requires a ready image. The ordinary
+5/10/15-second duration options and cyclic photo ordering are
+retained. UI notification does not imply synchronous native
+renderer disposal or cache eviction.
+
+Twelve new host tests (ten navigation controller tests and two
+integration tests with the actual scoped JS adapter and a mock
+native module) cover page boundaries across 25 photos, focus
+restoration, transitions, slideshow advance/pause/wrap, stale
+events, close and failure. One initial timer-test failure was
+caused by the fake clock retaining an already-fired callback;
+the fake clock was corrected and the tests passed. All 184
+TypeScript tests, 33 targeted Python tests, scoped C++ test
+and the installed SDK typecheck passed.
+
+The CaresManagedScopedNavigationProbe consumer uses the
+unchanged 0.0.23 native module and twelve generated thumbnails.
+Its first remote test intentionally selects economy/thumbnail
+quality throughout, with a fixed ten-second interval, because
+the existing diagnostic only permits two larger preview IDs.
+No additional endpoints or test credentials are admitted.
+The app validates native terminal fingerprints and request
+identity without exposing personal data. Appium uses actual
+remote key events and focus checks, not coordinate clicks.
+The test requires all twelve onLoad callbacks, selection of
+photo 2, previous photo, timed advance, pause beyond a full
+interval, resume, return with focus on photo 3 and successful
+session close in the same process. An independent fixture
+expects exactly 28 thumbnail requests, in the specified order.
+A new verifier checks the five UI markers, matching process
+ID, native START/CLOSED markers and exact fixture events.
+The direct shell scenario requires the approved runner.
+
+Reproduce from the previously validated 0.0.23 module:
+```bash
+vega project generate --template helloWorld --name CaresManagedScopedNavigationProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/CaresManagedScopedNavigationProbe
+(
+  cd .vega-local/CaresManagedScopedNavigationProbe
+  mkdir -p assets ui
+  cp ../cares-managed-formats-tls/server.pem assets/transport-probe-ca.pem
+  cp ../../tests/NativeManagedScopedNavigationProbe.tsx NativeModuleCheck.tsx
+  cp ../../src/ui/{ScopedNavigationScreen.tsx,scopedNavigation.ts,PhotoViewer.tsx,viewerLifecycle.ts,strings.ts,gallery.ts,galleryThumbnailWindow.ts} ui/
+  cp -R ../../src/immich .
+  python3 ../../tests/vega_scoped_fixture.py constants ScopedFixtureExpected.ts
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  # Only in the disposable consumer, set metro.config.js's config to
+  # {resolver: {useWatchman: false}} as in earlier probes.
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransportprobe-0.0.23.tgz
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release -- --reset-cache
+)
+PYTHONPATH=tests python3 -c 'from run_native_lifecycle_probe import verify_managed_packages;verify_managed_packages(managed_formats=True,managed_scoped_navigation=True)'
+```
+
+All three release builds and VPT manifest/ABI/exact module/
+isolated CA checks passed. The remote UI runner checks that
+the Appium port is unused, requires explicit approval before
+preflight, verifies the exact current main package hash and
+restores that package after teardown. No screenshots are
+captured. The new runner is prepared but has not been
+executed; focus paths and native renderer behavior must be
+validated in the actual emulator. Intended command after
+separate approval of possible local preference loss:
+```bash
+python3 tests/run_scoped_bridge_probe.py .vega-local/scoped-navigation-run --navigation --allow-main-reinstall
+```
+
+The navigation UI candidate is not the final app design.
+Multi-page navigation is host-tested only; the fixed native
+fixture contains one page of twelve photos. This run will
+not establish prolonged memory stability or physical-device
+behavior. The separate extended rendering test remains a
+future task. No installation, main-app source, production
+trust, native library, real server, personal images, live
+login or cache-specific investigation changed. The previous
+main component was confirmed still VISIBLE (PID 1664180)
+with no diagnostic or reverse mapping. Remote CI completion
+was not checked.

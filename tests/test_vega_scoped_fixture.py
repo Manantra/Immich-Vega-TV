@@ -57,8 +57,27 @@ class ScopedFixtureTests(unittest.TestCase):
                 write(bad)
                 with self.assertRaises(ValueError):verify_requests(p,mode)
         with self.assertRaises(RuntimeError):check_memory_guard(80000,230001)
+    def test_navigation_exact_sequence_and_same_pid_markers(self):
+        from vega_scoped_fixture import expected_navigation,verify_navigation
+        from run_scoped_bridge_probe import NAV_MARKERS,verify_navigation_result
+        events=expected_navigation();self.assertEqual(len(events),28)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);ui=root/"ui.log";log=root/"device.log";fixture=root/"fixture.log"
+            def write(rows):fixture.write_text("READY\n"+"\n".join(map(json.dumps,rows))+"\n")
+            ui.write_text("SCOPED_NAVIGATION_PID 123\n"+"\n".join(NAV_MARKERS)+"\n")
+            valid="com.manantra.immichvegatv.netprobe[123] 'IMMICH_SCOPED_NAV', 'START'\ncom.manantra.immichvegatv.netprobe[123] 'IMMICH_SCOPED_NAV', 'CLOSED'\n"
+            log.write_text(valid);write(events)
+            self.assertEqual(verify_navigation_result(ui,log,fixture),123)
+            for bad in (events[:-1],events+[events[-1]],events[:12]+[events[13],events[12]]+events[14:]):
+                write(bad)
+                with self.assertRaises(ValueError):verify_navigation(fixture)
+            write(events);log.write_text(valid.replace("[123] 'IMMICH_SCOPED_NAV', 'CLOSED'","[124] 'IMMICH_SCOPED_NAV', 'CLOSED'"))
+            with self.assertRaises(ValueError):verify_navigation_result(ui,log,fixture)
+            log.write_text(valid);ui.write_text("SCOPED_NAVIGATION_PID 123\n"+"\n".join(NAV_MARKERS[:-1]))
+            with self.assertRaises(ValueError):verify_navigation_result(ui,log,fixture)
     def test_approval_before_preflight(self):
         with patch("run_scoped_bridge_probe.preflight") as preflight:
             with self.assertRaisesRegex(ValueError,"explicit approval"):run(Path("unused"))
+            with self.assertRaisesRegex(ValueError,"explicit approval"):run(Path("unused"),navigation=True)
             preflight.assert_not_called()
 if __name__=="__main__":unittest.main()

@@ -31,12 +31,12 @@ BRIDGE_MODES=("bridge-raw","js-raw","bridge-parse","bridge-uri")
 PROJECT="CaresManagedMemoryProbe"
 SPLIT_PROJECT="CaresManagedSplitMemoryProbe"
 SPLIT_MODES=("split","split-long","split-render")
-RENDER_MODES=("split-render","asset-render","file-render","file-render-long","file-render-720","file-adapter-render")
-NETWORK_MODES=("transport","encoded","encoded-long",*SPLIT_MODES,"file-render","file-render-long","file-render-720","file-adapter-render")
+RENDER_MODES=("split-render","asset-render","file-render","file-render-long","file-render-720","file-adapter-render","file-viewer-render")
+NETWORK_MODES=("transport","encoded","encoded-long",*SPLIT_MODES,"file-render","file-render-long","file-render-720","file-adapter-render","file-viewer-render")
 PORT="18786"
 
 def profile_for(mode,profile,legacy_heap):
-    if mode=="file-adapter-render":
+    if mode in ("file-adapter-render","file-viewer-render"):
         if profile!="pss" or legacy_heap:raise ValueError("Adapter rendering requires explicit pss")
         return False
     if mode in (*BRIDGE_MODES,*SPLIT_MODES,"asset-render","file-render","file-render-long","file-render-720"):
@@ -70,7 +70,7 @@ def verify_requests(path,mode):
         if read_events(path)!=[recovery,event(0),event(1),recovery,event(2),recovery,event(0),event(1),event(2)]:
             raise ValueError("Unexpected adapter rendering requests")
         return
-    if mode in ("split-render","file-render","file-render-long","file-render-720"):
+    if mode in ("split-render","file-render","file-render-long","file-render-720","file-viewer-render"):
         from vega_managed_render_fixture import verify
         return verify(path,cycles=12 if mode in ("file-render-long","file-render-720") else 6,size=720 if mode=="file-render-720" else 1024)
     events=read_events(path)
@@ -116,7 +116,7 @@ def preflight():
     if device("is-port-forwarded","--port",PORT,"--forward","false")!="false":raise RuntimeError("Existing mapping")
 
 def run(output,mode,heap=False,*,allow_main_reinstall=False):
-    if mode=="file-adapter-render" and not allow_main_reinstall:
+    if mode in ("file-adapter-render","file-viewer-render") and not allow_main_reinstall:
         raise ValueError("Adapter test requires approval for possible main-app reinstall")
     labels=labels_for(mode)
     preflight()
@@ -126,13 +126,13 @@ def run(output,mode,heap=False,*,allow_main_reinstall=False):
     fixture_log=output/"fixture.log"
     log=output/"device.log"
     main_pkg=ROOT/".vega-local/ImmichVegaTV/build/aarch64-release/immichvegatv_aarch64.vpkg"
-    if mode=="file-adapter-render":
+    if mode in ("file-adapter-render","file-viewer-render"):
         # Preserve the latest authorized main build, not the older rollback.
         import hashlib
         main_pkg=ROOT/".vega-local/ImmichVegaTV-quality-8a76d6a/build/aarch64-release/immichvegatv_aarch64.vpkg"
         if hashlib.sha256(main_pkg.read_bytes()).hexdigest()!="d5a83a52e0c12d4fc6ff2c927abe91461b9c6900d85ff07d92eca7b89978f710":
             raise ValueError("Unexpected main restore package")
-    project="CaresManagedFileAdapterProbe" if mode=="file-adapter-render" else "CaresManagedSmallFileProbe" if mode=="file-render-720" else "CaresManagedLongFileProbe" if mode=="file-render-long" else "CaresManagedFileProbe" if mode=="file-render" else "CaresManagedBridgeProbe" if mode in BRIDGE_MODES else SPLIT_PROJECT if mode in (*SPLIT_MODES,"asset-render") else PROJECT
+    project="CaresManagedFileViewerProbe" if mode=="file-viewer-render" else "CaresManagedFileAdapterProbe" if mode=="file-adapter-render" else "CaresManagedSmallFileProbe" if mode=="file-render-720" else "CaresManagedLongFileProbe" if mode=="file-render-long" else "CaresManagedFileProbe" if mode=="file-render" else "CaresManagedBridgeProbe" if mode in BRIDGE_MODES else SPLIT_PROJECT if mode in (*SPLIT_MODES,"asset-render") else PROJECT
     pkg=ROOT/".vega-local"/project/f"build/aarch64-release/{project.lower()}_aarch64.vpkg"
     if not main_pkg.is_file() or not pkg.is_file():raise RuntimeError("Missing package")
     server=stream=keypress=None
@@ -180,7 +180,7 @@ def run(output,mode,heap=False,*,allow_main_reinstall=False):
                 monitor.phase(label,5)
                 if messages()!=expected or monitor.phases[-1]["pid"]!=(None if heap else pid) or state()!=(pid,"VISIBLE"):
                     raise RuntimeError("Crossed phase or changed PID")
-                if (mode in ("encoded","encoded-long",*SPLIT_MODES,"asset-render","file-render","file-render-long","file-render-720","file-adapter-render") or mode in BRIDGE_MODES) and not heap:
+                if (mode in ("encoded","encoded-long",*SPLIT_MODES,"asset-render","file-render","file-render-long","file-render-720","file-adapter-render","file-viewer-render") or mode in BRIDGE_MODES) and not heap:
                     check_memory_guard(monitor.phases[0]["TOTAL_Pss"],monitor.phases[-1]["TOTAL_Pss"])
                 if mode in RENDER_MODES and label=="display-3":
                     print(device("launch-app","--appName",LAUNCHER),flush=True)
@@ -227,11 +227,13 @@ if __name__=="__main__":
     parser.add_argument("--heap",action="store_true")
     parser.add_argument("--allow-main-reinstall",action="store_true",help="Explicit approval for possible local main-app preference loss")
     args=parser.parse_args()
-    if args.mode=="file-adapter-render" and not args.allow_main_reinstall:parser.error("Adapter test requires approval for possible main-app reinstall")
+    if args.mode in ("file-adapter-render","file-viewer-render") and not args.allow_main_reinstall:parser.error("Adapter test requires approval for possible main-app reinstall")
     try:heap=profile_for(args.mode,args.profile,args.heap)
     except ValueError as e:parser.error(str(e))
     if args.mode in BRIDGE_MODES:
         verify_managed_packages(managed_formats=True,managed_bridge=True)
+    elif args.mode=="file-viewer-render":
+        verify_managed_packages(managed_formats=True,managed_file_viewer=True)
     elif args.mode=="file-adapter-render":
         verify_managed_packages(managed_formats=True,managed_file_adapter=True)
     elif args.mode=="file-render-720":

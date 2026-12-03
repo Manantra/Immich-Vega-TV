@@ -3913,3 +3913,91 @@ gate are unchanged. The next development target is a viewer-level
 lease lifecycle consumer, with explicit release of abandoned
 results and source clearing on session invalidation. The gallery
 still requires a separate bounded ownership design.
+
+### Application photo viewer lifecycle (host-tested; runtime probe built)
+
+The main application source now uses the extracted PhotoViewer
+component and a small viewerLifecycle controller for both single
+photos and slideshow images. The default source remains the
+existing ImmichClient; no native file adapter is wired into the
+installed main application or the live login path. The component
+also accepts the managed file session as a source in an isolated
+consumer. The new interface allows a result to carry a release
+capability and a source to signal session invalidation.
+
+Each viewer generation owns one image and one abort controller.
+Disposal invalidates ownership before aborting and releasing;
+late asynchronous results are released rather than published.
+Only the matching image's first successful renderer callback
+signals readiness. A renderer error clears the logical source,
+stops readiness/slideshow through the existing callback, and
+releases ownership. Old callback owners are invalidated at the
+React layout-effect cleanup boundary. Failed releases are
+reported separately. The managed file adapter now notifies
+subscribers after session invalidation and native cleanup, with
+observer failures isolated and late subscribers notified
+immediately. A React state update is not synchronous GPU
+resource disposal; neither this controller nor its tests
+establish renderer cache removal.
+
+Fourteen new tests exercise late delivery/rejection, duplicate
+and stale renderer callbacks, failure, invalidation, cleanup
+failure, ordinary demo sources, and the actual managed adapter
+with a mocked native module. All 147 TypeScript tests and the
+SDK typecheck passed.
+
+CaresManagedFileViewerProbe uses the exact PhotoViewer source
+and the already validated 0.0.21 native recovery module. It
+runs the same six-image synthetic HTTPS fixture and real
+background/warm-return transition as the original file-render
+control. The harness observes native request IDs, replay
+refusal, expected byte length and digest and release counts;
+the component itself owns the request, delivered source and
+release capability. The expected sequence is six previews and
+two metadata versions, four individual releases and two closes.
+Readiness is checked via the application's actual onLoad path;
+this is not a separate pixel-dimension measurement or a full
+main-app navigation/slideshow test. The PSS guard is unchanged.
+
+Build from the previously validated 0.0.21 native module:
+```bash
+vega project generate --template helloWorld --name CaresManagedFileViewerProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/CaresManagedFileViewerProbe
+(
+  cd .vega-local/CaresManagedFileViewerProbe
+  mkdir -p assets ui
+  cp ../cares-managed-formats-tls/server.pem assets/transport-probe-ca.pem
+  cp ../../tests/NativeManagedFileViewerProbe.tsx NativeModuleCheck.tsx
+  cp ../../src/ui/{PhotoViewer.tsx,viewerLifecycle.ts,strings.ts} ui/
+  cp -R ../../src/immich .
+  python3 ../../tests/vega_managed_render_fixture.py file-constants FileFixtureExpected.ts
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  # Only in the disposable consumer, set metro.config.js's config to
+  # {resolver: {useWatchman: false}} as in earlier probes.
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransportprobe-0.0.21.tgz
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release -- --reset-cache
+)
+PYTHONPATH=tests python3 -c 'from run_native_lifecycle_probe import verify_managed_packages;verify_managed_packages(managed_formats=True,managed_file_viewer=True)'
+```
+
+All three release builds and VPT manifest/ABI/native module/CA
+identity checks passed. The 28 targeted Python tests passed,
+including the exact expected fixture and the refusal to run
+without approval. The runtime package is built, not installed
+or executed. Because the earlier diagnostic lifecycle could
+remove the main component and local preferences, the new mode
+requires separate approval for possible preference loss. It
+restores the same exact quality-enabled main package as the
+previous adapter test. The intended command after approval is:
+```bash
+python3 tests/run_managed_memory_controls.py .vega-local/file-viewer-render-run file-viewer-render pss --allow-main-reinstall
+```
+No emulator installation, real images, server configuration,
+native dependencies or trust policy changed. The new main-app
+source has not yet been deployed; the live-login gate remains
+closed. Gallery ownership, persistent memory behavior and
+renderer privacy remain unresolved. No cache-specific test is
+included.

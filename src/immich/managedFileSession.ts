@@ -29,13 +29,22 @@ export function createManagedFileSession(server:string,key:string,module:Managed
   if(typeof token!=='string'||!token)throw new ImmichError('config');
   const owner=new FileImageLeases(token,module),queue=new RequestQueue();
   let active:Job|null=null,sequence=0,closed=false;
+  const listeners=new Set<()=>void>();
+  function subscribeInvalidation(listener:()=>void):()=>void{
+    if(closed){listener();return ()=>{};}
+    listeners.add(listener);
+    return ()=>{listeners.delete(listener);};
+  }
   function close():boolean{
     if(!closed){
       closed=true;queue.close();metadata.closeQueue();
       const job=active;active=null;
       if(job){job.unschedule?.();job.unschedule=null;job.reject(new ImmichError('network'));}
     }
-    return owner.close();
+    const clean=owner.close();
+    const pending=[...listeners];listeners.clear();
+    for(const listener of pending){try{listener();}catch{}}
+    return clean;
   }
   function cancel(job:Job):boolean{
     if(closed||active!==job)return false;
@@ -166,5 +175,5 @@ export function createManagedFileSession(server:string,key:string,module:Managed
     if(closed||signal?.aborted){value.release();throw new ImmichError('network');}
     return value;
   }
-  return {client,viewerImage,close};
+  return {client,viewerImage,close,subscribeInvalidation};
 }

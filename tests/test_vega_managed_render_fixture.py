@@ -116,6 +116,24 @@ class RenderFixtureTest(unittest.TestCase):
                 write(bad)
                 with self.assertRaises(ValueError):verify_requests(p,mode)
 
+    def test_application_viewer_requires_approval_and_exact_fixture(self):
+        mode="file-viewer-render"
+        with self.assertRaisesRegex(ValueError,"requires approval"):run(Path("unused"),mode)
+        self.assertEqual(labels_for(mode),labels_for("file-render"))
+        self.assertFalse(profile_for(mode,"pss",False))
+        for profile in (None,"heap"):
+            with self.assertRaises(ValueError):profile_for(mode,profile,False)
+        verify_messages(["START "+mode,*labels_for(mode),"ALL PASS"],mode)
+        recovery={"event":"recovery","synthetic_key":True,"cookie_present":False}
+        expected=[recovery,*[event(i) for i in ORDER[:3]],recovery,*[event(i) for i in ORDER[3:]]]
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/"fixture.log"
+            def write(events):p.write_text("READY\n"+"\n".join(map(json.dumps,events))+"\n")
+            write(expected);verify_requests(p,mode)
+            for bad in (expected[:-1],expected[:3]+[recovery]+expected[3:],expected+[event(0)]):
+                write(bad)
+                with self.assertRaises(ValueError):verify_requests(p,mode)
+
     def test_exact_profile_and_phases(self):
         for mode in ("split-render","asset-render","file-render"):
             self.assertEqual(labels_for(mode),["baseline","display-1","display-2","display-3","resumed","display-4","display-5","display-6","cleared","idle-late"])

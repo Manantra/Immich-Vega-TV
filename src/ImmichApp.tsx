@@ -6,11 +6,12 @@ import type {Preferences} from './ui/preferences';
 import {useKeplerAppStateManager} from '@amazon-devices/react-native-kepler';
 import {ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import {ImmichClient, ImmichError} from './immich/client';
-import type {Album, Photo, Person, ViewerImage, ViewerQuality, VideoAsset} from './immich/client';
+import type {Album, Photo, Person, VideoAsset} from './immich/client';
 import {ConnectionSlot} from './immich/connectionSlot';
 import type {ConnectionHandle} from './immich/connectionSlot';
 import {demoFetch, DEMO_VIDEO_ID} from './immich/demo';
 import VideoScreen from './ui/VideoScreen';
+import PhotoViewer from './ui/PhotoViewer';
 import {demoVideoSource} from './ui/video';
 import {galleryPage, pageRange, stepPhoto, SLIDE_SECONDS} from './ui/gallery';
 import {strings} from './ui/strings';
@@ -49,34 +50,6 @@ function PhotoCard({photo, uri, label, first, onPress, date, disabled, testID}: 
     </View>
     {!!date && <Text style={styles.muted}>{date}</Text>}
   </Action>;
-}
-
-function Viewer({client, photo, copy, quality, onReady, onFailed}: {
-  client: ImmichClient; photo: Photo; copy: Copy; quality: ViewerQuality; onReady: () => void; onFailed: () => void;
-}) {
-  const [result, setResult] = useState<ViewerImage | null>(null);
-  const uri = result?.uri;
-  const [failed, setFailed] = useState(false);
-  const callbacks = useRef({onReady, onFailed});
-  callbacks.current = {onReady, onFailed};
-  useEffect(() => {
-    let active = true;
-    const controller = new AbortController();
-    client.viewerImage(photo.id, controller.signal, quality).then(value => {
-      if (active) setResult(value);
-    }).catch(() => {
-      if (active) {setFailed(true); callbacks.current.onFailed();}
-    });
-    return () => {active = false; controller.abort();};
-  }, [client, photo.id, quality]);
-  return <View style={styles.viewerImage}>
-    {failed ? <Text style={styles.error}>{copy.unavailable}</Text> : uri ?
-      <Image accessibilityLabel={copy.preview} source={{uri}} resizeMode="contain" style={styles.image}
-        onLoad={() => callbacks.current.onReady()}
-        onError={() => {setFailed(true); callbacks.current.onFailed();}}/> :
-      <ActivityIndicator accessibilityLabel={copy.loading} color="#93c5fd"/>}
-    {!!result && !failed && <Text testID={"viewer-quality-"+result.quality} style={styles.muted}>{result.quality === 'preview' ? copy.largerPreview : copy.lowPreview}</Text>}
-  </View>;
 }
 
 export default function ImmichApp({openNative}: {openNative?: OpenNativeConnection} = {}) {
@@ -491,7 +464,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       </View>
     </ScrollView>}
     {screen === 'preview' && photo && session.current && <View testID={ready ? "viewer-image-ready" : "viewer-image-pending"} style={styles.viewer}>
-      <Viewer key={photo.id+":"+viewerQuality} client={session.current.client} photo={photo} copy={copy} quality={viewerQuality}
+      <PhotoViewer key={photo.id+":"+viewerQuality} source={session.current.client} photoId={photo.id} copy={copy} quality={viewerQuality}
         onReady={() => setReady(true)} onFailed={() => {setReady(false); setPlaying(false);}}/>
       <Text testID={`viewer-position-${index+1}`} style={styles.body} numberOfLines={1}>{copy.photoPosition} {index + 1}/{photos.length} · {photo.originalFileName} · {copy.preview}</Text>
       <Text testID={playing ? "slideshow-playing" : "slideshow-paused"} style={styles.muted}>
@@ -535,6 +508,4 @@ const styles = StyleSheet.create({
   sectionBar: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8},
   sectionTitle: {flexShrink: 1},
   viewer: {flex: 1, alignItems: 'center'},
-  viewerImage: {flex: 1, width: '100%', minHeight: 100, alignItems: 'center', justifyContent: 'center'},
-  image: {width: '100%', flex: 1, minHeight: 0},
 });

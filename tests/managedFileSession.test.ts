@@ -188,3 +188,68 @@ test('native close failure cannot reopen the queue',async()=>{
   assert.equal(s.close(),false);assert.equal(s.close(),false);await a;
   await assert.rejects(s.client.version(),{message:'network'});assert.equal(f.timers.size,0);
 });
+
+test('session invalidation notifies once and immediately notifies late subscribers',async()=>{
+  const f=fixture(),s=createManagedFileSession(server,key,f.module,f.clock);
+  const notices:string[]=[];
+  const remove=s.subscribeInvalidation(()=>notices.push('removed'));
+  remove();
+  s.subscribeInvalidation(()=>{notices.push('first');throw Error('observer');});
+  s.subscribeInvalidation(()=>notices.push('second'));
+  const a=assert.rejects(s.viewerImage(id),{message:'network'});
+  assert.equal(s.close(),true);await a;
+  s.close();s.subscribeInvalidation(()=>notices.push('late'))();
+  assert.deepEqual(notices,['first','second','late']);
+});
+test('native release failure notifies viewer invalidation',async()=>{
+  const f=fixture(),s=createManagedFileSession(server,key,f.module,f.clock);
+  let count=0;s.subscribeInvalidation(()=>count++);
+  const a=s.viewerImage(id);f.file();const image=await a;
+  f.module.releaseImage=()=>false;
+  assert.equal(image.release(),'failed');
+  assert.equal(count,1);s.close();assert.equal(count,1);
+});
+
+test('viewer lifecycle invalidates its displayed source when the actual adapter closes',async()=>{
+  const {createViewerLifecycle}=await import('../src/ui/viewerLifecycle.ts');
+  const f=fixture(),s=createManagedFileSession(server,key,f.module,f.clock);
+  const events:string[]=[];
+  let image:import('../src/ui/viewerLifecycle.ts').ViewerSourceImage|undefined;
+  const viewer=createViewerLifecycle(s,id,'preview',{
+    change:state=>{events.push(state.kind);image='image' in state?state.image:undefined;},
+    ready:()=>events.push('ready callback'),failed:()=>events.push('failed callback'),
+    cleanupFailed:()=>events.push('cleanup failed'),
+  });
+  const start=viewer.start();f.file();await start;
+  const displayed=image!;
+  assert.ok(displayed);viewer.loaded(displayed);
+  assert.equal(f.files.size,1);assert.equal(s.close(),true);
+  assert.equal(image,undefined);assert.equal(f.files.size,0);
+  viewer.loaded(displayed);viewer.loadFailed(displayed);viewer.dispose();
+  assert.deepEqual(events,['loading','rendering','ready','ready callback','failed','failed callback']);
+  assert.deepEqual(f.calls,[['start','immich-1'],['terminal','immich-1'],['close']]);
+});
+test('rapid viewer replacement cancels old adapter job, releases its terminal and presents only new image',async()=>{
+  const {createViewerLifecycle}=await import('../src/ui/viewerLifecycle.ts');
+  const f=fixture(),s=createManagedFileSession(server,key,f.module,f.clock);
+  const oldEvents:string[]=[],newEvents:string[]=[];
+  const old=createViewerLifecycle(s,id,'preview',{
+    change:state=>oldEvents.push(state.kind),ready:()=>oldEvents.push('ready callback'),
+    failed:()=>oldEvents.push('failed callback'),cleanupFailed:()=>oldEvents.push('cleanup failed')
+  });
+  const first=old.start();old.dispose();
+  let image:import('../src/ui/viewerLifecycle.ts').ViewerSourceImage|undefined;
+  const next=createViewerLifecycle(s,id,'thumbnail',{
+    change:state=>{newEvents.push(state.kind);image='image' in state?state.image:undefined;},
+    ready:()=>newEvents.push('ready callback'),failed:()=>newEvents.push('failed callback'),
+    cleanupFailed:()=>newEvents.push('cleanup failed')
+  });
+  const second=next.start();
+  f.file();await first;await settle();
+  assert.deepEqual(f.calls,[['start','immich-1'],['cancel','immich-1'],['terminal','immich-1'],['release','immich-1'],['start','immich-2']]);
+  f.file();await second;assert.equal(image?.quality,'thumbnail');
+  next.loaded(image!);next.dispose();assert.equal(f.files.size,0);
+  assert.deepEqual(oldEvents,['loading']);
+  assert.deepEqual(newEvents,['loading','rendering','ready','ready callback']);
+  s.close();
+});

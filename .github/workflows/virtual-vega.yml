@@ -9,6 +9,7 @@ on:
       - scripts/smoke-vvd.sh
       - scripts/configure-media.cjs
       - scripts/prepare-vega.sh
+      - src/ImmichApp.tsx
       - scripts/run-vvd-ui.sh
       - tests/vvd-offline-ui.py
       - tests/vvd-offline-ui-v2.py

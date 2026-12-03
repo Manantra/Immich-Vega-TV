@@ -2828,3 +2828,105 @@ remains mixed. No production transport selection, trust policy
 or live-login gate has changed. The main app was restored and
 confirmed VISIBLE (PID 1397219); no diagnostic app or scoped
 Perf CLI monitor remained.
+
+### Repeated rendering of distinct synthetic images — guard-triggered stop
+
+The split-render control exercises direct replacement of one Image
+using three distinct synthetic RGB PNG patterns, each 1024x1024
+and exactly 3147060 bytes. They are generated with valid PNG
+chunks and uncompressed DEFLATE, not personal photos. Reusing the
+existing three fixed preview endpoints avoids changing the
+verified 0.0.19 module or its origin/credential/endpoint policy.
+Despite two existing fixture IDs previously serving JPEG/WebP,
+all three endpoints serve PNG in this specific independent
+fixture to keep dimensions, encoded format and length constant.
+The order is A, B, C, A, B, C. The app verifies the full encoded
+fingerprint, preview quality, and sufficient Image onLoad
+dimensions before each display phase. Stale callbacks are
+ignored using the image generation ID. No large response is
+explicitly retained across the measurement loop other than the
+current Image state.
+
+After measuring the third displayed image, the harness performs
+an actual launcher/background transition. The app closes the
+session and clears the image state, verifies that the closed
+adapter cannot deliver a new request, and opens a fresh session
+on warm return. The runner requires the same component PID,
+a closure marker before return, and a fresh version request.
+The test requires two authenticated version requests and six
+preview requests in exact order. The intended terminal checks
+also require six split metadata/body pairs, no replay, two
+accepted session closes, final image removal and two idle
+windows. All sample windows are checked for ordered phase
+markers and same-PID visibility. The existing diagnostic PSS
+guard (delta >150000 raw units or >3x baseline) applies
+unchanged. This is a conservative test limit, not a physical
+Fire TV memory specification.
+
+Reproduce from the staged split memory consumer, using the
+previously verified native 0.0.19 module:
+```bash
+(
+  cd .vega-local/CaresManagedSplitMemoryProbe
+  cp ../../tests/NativeManagedRenderProbe.tsx NativeModuleCheck.tsx
+  python3 ../../tests/vega_managed_render_fixture.py constants RenderFixtureExpected.ts
+  # The constants generator refuses to overwrite an existing file.
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release -- --reset-cache
+)
+python3 tests/run_managed_memory_controls.py .vega-local/cares-managed-split-render-pss-new split-render pss
+```
+
+The existing ControlImage.png remains in the disposable consumer
+and passes its package identity check but is not mounted by this
+probe. To reproduce the earlier transport-only test, restore the
+NativeManagedMemoryProbe.tsx entrypoint and appropriate ControlMode.
+The new fixture verifier validates PNG CRCs, decompressed pixel
+length, distinct fingerprints and equal sizes, exact requests,
+phase order and explicit profile selection. Its three Python
+tests are included in CI. The SDK typecheck, all three release
+packages and VPT module/CA/asset identity checks passed.
+
+The ARM64 VVD run (PID 1398840) deliberately terminated with
+exit code 1 when the memory guard fired at the sixth display.
+All six preview requests and two version requests were independently
+confirmed; all six fingerprints and load callbacks passed before
+their display markers. Background closure reported 0 ms at
+Date.now resolution (not a claim of instantaneous closure), and
+the same PID recovered with a new session. The intended final
+clear/idle measurements and terminal ALL PASS marker were NOT
+reached. Do not classify this as an overall successful run.
+
+| Phase | PSS raw units | Native heap raw units | Samples |
+| --- | ---: | ---: | ---: |
+| Baseline | 78592 | 2898 | 14 |
+| Display 1 | 149802 | 19402 | 14 |
+| Display 2 | 189254 | 19402 | 14 |
+| Display 3 | 193662 | 19402 | 14 |
+| Resumed | 177472 | 3170 | 13 |
+| Display 4 | 202193 | 19430 | 13 |
+| Display 5 | 211485 | 23622 | 13 |
+| Display 6 | 235821 | 19522 | 14 |
+
+At the sixth display, PSS was 157229 raw units (+200.06%)
+above baseline, exceeding both guard thresholds (228592 and
+235776 raw units respectively). The prior transport-only
+split-long test reached an idle delta of 34754.5, but its
+workload differs (one repeated image, no renderer). The
+background transition reduced the native-heap median from
+19402 to 3170 raw units, while PSS remained substantially
+above baseline. These observations motivate investigation
+of data URI rendering, platform image caches and allocation
+reuse, not attribution of the entire increase to one allocator
+or a proven memory leak. No final idle measurement, peak
+bound or hardware memory limit can be inferred.
+
+The separate Hermes run was intentionally NOT started after
+the PSS guard failure. The harness removed its probe, stopped
+its reverse mapping and monitor, and restored the main app,
+confirmed VISIBLE (PID 1415434). Production transport,
+trust and live-login gate are unchanged. Keep the release
+gate closed. The next safe investigation is a bounded
+renderer-only comparison using distinct packaged PNGs and
+the documented Vega Image lifecycle/cache interfaces, with
+no increase to the diagnostic guard.

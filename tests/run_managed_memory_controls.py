@@ -15,7 +15,9 @@ from vega_response_cancel_fixture import read_events
 
 LABELS=["baseline","held-1","cleared-1","held-2","cleared-2","idle"]
 LONG_LABELS=["baseline",*[label for i in range(1,7) for label in (f"held-{i}",f"cleared-{i}")],"idle-early","idle-late"]
+RENDER_LABELS=["baseline","display-1","display-2","display-3","resumed","display-4","display-5","display-6","cleared","idle-late"]
 def labels_for(mode):
+    if mode=="split-render":return RENDER_LABELS
     return LONG_LABELS if mode in ("encoded-long","split-long") else LABELS
 
 def check_memory_guard(baseline, measured):
@@ -26,7 +28,7 @@ def check_memory_guard(baseline, measured):
 BRIDGE_MODES=("bridge-raw","js-raw","bridge-parse","bridge-uri")
 PROJECT="CaresManagedMemoryProbe"
 SPLIT_PROJECT="CaresManagedSplitMemoryProbe"
-SPLIT_MODES=("split","split-long")
+SPLIT_MODES=("split","split-long","split-render")
 NETWORK_MODES=("transport","encoded","encoded-long",*SPLIT_MODES)
 PORT="18786"
 
@@ -56,6 +58,9 @@ def verify_messages(messages,mode):
         raise ValueError("Unexpected control phase sequence")
 
 def verify_requests(path,mode):
+    if mode=="split-render":
+        from vega_managed_render_fixture import verify
+        return verify(path)
     events=read_events(path)
     expected=[{"event":"recovery","synthetic_key":True,"cookie_present":False},
               *[fixture_event(route(FIRST,"preview")) for _ in range(6 if mode in ("encoded-long","split-long") else 2)]] if mode in NETWORK_MODES else []
@@ -104,7 +109,7 @@ def run(output,mode,heap=False):
         # Keep the independent fixture running in both modes. Asset mode
         # must issue no requests and deliberately has no reverse mapping.
         with fixture_log.open("w") as out:
-            server=subprocess.Popen([sys.executable,"-u",str(ROOT/"tests/vega_managed_image_fixture.py"),"serve",
+            server=subprocess.Popen([sys.executable,"-u",str(ROOT/"tests"/("vega_managed_render_fixture.py" if mode=="split-render" else "vega_managed_image_fixture.py")),"serve",
                 str(ROOT/".vega-local/cares-managed-formats-tls")],stdout=out,stderr=subprocess.STDOUT,start_new_session=True)
         until(lambda: fixture_log.read_text().startswith("READY\n"),5,"Fixture not ready")
         if mode in NETWORK_MODES:
@@ -120,6 +125,9 @@ def run(output,mode,heap=False):
         def messages():
             return [m.group(1) for line in log.read_text(errors="replace").splitlines()
                     if f"com.manantra.immichvegatv.netprobe[{pid}]" in line and (m:=re.search(r"'IMMICH_MEMORY_CONTROL', '([^']*)'",line))]
+        def lifecycle():
+            return [m.group(1) for line in log.read_text(errors="replace").splitlines()
+                    if f"com.manantra.immichvegatv.netprobe[{pid}]" in line and (m:=re.search(r"'IMMICH_RENDER_LIFECYCLE', '([^']*)'",line))]
         with MemoryMonitor(output/"memory",heap=heap,component=PROBE) as monitor:
             def ready():
                 with monitor.lock:return sum(r["pid"]==(None if heap else pid) for r in monitor.rows)>=3
@@ -142,8 +150,21 @@ def run(output,mode,heap=False):
                     raise RuntimeError("Crossed phase or changed PID")
                 if (mode in ("encoded","encoded-long",*SPLIT_MODES) or mode in BRIDGE_MODES) and not heap:
                     check_memory_guard(monitor.phases[0]["TOTAL_Pss"],monitor.phases[-1]["TOTAL_Pss"])
+                if mode=="split-render" and label=="display-3":
+                    print(device("launch-app","--appName",LAUNCHER),flush=True)
+                    until(lambda:state()==(pid,"NOT_VISIBLE"),10,"No same-PID background",.2)
+                    until(lambda:bool(lifecycle()),5,"No background close",.1)
+                    if len(lifecycle())!=1 or not re.fullmatch(r"CLOSED background [0-9]{1,3}ms",lifecycle()[0]) or state()!=(pid,"NOT_VISIBLE"):
+                        raise RuntimeError("Unexpected render background closure")
+                    command("vega","exec","vda","shell","vmsgr send orpheus://"+PROBE)
+                    until(lambda:state()==(pid,"VISIBLE"),10,"No same-PID return",.2)
+                    until(lambda:len(lifecycle())>=2,10,"No fresh session recovery",.1)
+                    if lifecycle()[1:]!=["RECOVERED"]:raise RuntimeError("Unexpected render recovery")
+                    print("PASS same-PID rendered background and warm return",flush=True)
             until(lambda:len(messages())>=len(labels)+2,20,"No control result",.2)
             verify_messages(messages(),mode)
+            if mode=="split-render" and (len(lifecycle())!=2 or lifecycle()[1]!="RECOVERED"):
+                raise RuntimeError("Unexpected final render lifecycle")
         verify_requests(fixture_log,mode)
         print("PASS",mode,"externally verified PID and exact independent fixture events" if heap else "same-PID samples and exact independent fixture events",flush=True)
     finally:

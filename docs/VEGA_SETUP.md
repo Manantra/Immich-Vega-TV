@@ -52,3 +52,15 @@ The library now has a separate Videos tab. It lists visible video metadata using
 Smoke test: open the demo, Videos, then the demo file; press Play, Pause, seek ±10 seconds, resume, replay, and return using Back. Check time/duration updates, progress, background pause, failure/timeout behavior and repeated player open/close. Use actual Vega virtual device and hardware. CI checks the generated file with ffprobe, the manifest with a simulated SDK, and the video metadata and seek calculations; it does not compile or execute VideoScreen.tsx under Vega.
 
 The Immich playback endpoint is constructed without credentials; private playback is explicitly blocked, including URL-mode redirects and native range requests. Implement and verify authenticated range streaming, redirects, TLS, token handling, codec support and playback lifecycle before enabling this route. Do not put API keys or auth tokens into media URLs. The documented native media services include OS media metrics; review actual data flows and disclosure before release. See [native media API](https://developer.amazon.com/docs/vega-api/2.0/README.amazon-devices_react-native-w3cmedia) and [Immich playback controller](https://github.com/immich-app/immich/blob/main/server/src/controllers/asset-media.controller.ts).
+
+## View the real app on macOS (no physical Fire TV needed)
+
+Amazon recommends Apple Silicon and at least 20 GB free. Intel Mac SDK support ends December 15, 2026 according to the current installation reference. Install Homebrew and Node 22.14 or newer; follow https://developer.amazon.com/docs/vega/2.0/install-vega-sdk for prerequisites and the official installer. The emulator is included. Check `vega --version`; the project is tested with SDK 2.0.15159. Download the ZIP from https://github.com/Manantra/Immich-Vega-TV/actions/runs/46996689101/artifacts/15665939279 (GitHub login required, artifact retention is limited). Unzip and locate `immichvegatv_aarch64.vpkg` on Apple Silicon or `immichvegatv_x86_64.vpkg` on an Intel Mac. From the package directory:
+
+```bash
+source ~/vega/env
+vega virtual-device start
+vega run-app immichvegatv_aarch64.vpkg com.manantra.immichvegatv.main -d VirtualDevice
+```
+
+On Intel substitute the x86_64 package filename. Navigate with arrow keys, Enter, Escape, or the virtual remote. Stop with `vega virtual-device stop`. Amazon account registration is optional for testing that does not use Amazon services. The tested host is Linux x86_64 CI; the macOS instructions are from Amazon's documented CLI, not a local Mac verification. Live server login remains disabled. See https://developer.amazon.com/docs/vega/2.0/run-apps .

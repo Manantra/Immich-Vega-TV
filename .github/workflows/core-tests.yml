@@ -59,4 +59,6 @@ jobs:
       - run: bash scripts/test-multi-https.sh
       - run: bash scripts/test-native-session.sh
       - run: bash scripts/test-split-image-session.sh
+      - run: bash scripts/test-private-images.sh
+      - run: bash scripts/test-file-image-session.sh
       - run: bash scripts/test-managed-worker.sh

@@ -3,6 +3,7 @@
 """Three distinct equal-size synthetic PNGs, using existing fixed probe endpoints."""
 import argparse
 import functools
+import hashlib
 from http.server import ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -57,15 +58,16 @@ class RenderHandler(Handler):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode",choices=("constants","serve"))
+    parser.add_argument("mode",choices=("constants","file-constants","serve"))
     parser.add_argument("path",type=Path)
     args=parser.parse_args()
     images=[picture(i) for i in range(3)]
     assert len(set(map(len,images)))==1 and 2*1024*1024<len(images[0])<6*1024*1024
     assert len(set(images))==3
-    if args.mode=="constants":
+    if args.mode in ("constants","file-constants"):
         if args.path.exists():raise ValueError("Refusing to overwrite constants")
-        args.path.write_text("export const images="+json.dumps([{"id":id,**fingerprint(data)} for id,data in zip(IDS,images)])+" as const;\n")
+        rows=[{"id":id,**fingerprint(data)} if args.mode=="constants" else {"id":id,"bytes":len(data),"sha256":hashlib.sha256(data).hexdigest()} for id,data in zip(IDS,images)]
+        args.path.write_text("export const images="+json.dumps(rows)+" as const;\n")
     else:
         with ThreadingHTTPServer(("127.0.0.1",PORT),RenderHandler) as server:
             ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

@@ -35,7 +35,7 @@ class RenderFixtureTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp)/"fixture.log"
             def write(items):p.write_text("READY\n"+"\n".join(map(json.dumps,items))+"\n")
-            write(events);verify(p);verify_requests(p,"split-render")
+            write(events);verify(p);verify_requests(p,"split-render");verify_requests(p,"file-render")
             with self.assertRaises(ValueError):verify_requests(p,"asset-render")
             p.write_text("READY\n");verify_requests(p,"asset-render")
             for bad in (events[:-1],events[:4]+events[5:],events[:1]+[events[2],events[1]]+events[3:],
@@ -44,7 +44,7 @@ class RenderFixtureTest(unittest.TestCase):
                 with self.assertRaises(ValueError):verify(p)
 
     def test_exact_profile_and_phases(self):
-        for mode in ("split-render","asset-render"):
+        for mode in ("split-render","asset-render","file-render"):
             self.assertEqual(labels_for(mode),["baseline","display-1","display-2","display-3","resumed","display-4","display-5","display-6","cleared","idle-late"])
             labels=["START "+mode,*labels_for(mode),"ALL PASS"]
             verify_messages(labels,mode)

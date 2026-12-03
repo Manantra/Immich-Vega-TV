@@ -29,12 +29,12 @@ BRIDGE_MODES=("bridge-raw","js-raw","bridge-parse","bridge-uri")
 PROJECT="CaresManagedMemoryProbe"
 SPLIT_PROJECT="CaresManagedSplitMemoryProbe"
 SPLIT_MODES=("split","split-long","split-render")
-RENDER_MODES=("split-render","asset-render")
-NETWORK_MODES=("transport","encoded","encoded-long",*SPLIT_MODES)
+RENDER_MODES=("split-render","asset-render","file-render")
+NETWORK_MODES=("transport","encoded","encoded-long",*SPLIT_MODES,"file-render")
 PORT="18786"
 
 def profile_for(mode,profile,legacy_heap):
-    if mode in (*BRIDGE_MODES,*SPLIT_MODES,"asset-render"):
+    if mode in (*BRIDGE_MODES,*SPLIT_MODES,"asset-render","file-render"):
         if profile not in ("pss","heap") or legacy_heap:
             raise ValueError("Bridge, split and asset-render controls require an explicit pss or heap profile")
         return profile=="heap"
@@ -59,7 +59,7 @@ def verify_messages(messages,mode):
         raise ValueError("Unexpected control phase sequence")
 
 def verify_requests(path,mode):
-    if mode=="split-render":
+    if mode in ("split-render","file-render"):
         from vega_managed_render_fixture import verify
         return verify(path)
     events=read_events(path)
@@ -113,7 +113,7 @@ def run(output,mode,heap=False):
     fixture_log=output/"fixture.log"
     log=output/"device.log"
     main_pkg=ROOT/".vega-local/ImmichVegaTV/build/aarch64-release/immichvegatv_aarch64.vpkg"
-    project="CaresManagedBridgeProbe" if mode in BRIDGE_MODES else SPLIT_PROJECT if mode in (*SPLIT_MODES,"asset-render") else PROJECT
+    project="CaresManagedFileProbe" if mode=="file-render" else "CaresManagedBridgeProbe" if mode in BRIDGE_MODES else SPLIT_PROJECT if mode in (*SPLIT_MODES,"asset-render") else PROJECT
     pkg=ROOT/".vega-local"/project/f"build/aarch64-release/{project.lower()}_aarch64.vpkg"
     if not main_pkg.is_file() or not pkg.is_file():raise RuntimeError("Missing package")
     server=stream=keypress=None
@@ -161,7 +161,7 @@ def run(output,mode,heap=False):
                 monitor.phase(label,5)
                 if messages()!=expected or monitor.phases[-1]["pid"]!=(None if heap else pid) or state()!=(pid,"VISIBLE"):
                     raise RuntimeError("Crossed phase or changed PID")
-                if (mode in ("encoded","encoded-long",*SPLIT_MODES,"asset-render") or mode in BRIDGE_MODES) and not heap:
+                if (mode in ("encoded","encoded-long",*SPLIT_MODES,"asset-render","file-render") or mode in BRIDGE_MODES) and not heap:
                     check_memory_guard(monitor.phases[0]["TOTAL_Pss"],monitor.phases[-1]["TOTAL_Pss"])
                 if mode in RENDER_MODES and label=="display-3":
                     print(device("launch-app","--appName",LAUNCHER),flush=True)
@@ -211,6 +211,8 @@ if __name__=="__main__":
     except ValueError as e:parser.error(str(e))
     if args.mode in BRIDGE_MODES:
         verify_managed_packages(managed_formats=True,managed_bridge=True)
+    elif args.mode=="file-render":
+        verify_managed_packages(managed_formats=True,managed_file=True)
     elif args.mode=="asset-render":
         verify_managed_packages(managed_formats=True,managed_split_memory=True)
         verify_render_assets()

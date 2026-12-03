@@ -3031,3 +3031,165 @@ C++ split session test passed. The diagnostic was removed,
 no scoped monitor or reverse port remained, and the main app
 was confirmed VISIBLE (PID 1439118). The release gate stays
 closed.
+
+### Native private-file delivery — isolated evaluation candidate
+
+Amazon documents the app-specific writable /tmp sandbox (not shared
+with other apps or services, removed on reboot) and local file
+Image sources:
+https://developer.amazon.com/docs/vega-api/2.0/README.amazon-devices_kepler-file-system
+https://www.developer.amazon.com/docs/react-native-vega/0.83/image
+
+The new diagnostic uses the SDK's native C++ build and codegen
+with standard POSIX file operations, rather than a JS base64 file
+writer. PrivateImages owns a unique mkdtemp directory under /tmp.
+The directory must be mode 0700. Files use an exclusive create
+with O_NOFOLLOW, O_CLOEXEC and mode 0600; fstat checks a regular
+file, a single hard link, the expected mode and exact written
+length. Names come only from the canonical request ID and a fixed
+MIME-to-extension mapping. No arbitrary path is accepted from JS
+or the server. At most two files (6 MiB each, also constrained
+by the actual endpoint/request limit) may be retained, so the
+currently displayed file and its replacement can coexist.
+Releasing an owned ID unlinks the file. Close unlinks all owned
+files and removes the unique directory; a failed cleanup blocks
+reuse of the store. Unknown directory contents are not recursively
+removed. The destructor attempts cleanup, but this is not a
+guarantee on forced termination, crash or power failure.
+
+FileImageSession wraps the existing ManagedSession, preserving
+its origin/key, endpoint, single-worker, monotonic request ID
+and session-token policy. The fixture-only module additionally
+retains the fixed loopback origin, test key, allowlist and test
+CA. The native worker downloads a bounded response, validates
+successful image status, MIME and size, writes the bytes, and
+returns only a small file: metadata string containing status,
+MIME, decoded byte length, path and SHA-256 of the response bytes.
+Successful write/fstat and close are checked; the SHA-256 is
+computed from the input bytes, not a separate readback on VVD.
+The host test reads the resulting file to check its content.
+There is no image base64 encoding or large JS image payload.
+This is buffered download followed by native file write, not
+streaming directly into a file during the network transfer.
+The worker owns the file store during the request; owner release
+is disallowed until it joins. If a completion is cancelled or
+suppressed, any unpublished file is removed. Close cancels/joins
+the worker before removing all files. The write loop is bounded
+by file size, but cancellation during slow or blocked file I/O
+and physical-device latency are not established by this prototype.
+
+Host tests exercise file permission/size checks, known contents,
+invalid names/MIME/limits, two-lease admission, stale sessions,
+release and destruction, cancellation during a pending request
+and cancellation after a file is created but before delivery.
+The two tests are included in CI. The new isolated app calls
+the test module directly (not the production client), verifies
+the small response tag, expected hash and size, strict local path
+and replay rejection, and passes a file:// URI to standard Image.
+The independent fixture serves the identical three synthetic PNGs
+as the earlier split-render test. No real photos are written.
+Only after successful replacement onLoad is the previous file
+released. Actual background transition clears Image state and
+closes the native session; warm return requires a new token
+and successful version request. Terminal success also requires
+four individual releases, two session closes and eight exact
+fixture requests, plus the same ordered PSS phases and guard.
+Image state changes do not prove immediate renderer/cache
+disposal, and unlink is not forensic secure erasure.
+
+Reproduction from the verified 0.0.19 split module:
+```bash
+bash scripts/test-private-images.sh
+bash scripts/test-file-image-session.sh
+python3 scripts/stage-vega-managed-file-probe.py
+(
+  cd .vega-local/CaresManagedFileTransportProbe
+  npm ci --no-audit --no-fund
+  npm run kepler-codegen
+  cp ../../tests/cares-vega/ManagedFileProbe.h kepler/turbo-modules/ImmichTransportProbe.h
+  cp ../../tests/cares-vega/ManagedFileProbe.cpp kepler/turbo-modules/ImmichTransportProbe.cpp
+  cp ../../tests/cares-vega/{PrivateImages,FileImageSession}.h kepler/turbo-modules/
+  npm version 0.0.20 --no-git-tag-version
+  vega build -b Release \
+    --cmakeFlags="-DIMMICH_TRANSPORT_SOURCES=$(cd ../transport-upstream && pwd)" \
+    --cmakeFlags="-DIMMICH_CARES_ARCHIVE=$(cd ../cares-evaluation && pwd)/c-ares-1.34.9.tar.gz" \
+    --cmakeFlags=-DIMMICH_OPENSSL_NO_DSO=ON
+  npm run build:js
+  npm pack --ignore-scripts --pack-destination ../transport-module-package
+)
+vega project generate --template helloWorld --name CaresManagedFileProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/CaresManagedFileProbe
+(
+  cd .vega-local/CaresManagedFileProbe
+  mkdir -p assets
+  cp ../cares-managed-formats-tls/server.pem assets/transport-probe-ca.pem
+  cp ../../tests/NativeManagedFileRenderProbe.tsx NativeModuleCheck.tsx
+  cp ../../tests/managedFormatDimensions.ts .
+  python3 ../../tests/vega_managed_render_fixture.py file-constants FileFixtureExpected.ts
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  # Only in the disposable consumer, set metro.config.js's config to
+  # {resolver: {useWatchman: false}} as in earlier probes.
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransportprobe-0.0.20.tgz
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release -- --reset-cache
+)
+python3 tests/run_managed_memory_controls.py .vega-local/cares-managed-file-render-pss-new file-render pss
+```
+
+All 103 TypeScript and 21 relevant Python tests and both new
+C++ host tests passed. The native release builds and dynamic-loader
+import checks passed for all three architectures; SDK dladdr
+address introspection is reported separately. Production code,
+trust configuration and the live-login gate are unchanged.
+
+The SDK consumer typecheck, release packages for ARM64, ARMv7
+and x86_64, and VPT ABI/module/CA/manifest checks passed. The
+ARM64 VVD file-render run (PID 1442528) completed with exit
+code zero. All six file:// Image load callbacks, expected
+response SHA-256/size, four individual releases, stale-session
+rejection, both session closes and the ordered terminal
+ALL PASS marker passed. The independent fixture confirmed all
+eight expected authenticated requests. The same PID returned
+after actual background transition, with closure reporting 0 ms
+at Date.now resolution (not a claim of instantaneous cleanup).
+The PSS guard never triggered.
+
+| Phase | Prior Data-URI PSS | Private-file PSS | Private-file native heap |
+| --- | ---: | ---: | ---: |
+| Baseline | 78592 | 78049 | 2894 |
+| Display 1 | 149802 | 94547 | 2930 |
+| Display 2 | 189254 | 109987 | 2942 |
+| Display 3 | 193662 | 114268.5 | 2966 |
+| Resumed | 177472 | 114475 | 2986 |
+| Display 4 | 202193 | 118759 | 3022 |
+| Display 5 | 211485 | 123015 | 3034 |
+| Display 6 | 235821 | 127275 | 3046 |
+| Cleared | not measured | 127328.5 | 3050 |
+| Idle late | not measured | 127407 | 3058 |
+
+Raw monitor units, 141 samples across ten private-file phases.
+The sixth-display delta is 49226 (+63.1%) instead of 157229
+(+200.1%) in split-render, 68.7% lower additional PSS. Idle
+delta is 49358 (+63.2%), and reported native heap changes only
+from 2894 to 3058. The private-file path continues to increase
+by about 4260 PSS units per later display, rather than the
+plateau seen in packaged asset rendering. Unique session/file
+names and cache identity differ from the packaged asset test;
+neither the cause nor long-term upper bound of that remaining
+increase is established. This is one matched synthetic PSS
+control, not an allocator isolation, peak-memory measurement
+or real-device guarantee. No additional Hermes run was performed.
+
+The diagnostic was removed, no scoped monitor or reverse port
+remained and main app PID 1464376 was confirmed VISIBLE.
+Production integration remains blocked on privacy/lifecycle
+validation. In particular, the app-private /tmp directory is
+not documented as being cleared on every process termination.
+Before using real photos, verify behavior after forced
+termination and design bounded startup cleanup of only this
+app's owned image artifacts, plus cache behavior and a longer
+distinct-image rendering workload. The prototype intentionally
+does not scan or delete unrelated /tmp entries. No credentials,
+personal photos, or production trust settings changed.

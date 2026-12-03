@@ -9,7 +9,7 @@ type Probe=typeof import('@amazon-devices/immichtransportprobe').ImmichTransport
 type Session={p:Probe,token:string};
 const delay=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
 const origin='https://127.0.0.1:18786',key='immich-vega-synthetic-network-test';
-export default function App({extended=false}:{extended?:boolean}={}){
+export default function App({extended=false,previewSize=1024}:{extended?:boolean;previewSize?:720|1024}={}){
   const manager=useKeplerAppStateManager();
   const foreground=useRef(manager.getCurrentState()==='active'),mounted=useRef(true),started=useRef(false);
   const session=useRef<Session|null>(null),allowBackground=useRef(false),background=useRef(false),fault=useRef(false);
@@ -45,7 +45,8 @@ export default function App({extended=false}:{extended?:boolean}={}){
     if(started.current||!foreground.current)return;
     started.current=true;
     try{
-      report(extended?'START file-render-long':'START file-render');
+      if(previewSize===720&&!extended)throw Error('invalid test configuration');
+      report(previewSize===720?'START file-render-720':extended?'START file-render-long':'START file-render');
       const p=(require('@amazon-devices/immichtransportprobe') as {ImmichTransportProbe:Probe}).ImmichTransportProbe;
       if(p.resolverVersion()!=='curl 8.23.0 c-ares 1.34.9')throw Error('resolver');
       let number=0,previous='',oldToken='',oldId='',requests=0,releases=0;
@@ -133,7 +134,7 @@ export default function App({extended=false}:{extended?:boolean}={}){
     {!!image.uri&&<Image key={image.id} source={{uri:image.uri}} style={{width:640,height:360}} resizeMode="contain"
       onLoad={event=>{if(image.id===serial.current){
         const {width,height}=event.nativeEvent.source;
-        if(validDisplaySize(width,height,1024,1024))loaded.current=image.id;
+        if(validDisplaySize(width,height,previewSize,previewSize))loaded.current=image.id;
         else failed.current=image.id;
       }}}
       onError={()=>{if(image.id===serial.current)failed.current=image.id;}}/>}

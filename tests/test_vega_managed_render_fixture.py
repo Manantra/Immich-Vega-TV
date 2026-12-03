@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 import json
+import hashlib
 from pathlib import Path
 import tempfile
 import unittest
@@ -62,6 +63,40 @@ class RenderFixtureTest(unittest.TestCase):
             for bad in (events[:-1],events+[event(0)],events[:4]+events[5:]):
                 write(bad)
                 with self.assertRaises(ValueError):verify_requests(p,mode)
+
+    def test_smaller_preview_control(self):
+        images=[picture(i,720) for i in range(3)]
+        self.assertEqual(len(set(map(len,images))),1)
+        self.assertEqual(len({hashlib.sha256(p).hexdigest() for p in images}),3)
+        self.assertLess(len(images[0]),len(picture(0)))
+        self.assertEqual(hashlib.sha256(picture(0)).hexdigest(),"890a1a9ed5edcda97c6720d585b29a45e2aa293cf91da89e1515a93938866adf")
+        for data in images:
+            self.assertEqual(struct.unpack(">II",data[16:24]),(720,720))
+            pos=8; chunks=[]
+            while pos<len(data):
+                size,kind=struct.unpack(">I4s",data[pos:pos+8])
+                value=data[pos+8:pos+8+size]
+                self.assertEqual(zlib.crc32(kind+value)&0xffffffff,struct.unpack(">I",data[pos+8+size:pos+12+size])[0])
+                if kind==b"IDAT":chunks.append(value)
+                pos+=12+size
+            self.assertEqual(len(zlib.decompress(b"".join(chunks))),720*(3*720+1))
+        with self.assertRaises(ValueError):picture(0,480)
+        mode="file-render-720"
+        self.assertEqual(labels_for(mode),labels_for("file-render-long"))
+        verify_messages(["START "+mode,*labels_for(mode),"ALL PASS"],mode)
+        self.assertFalse(profile_for(mode,"pss",False))
+        with self.assertRaises(ValueError):profile_for(mode,None,False)
+        recovery={"event":"recovery","synthetic_key":True,"cookie_present":False}
+        order=ORDER*2
+        events=[recovery,*[event(i,720) for i in order[:3]],recovery,*[event(i,720) for i in order[3:]]]
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/"fixture.log"
+            p.write_text("READY\n"+"\n".join(map(json.dumps,events))+"\n")
+            verify_requests(p,mode)
+            with self.assertRaises(ValueError):verify_requests(p,"file-render-long")
+            events[1]=event(0)
+            p.write_text("READY\n"+"\n".join(map(json.dumps,events))+"\n")
+            with self.assertRaises(ValueError):verify_requests(p,mode)
 
     def test_exact_profile_and_phases(self):
         for mode in ("split-render","asset-render","file-render"):

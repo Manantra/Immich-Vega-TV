@@ -3573,3 +3573,103 @@ increase and unverified renderer cache behavior remain release
 risks. Production integration and live login remain gated.
 No real photos, credentials, native module implementation
 or trust policy were changed.
+
+### Smaller preview resolution control (720 x 720)
+
+Immich documents thumbnail and preview as separate generated
+image sizes, with the preview resolution configured server-side:
+https://docs.immich.app/administration/system-settings/
+https://docs.immich.app/install/config-file/
+The documented example defaults are 250 for thumbnail and
+1440 for preview; the administration guide mentions 1080p and
+720p alternatives. The existing preview request path is kept
+unchanged. This does not introduce an arbitrary client-side
+resolution query parameter, require an administrator to change
+settings, or alter any actual Immich server.
+
+The new file-render-720 mode compares the previous twelve-image
+1024 x 1024 control with three synthetic 720 x 720 PNG patterns,
+each repeated four times. Image dimensions and encoded byte size
+change together: 1556108 bytes instead of 3147060 bytes (50.6%
+smaller). The uncompressed PNG fixture is a diagnostic workload,
+not a representative JPEG/WebP compression benchmark. The
+native 0.0.21 recovery module, SHA-256 validation, exact
+request sequence, per-image file lease, two-file limit,
+640 x 360 viewport, actual background transition, measurement
+timing and memory guard are unchanged. The generator defaults
+to the original 1024 fixture, and verifies the 720 variant
+separately. Tests cover dimensions, PNG chunk CRC, decoded
+pixel length, distinct hashes, original fixture compatibility,
+and rejection of a mismatched fixture size.
+
+Reproduce from the previously validated 0.0.21 module:
+```bash
+vega project generate --template helloWorld --name CaresManagedSmallFileProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/CaresManagedSmallFileProbe
+(
+  cd .vega-local/CaresManagedSmallFileProbe
+  mkdir -p assets
+  cp ../cares-managed-formats-tls/server.pem assets/transport-probe-ca.pem
+  cp ../../tests/NativeManagedFileRenderProbe.tsx .
+  cp ../../tests/NativeManagedSmallFileRenderProbe.tsx NativeModuleCheck.tsx
+  cp ../../tests/managedFormatDimensions.ts .
+  python3 ../../tests/vega_managed_render_fixture.py file-constants FileFixtureExpected.ts --size 720
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  # Only in the disposable consumer, set metro.config.js's config to
+  # {resolver: {useWatchman: false}} as in earlier probes.
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransportprobe-0.0.21.tgz
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release -- --reset-cache
+)
+python3 tests/run_managed_memory_controls.py .vega-local/cares-managed-small-file-pss-new file-render-720 pss
+```
+
+All 103 TypeScript, 26 targeted Python and four C++ host
+tests passed. The SDK typecheck, release packages for all three
+architectures and VPT native module/CA/manifest checks passed.
+The ARM64 VVD run completed with exit code zero (PID 1512391,
+225 phase samples), twelve successful onLoad checks, two
+session closures, ten individual releases, the actual warm
+return in the same process, and fourteen exact independent
+fixture requests. The diagnostic PSS guard never triggered.
+
+| Phase | Prior 1024 PSS | 720 PSS | 720 native heap |
+| --- | ---: | ---: | ---: |
+| Baseline | 78169 | 78192 | 2894 |
+| Display 1 | 94655 | 86981 | 2922 |
+| Display 2 | 110116 | 94609 | 2938 |
+| Display 3 | 114412 | 96835 | 2970 |
+| Resumed | 114663.5 | 97067.5 | 3006 |
+| Display 4 | 118950 | 95821 | 3038 |
+| Display 5 | 123212 | 98009 | 3058 |
+| Display 6 | 127472 | 100169 | 3066 |
+| Display 7 | 131702 | 102329 | 3074 |
+| Display 8 | 135952 | 104493 | 3082 |
+| Display 9 | 147556 | 106664.5 | 3094 |
+| Display 10 | 151804 | 112589 | 3102 |
+| Display 11 | 156047 | 114757 | 3114 |
+| Display 12 | 156183.5 | 116917 | 3126 |
+| Cleared | 156252 | 116993 | 3138 |
+| Idle late | 156312 | 117048 | 3142 |
+
+PSS and native heap are reported in raw monitor units. The
+720 idle-late PSS delta is 38856 (+49.7%) instead of 78143
+(+99.97%), 50.3% lower additional PSS. This is a matched
+synthetic workload in separate emulator processes; it does not
+isolate decoded dimensions from encoded byte size, demonstrate
+a permanent memory bound, or establish satisfactory full-screen
+TV image quality. Native heap medians still remain relatively
+close to baseline, while PSS continues to increase. The
+cache-specific investigation was not performed. No Hermes
+measurement, actual Immich server change, native implementation
+change or production integration was made.
+
+No scoped monitor, diagnostic app or reverse mapping remained;
+the main app was confirmed VISIBLE (PID 1546008). The release
+gate remains closed for real photos. The next independent
+development decision is to assess the documented preview-size
+tradeoff and the existing application image request policy,
+rather than force server settings or assume 720 pixels meets
+full-screen quality requirements.

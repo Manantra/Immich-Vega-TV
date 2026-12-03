@@ -5185,3 +5185,28 @@ python3 tests/run_managed_memory_controls.py .vega-local/scoped-asset-render-run
 No new PSS results yet; production wiring, server settings,
 native library and login gate remain unchanged. No remote
 CI or physical hardware testing has been performed.
+
+#### Offline comparison of completed controls
+
+The new tests/compare_scoped_renderer_memory.py utility
+compares phase-aligned completed PSS runs in raw monitor
+units. It validates each profile, phase sequence, same
+process, sample count, numeric values, terminal markers
+and independent fixture events before calculating baseline-
+adjusted differences. Comparison requires distinct fresh
+processes and matched modes. It does not infer cache behavior
+or leak status. The two regression tests passed, including
+refusal of incomplete or invalid data. The existing scoped
+rendering and ownership reference runs were independently
+rechecked; their idle-late PSS delta difference remains
+43533 raw units.
+
+For the new asset runs, once both have completed:
+```bash
+python3 tests/compare_scoped_renderer_memory.py \
+  --scoped-assets-repeated .vega-local/scoped-asset-render-run/scoped-assets-repeated \
+  --scoped-assets-distinct .vega-local/scoped-asset-render-run/scoped-assets-distinct
+```
+
+The comparison utility is offline and does not change the
+currently running diagnostics or emulator state.

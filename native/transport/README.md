@@ -3857,3 +3857,59 @@ python3 tests/run_managed_memory_controls.py .vega-local/file-adapter-render-run
 This is a prepared runtime test, not a passed runtime test.
 No main-app installation, permissions, native implementation,
 server configuration, personal images or live-login flag changed.
+
+### Managed file adapter rendering integration result
+
+After explicit approval of possible emulator demo preference
+loss, the previously validated file-adapter-render package was
+run with the existing PSS guard. All three VPT package checks
+passed again. The ARM64 VVD run completed with exit code zero
+(PID 1564682). The native 0.0.21 module and actual application
+managed-file adapter successfully delivered all six synthetic
+1024-square PNGs. The independent HTTPS fixture recorded exactly
+nine expected requests (six previews and three version requests).
+The local third-image refusal, metadata admission with two held
+leases, deferred release after metadata completion, four individual
+releases, duplicate-release refusal, two session closes and stale
+adapter rejection all passed. A real background transition closed
+the first session in 1 ms at Date.now resolution; the same process
+returned and opened the fresh session. The terminal ALL PASS
+marker and all ten ordered memory phases were independently checked.
+
+| Phase | PSS raw units | Native heap raw units |
+| --- | ---: | ---: |
+| Baseline | 92103 | 2894 |
+| Display 1 | 108855 | 2926 |
+| Display 2 | 123847 | 2942 |
+| Display 3 | 124077 | 2966 |
+| Resumed | 110820 | 2986 |
+| Display 4 | 122332 | 3018 |
+| Display 5 | 126588 | 3038 |
+| Display 6 | 130839.5 | 3050 |
+| Cleared | 130900 | 3050 |
+| Idle late | 130968 | 3054 |
+
+Each phase has fourteen samples (140 total). The idle-late PSS
+increase is 38865 raw units (+42.2%), and the reported native heap
+rises from 2894 to 3054. The guard did not trigger. The prior
+direct-file rendering control had a different baseline and did not
+exercise the same JavaScript queue/metadata workload; the lower
+relative increase here does not prove a memory optimization caused
+by the adapter. The elevated PSS remains after image removal.
+This finite synthetic run establishes functional integration,
+not a lasting memory plateau, renderer cache eviction, physical
+device safety or real-server behavior. The blocked cache-specific
+test was not retried. Cancellation races were tested with mocks,
+not interrupted network transfers in this particular run.
+
+The diagnostic was removed and the exact quality-enabled main
+package (SHA-256 d5a83a52e0c12d4fc6ff2c927abe91461b9c6900d85ff07d92eca7b89978f710)
+was restored with the official Vega CLI. Its component was verified
+VISIBLE (PID 1584433), with no diagnostic package, scoped memory
+monitor or reverse port mapping remaining. Previous local preference
+retention was not independently verified. Production code, native
+module, credentials, actual server settings and the live-login
+gate are unchanged. The next development target is a viewer-level
+lease lifecycle consumer, with explicit release of abandoned
+results and source clearing on session invalidation. The gallery
+still requires a separate bounded ownership design.

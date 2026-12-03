@@ -302,13 +302,13 @@ export default function ImmichApp() {
       <View style={styles.controls}>
         {screen !== 'settings' && screen !== 'preview' && screen !== 'video' && <Action label={copy.settings} disabled={busy || !preferencesReady}
           onPress={() => {setSettingsFrom(screen); setScreen('settings');}}/>}
-        {screen !== 'setup' && <Action label={copy.back} onPress={back}/>}
+        {screen !== 'setup' && <Action testID={screen === 'albums' ? 'disconnect' : 'back'} label={screen === 'albums' ? copy.disconnect : copy.back} onPress={back}/>}
       </View>
     </View>
     {busy && <ActivityIndicator accessibilityLabel={copy.loading} color="#93c5fd"/>}
     {!!error && <Text accessibilityRole="alert" style={styles.error}>{copy[error]}</Text>}
     {storageError && <Text accessibilityRole="alert" style={styles.error}>{copy.storageError}</Text>}
-    {screen === 'settings' && <ScrollView>
+    {screen === 'settings' && <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
       <Text style={styles.heading}>{copy.settings}</Text>
       <Text style={styles.body}>{copy.language}</Text>
       <View style={styles.controls}>
@@ -337,7 +337,7 @@ export default function ImmichApp() {
         <Action label={copy.connect} onPress={() => connect()} disabled={busy || !server.trim() || !key.trim()}/>
       </>}
     </View>}
-    {screen === 'albums' && <ScrollView>
+    {screen === 'albums' && <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
       <Text testID="library-heading" style={styles.heading}>{copy.library}</Text>
       <View style={styles.controls}>
         <Action testID="open-timeline" label={copy.timeline} first onPress={() => openGallery({kind: 'timeline'})} disabled={busy}/>
@@ -345,7 +345,13 @@ export default function ImmichApp() {
         <Action label={copy.people} onPress={() => openPeople()} disabled={busy}/>
         <Action label={copy.videos} onPress={() => openVideos()} disabled={busy}/>
       </View>
-      <Text style={styles.heading}>{copy.albums}</Text>
+      <View style={styles.sectionBar}>
+        <Text style={styles.heading}>{copy.albums}</Text>
+        <View style={styles.controls}>
+          {albumRange.start > 0 && <Action label={copy.previousPage} onPress={() => setAlbumPage(p => p - 1)} disabled={busy}/>}
+          {albumRange.end < albums.length && <Action label={copy.nextPage} onPress={() => setAlbumPage(p => p + 1)} disabled={busy}/>}
+        </View>
+      </View>
       {!albums.length && <Text style={styles.body}>{copy.noAlbums}</Text>}
       <View style={styles.grid}>
         {albums.slice(albumRange.start, albumRange.end).map(a => <Action key={a.id} tile label={albumName(a)}
@@ -359,13 +365,8 @@ export default function ImmichApp() {
           <Text style={styles.muted}>{a.assetCount} · {copy.mediaCount}</Text>
         </Action>)}
       </View>
-      <View style={styles.controls}>
-        {albumRange.start > 0 && <Action label={copy.previousPage} onPress={() => setAlbumPage(p => p - 1)} disabled={busy}/>}
-        {albumRange.end < albums.length && <Action label={copy.nextPage} onPress={() => setAlbumPage(p => p + 1)} disabled={busy}/>}
-        <Action testID="disconnect" label={copy.disconnect} onPress={disconnect}/>
-      </View>
     </ScrollView>}
-    {screen === 'videos' && <ScrollView>
+    {screen === 'videos' && <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
       <Text style={styles.heading}>{copy.videos}</Text>
       <Text style={styles.muted}>{copy.page} {videoPage}</Text>
       {videoBlocked && <Text accessibilityRole="alert" style={styles.error}>{copy.videoBlocked}</Text>}
@@ -381,7 +382,7 @@ export default function ImmichApp() {
       </View>
     </ScrollView>}
     {screen === 'video' && session.current?.demo && <VideoScreen copy={copy} onBack={back}/>}
-    {screen === 'people' && <ScrollView>
+    {screen === 'people' && <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
       <Text style={styles.heading}>{copy.people}</Text>
       <Text style={styles.muted}>{copy.page} {peoplePage}</Text>
       {!people.length && <Text style={styles.body}>{copy.noPeople}</Text>}
@@ -397,24 +398,27 @@ export default function ImmichApp() {
         {peopleNext !== null && <Action label={copy.nextPage} onPress={() => openPeople(peopleNext)} disabled={busy}/>}
       </View>
     </ScrollView>}
-    {screen === 'photos' && <ScrollView>
-      <Text testID="gallery-heading" style={styles.heading}>{galleryTitle}</Text>
-      <Text style={styles.muted}>{copy.photoCount}: {photos.length} · {copy.page} {galleryPage(range.start, photos.length) + 1}</Text>
+    {screen === 'photos' && <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+      <View style={styles.sectionBar}>
+        <Text testID="gallery-heading" style={[styles.heading, styles.sectionTitle]} numberOfLines={1}>{galleryTitle}</Text>
+        <Text style={styles.muted}>{copy.photoCount}: {photos.length} · {copy.page} {galleryPage(range.start, photos.length) + 1}</Text>
+      </View>
       {photos.length > 0 && <View style={styles.controls}>
         <Action label={copy.slideshow} onPress={() => openPhoto(range.start, true)} disabled={busy || photos.length < 2}/>
         <Action label={copy.interval + ': ' + seconds + ' ' + copy.seconds}
           onPress={cycleSeconds} disabled={!preferencesReady}/>
+      </View>}
+      {/* Pagination stays above the grid: remote users must not hunt below the fold. */}
+      {(range.start > 0 || range.end < photos.length || nextPage !== null) && <View style={styles.controls}>
+        {range.start > 0 && <Action label={copy.previousPage} onPress={() => setPage(p => p - 1)} disabled={busy}/>}
+        {range.end < photos.length && <Action label={copy.nextPage} onPress={() => setPage(p => p + 1)} disabled={busy}/>}
+        {nextPage !== null && <Action testID="load-more-photos" label={copy.loadMore} onPress={loadMore} disabled={busy}/>}
       </View>}
       {!photos.length && <Text style={styles.body}>{copy.empty}</Text>}
       <View style={styles.grid}>
         {photos.slice(range.start, range.end).map((p, i) => <PhotoCard key={p.id} testID={`photo-card-${range.start+i}`} photo={p} uri={thumbs[p.id]}
           label={copy.unavailable} disabled={busy} date={dateLabel(p)} first={range.start + i === index || (i === 0 && (index < range.start || index >= range.end))}
           onPress={() => openPhoto(range.start + i)}/>)}
-      </View>
-      <View style={styles.controls}>
-        {range.start > 0 && <Action label={copy.previousPage} onPress={() => setPage(p => p - 1)}/>}
-        {range.end < photos.length && <Action label={copy.nextPage} onPress={() => setPage(p => p + 1)}/>}
-        {nextPage !== null && <Action testID="load-more-photos" label={copy.loadMore} onPress={loadMore} disabled={busy}/>}
       </View>
     </ScrollView>}
     {screen === 'preview' && photo && session.current && <View testID={ready ? "viewer-image-ready" : "viewer-image-pending"} style={styles.viewer}>
@@ -432,26 +436,30 @@ export default function ImmichApp() {
 }
 
 const styles = StyleSheet.create({
-  root: {flex: 1, backgroundColor: '#0d1320', paddingHorizontal: 48, paddingVertical: 28},
-  header: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16},
-  title: {fontSize: 32, color: '#ffffff', fontWeight: '700'},
+  root: {flex: 1, backgroundColor: '#0d1320', paddingHorizontal: 40, paddingVertical: 20},
+  header: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8},
+  title: {fontSize: 28, color: '#ffffff', fontWeight: '700'},
   hero: {fontSize: 38, fontWeight: '700', color: '#ffffff', marginBottom: 12},
-  heading: {fontSize: 28, color: '#ffffff', fontWeight: '600', marginVertical: 12},
-  body: {fontSize: 18, color: '#e2e8f0', marginVertical: 8},
-  muted: {fontSize: 16, color: '#b5c3d6', marginVertical: 6},
+  heading: {fontSize: 24, color: '#ffffff', fontWeight: '600', marginVertical: 8},
+  body: {fontSize: 17, color: '#e2e8f0', marginVertical: 5},
+  muted: {fontSize: 15, color: '#b5c3d6', marginVertical: 3},
   error: {fontSize: 18, color: '#fca5a5', marginVertical: 8},
   setup: {maxWidth: 760, paddingVertical: 24},
   input: {color: '#ffffff', fontSize: 22, backgroundColor: '#202c40', padding: 16, marginBottom: 12, borderRadius: 8},
-  button: {backgroundColor: '#233249', borderColor: 'transparent', borderWidth: 3, borderRadius: 10, padding: 12, marginBottom: 8},
+  button: {backgroundColor: '#233249', borderColor: 'transparent', borderWidth: 3, borderRadius: 10, padding: 8, marginBottom: 4},
   focus: {borderColor: '#93c5fd', backgroundColor: '#334d70'},
   disabled: {opacity: 0.5},
-  buttonText: {color: '#ffffff', fontSize: 19, fontWeight: '600'},
-  controls: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginVertical: 6},
-  grid: {flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginVertical: 12},
-  tile: {width: '31%', minWidth: 160, padding: 8},
+  buttonText: {color: '#ffffff', fontSize: 17, fontWeight: '600'},
+  controls: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginVertical: 4},
+  grid: {flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginVertical: 8},
+  tile: {width: '23.8%', minWidth: 144, padding: 6},
   albumArt: {height: 128, borderRadius: 6, backgroundColor: '#304664', alignItems: 'center', justifyContent: 'center'},
-  thumbnail: {aspectRatio: 16 / 9, backgroundColor: '#182438', borderRadius: 6, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', marginBottom: 8},
+  thumbnail: {aspectRatio: 16 / 9, backgroundColor: '#182438', borderRadius: 6, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', marginBottom: 5},
   thumbImage: {width: '100%', height: '100%'},
+  scroll: {flex: 1},
+  scrollContent: {paddingBottom: 12},
+  sectionBar: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8},
+  sectionTitle: {flexShrink: 1},
   viewer: {flex: 1, alignItems: 'center'},
   viewerImage: {flex: 1, width: '100%', minHeight: 100, alignItems: 'center', justifyContent: 'center'},
   image: {width: '100%', flex: 1, minHeight: 0},

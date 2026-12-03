@@ -2930,3 +2930,104 @@ gate closed. The next safe investigation is a bounded
 renderer-only comparison using distinct packaged PNGs and
 the documented Vega Image lifecycle/cache interfaces, with
 no increase to the diagnostic guard.
+
+### Matched local asset renderer control
+
+Amazon's Vega React Native 0.83 Image documentation supports local
+resources and data URIs, and describes cache policies for network
+loads. Its FlatList optimization guidance explicitly describes
+built-in native image memory and disk caching. The installed SDK
+Image declaration has optional queryCache, but no public
+clearMemoryCache method on the standard Image class. Do not assume
+network cache policies govern bundled resources or data URIs.
+No cache inspection, flush or undocumented API is used in this
+control; the plateau alone cannot prove a particular cache hit.
+References:
+https://www.developer.amazon.com/docs/react-native-vega/0.83/image
+https://www.developer.amazon.com/docs/react-native-vega/0.83/optimizing-flatlist-configuration
+
+The asset-render control uses the same three distinct 1024x1024
+PNG byte sequences from split-render, packaged using the standard
+Metro require() asset mechanism. It directly replaces one Image
+in order A/B/C/A/B/C, requires a valid onLoad callback for each
+image generation, clears the Image state during actual background
+transition after display 3, then resumes in the same process.
+The timing, viewport, phase labels and PSS guard are unchanged.
+No native session is opened, no Data URI or large JS image string
+is created, and no reverse mapping is installed. The independent
+fixture must record zero requests. The existing native module
+package is retained for package verification, but the control
+does not call it. Before installation, VPT checks all nine image
+members (three images across three architectures) byte-for-byte
+against the exact network fixture, in addition to the prior
+ABI/module/CA/manifest checks. The original split-render control
+remains available after restoring its entrypoint.
+
+Reproduce from the staged CaresManagedSplitMemoryProbe:
+```bash
+cp tests/NativeManagedAssetRenderProbe.tsx .vega-local/CaresManagedSplitMemoryProbe/NativeModuleCheck.tsx
+PYTHONPATH=tests python3 - <<'PY'
+from pathlib import Path
+from vega_managed_render_fixture import picture
+for i,name in enumerate(('RenderA.png','RenderB.png','RenderC.png')):
+    p=Path('.vega-local/CaresManagedSplitMemoryProbe')/name
+    assert not p.exists()
+    p.write_bytes(picture(i))
+PY
+(
+  cd .vega-local/CaresManagedSplitMemoryProbe
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release -- --reset-cache
+)
+python3 tests/run_managed_memory_controls.py .vega-local/cares-managed-asset-render-pss-new asset-render pss
+```
+
+The ARM64 VVD control completed with exit code zero (PID 1417090,
+145 phase samples); all six onLoad checks, the ordered phase
+sequence, actual same-PID background/warm return and zero fixture
+requests passed. The PSS guard never triggered. The clear state
+callback reported 0 ms at Date.now resolution; this measures
+scheduling the state update, not completed native disposal.
+
+| Phase | Prior split-render PSS | Asset-render PSS | Asset native heap |
+| --- | ---: | ---: | ---: |
+| Baseline | 78592 | 70563 | 2886 |
+| Display 1 | 149802 | 77351 | 2914 |
+| Display 2 | 189254 | 85587 | 2930 |
+| Display 3 | 193662 | 92995 | 2946 |
+| Resumed | 177472 | 93208 | 2970 |
+| Display 4 | 202193 | 93388 | 2998 |
+| Display 5 | 211485 | 93539 | 3014 |
+| Display 6 | 235821 | 93695.5 | 3034 |
+| Cleared | not measured | 93768 | 3038 |
+| Idle late | not measured | 93828 | 3042 |
+
+Raw PSS/heap monitor units. At display 6, the asset delta was
+23132.5 (+32.8%) versus 157229 (+200.1%) in split-render.
+The idle-late asset delta was 23265 (+33.0%). PSS rose by
+only 700.5 units from display 3 to display 6. This is a
+successful renderer-only control, not a proof of permanent
+bounded memory, an isolated data URI allocator measurement,
+or a guarantee that writable local files behave like packaged
+assets. No additional Hermes run was needed for this PSS
+comparison. The separate processes differ in initialized
+network state and source representation. Cache contents and
+physical device performance remain unverified.
+
+Next evaluate a temporary local file source with the existing
+authenticated transport and explicit lifecycle cleanup, using
+only synthetic data. Amazon documents app-private writable
+/tmp and local file Image sources:
+https://developer.amazon.com/docs/vega-api/2.0/README.amazon-devices_kepler-file-system
+A successful packaged-resource test is not sufficient to
+adopt temporary files for personal photos. Verify file lifetime,
+permissions, bounded size/count, stale sessions, cache behavior,
+cleanup on background/termination, and memory with the same
+guard before any production change. No new dependency or
+production trust/authentication change was made.
+
+All 103 TypeScript and 21 Python regression tests and the
+C++ split session test passed. The diagnostic was removed,
+no scoped monitor or reverse port remained, and the main app
+was confirmed VISIBLE (PID 1439118). The release gate stays
+closed.

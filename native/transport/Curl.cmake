@@ -57,3 +57,8 @@ target_link_libraries(ImmichTransportProbe PRIVATE
   "${IMMICH_CURL_PREFIX}/lib/libcurl.a"
   "${IMMICH_OPENSSL_PREFIX}/lib/libssl.a"
   "${IMMICH_OPENSSL_PREFIX}/lib/libcrypto.a" pthread dl)
+
+# Compile the worker-only HTTPS primitive in the SDK module, without exposing it
+# to JavaScript or the production application yet.
+target_sources(ImmichTransportProbe PRIVATE "${CMAKE_CURRENT_LIST_DIR}/HttpsTransport.cpp")
+target_compile_definitions(ImmichTransportProbe PRIVATE IMMICH_TRANSPORT_NO_PROXY_NETRC=1)

@@ -26,3 +26,9 @@ jobs:
       - run: bash tests/runtime-check.test.sh
       - run: bash -n scripts/verify-packages.sh && bash tests/verify-packages.test.sh
       - run: node --experimental-transform-types --test tests/*.test.ts
+  native-https:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev pkg-config openssl
+      - run: bash scripts/test-native-https.sh

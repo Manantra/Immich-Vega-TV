@@ -196,3 +196,48 @@ The presence of static SDK link inputs is a concrete issue for the existing
 GPL-3.0 compatibility review; no legal compatibility conclusion follows
 from the inventory. No application binary, license, contractual setting,
 or SDK file was changed.
+
+## MIT notice evidence for mapped JavaScript packages — 2026-12-03
+
+The four MIT-declared package instances in the inspected application bundle
+now have a local notice evidence collection. For Babel Runtime 7.29.17,
+base64-js 1.5.1 and eventemitter3 4.0.7, the original installed LICENSE files
+are preserved byte-for-byte, with reviewed SHA-256 values pinned in the
+collector. This checks the inspected installed notices, not a separate
+upstream tarball provenance audit for those three packages.
+
+The missing React Native JS Polyfills 0.83.0 notice was obtained from the
+[React Native v0.83.0 root LICENSE](https://raw.githubusercontent.com/facebook/react-native/v0.83.0/LICENSE).
+Both mapped files (console.js and error-guard.js) matched their respective
+upstream files under packages/polyfills at tag v0.83.0 byte-for-byte.
+The root LICENSE also matched the installed react-native/LICENSE.
+The script verifies the reviewed source and license digests and rejects
+changes to the reviewed MIT package set or versions.
+
+Reproduce the local collection:
+
+```bash
+mkdir -p .vega-local/license-review/polyfills-upstream
+for file in LICENSE packages/polyfills/console.js packages/polyfills/error-guard.js; do
+  curl --proto '=https' --proto-redir '=https' -fsSL --max-time 25 \
+    "https://raw.githubusercontent.com/facebook/react-native/v0.83.0/$file" \
+    -o ".vega-local/license-review/polyfills-upstream/${file##*/}" || exit 1
+done
+python3 scripts/collect-vega-mit-notices.py \
+  .vega-local/ImmichVegaTV \
+  .vega-local/license-review/polyfills-upstream \
+  .vega-local/license-review/mit-evidence
+(cd .vega-local/license-review/mit-evidence && shasum -a 256 -c SHA256SUMS)
+```
+
+All four original notices, SOURCES.txt and SHA256SUMS were generated
+and their manifest verified. The report ties the review to the actual
+source-map, Hermes bundle and lockfile hashes. Five new regression tests
+passed, covering original bytes, version change, source tampering, notice
+tampering and refusal to overwrite existing evidence.
+
+This closes the missing standalone polyfills notice for the inspected
+bundle, not the full release-license gate. Amazon PML materials, generated
+native module metadata, native runtime and transitive system notices,
+exact CA source provenance and corresponding-source delivery remain open.
+No application package or license has been modified.

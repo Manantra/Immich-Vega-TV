@@ -4001,3 +4001,60 @@ source has not yet been deployed; the live-login gate remains
 closed. Gallery ownership, persistent memory behavior and
 renderer privacy remain unresolved. No cache-specific test is
 included.
+
+### Application photo viewer lifecycle: Vega runtime result
+
+After explicit approval of possible local demo preference loss,
+the previously validated file-viewer-render package was run with
+the unchanged PSS guard. All three VPT package checks passed
+again. The ARM64 VVD run completed with exit code zero (PID
+1592668). The actual application PhotoViewer and managed file
+adapter delivered all six synthetic 1024-square PNGs from
+the unchanged native 0.0.21 recovery module. The independent
+HTTPS fixture recorded exactly eight expected requests (six
+previews and two version requests). Four individual releases
+and two session closes were verified. The same process returned
+from the background and opened a fresh session; the first close
+was recorded as 0 ms at Date.now resolution. The stale adapter
+was rejected. The ALL PASS marker and all ten ordered memory
+phases were independently checked.
+
+| Phase | PSS raw units | Native heap raw units |
+| --- | ---: | ---: |
+| Baseline | 91997 | 2898 |
+| Display 1 | 109614 | 2978 |
+| Display 2 | 124514 | 3018 |
+| Display 3 | 128927 | 3042 |
+| Resumed | 115423 | 3054 |
+| Display 4 | 112823 | 3102 |
+| Display 5 | 117195.5 | 3134 |
+| Display 6 | 121563 | 3158 |
+| Cleared | 121622 | 3158 |
+| Idle late | 121680 | 3158 |
+
+There were 141 phase samples. The idle-late PSS increase is
+29683 raw units (+32.3%); the reported native heap increases
+from 2898 to 3158. The guard did not trigger. The prior
+file-adapter-render diagnostic ended at +42.2%, but included
+an extra metadata request and a different two-lease replacement
+sequence, so this is not a controlled demonstration of a
+memory optimization caused by the viewer. Retained PSS remains
+elevated after image removal. This finite synthetic test
+validates component-level ownership and normal renderer
+readiness, not pixel fidelity, full main-app navigation,
+slideshow timing, interrupted native transfers, long-term
+memory stability or renderer cache eviction. The previously
+blocked cache-specific test was not retried.
+
+The diagnostic was removed and the exact quality-enabled main
+package (SHA-256 d5a83a52e0c12d4fc6ff2c927abe91461b9c6900d85ff07d92eca7b89978f710)
+was restored with the official Vega CLI. Its component was
+verified VISIBLE (PID 1621322), with no diagnostic package,
+scoped memory monitor or reverse port mapping remaining.
+Local preference retention was not independently verified.
+The installed main package still predates the extracted
+PhotoViewer. The live-login gate, native module, trust policy
+and real server settings remain unchanged. The next safe
+development target is a separate bounded gallery ownership
+strategy and application-level navigation validation, without
+raising the existing native two-file limit by assumption.

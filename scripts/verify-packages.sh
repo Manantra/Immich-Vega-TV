@@ -14,6 +14,8 @@ for arch in aarch64 armv7 x86_64; do
   [[ -s "$pkg" ]] || { echo "Missing $arch package" >&2; exit 1; }
   dest="$scratch/$arch"
   mkdir -p "$dest"
+  # The official strict ABI check must remain enabled for all release packages.
+  vega exec vpt validate "$pkg"
   vega exec vpt info "$pkg"
   vega exec vpt show-contents "$pkg"
   vega exec vpt unpack "$pkg" --dest-path "$dest"

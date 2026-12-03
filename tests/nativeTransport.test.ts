@@ -184,3 +184,14 @@ test('encoded image and JSON share native scheduling and cancel slot',async()=>{
   assert.equal(paths[2],'/api/assets/'+photo+'/thumbnail?size=thumbnail');
   finish(image);assert.equal(await thumb,'data:image/png;base64,AQ==');
 });
+
+test('split native objects only accepted on explicit image capability',async()=>{
+  const result={error:'none' as const,status:200,mime:'image/png',byteLength:3,body:'QUJD'};
+  const b={request:async()=>result,cancel:()=>true};
+  const path=origin+'/api/assets/'+photo+'/thumbnail?size=thumbnail';
+  await assert.rejects(createNativeTransport(origin,b).encodedImage(path,init),{message:'response'});
+  const t=createNativeTransport(origin,b,{splitImages:true});
+  await assert.rejects(t(origin+'/api/server/version',init),{message:'response'});
+  assert.equal((await t.encodedImage(path,init)).base64,'QUJD');
+  assert.deepEqual(new Uint8Array(await (await t(path,init)).arrayBuffer()),Uint8Array.from([65,66,67]));
+});

@@ -139,9 +139,9 @@ def verify_session_packages(main_pkg, probe_pkg):
                 raise ValueError("Native module differs from main app")
             print(f"PASS: {arch} package identities, identical session module and isolated CA assets", flush=True)
 
-def verify_managed_packages(managed_session=False, managed_adapter=False, managed_image=False, managed_formats=False, managed_memory=False, managed_bridge=False):
-    project_name="CaresManagedBridgeProbe" if managed_bridge else "CaresManagedMemoryProbe" if managed_memory else "CaresManagedFormatsProbe" if managed_formats else "CaresManagedImageProbe" if managed_image else "CaresManagedAdapterProbe" if managed_adapter else "CaresManagedSessionProbe" if managed_session else "CaresManagedProbe"
-    module_name="CaresManagedBridgeTransportProbe" if managed_bridge else "CaresManagedFormatsTransportProbe" if managed_formats else "CaresManagedImageTransportProbe" if managed_image else "CaresManagedAdapterTransportProbe" if managed_adapter else "CaresManagedSessionTransportProbe" if managed_session else "CaresManagedTransportProbe"
+def verify_managed_packages(managed_session=False, managed_adapter=False, managed_image=False, managed_formats=False, managed_memory=False, managed_bridge=False, managed_split=False):
+    project_name="CaresManagedSplitProbe" if managed_split else "CaresManagedBridgeProbe" if managed_bridge else "CaresManagedMemoryProbe" if managed_memory else "CaresManagedFormatsProbe" if managed_formats else "CaresManagedImageProbe" if managed_image else "CaresManagedAdapterProbe" if managed_adapter else "CaresManagedSessionProbe" if managed_session else "CaresManagedProbe"
+    module_name="CaresManagedSplitTransportProbe" if managed_split else "CaresManagedBridgeTransportProbe" if managed_bridge else "CaresManagedFormatsTransportProbe" if managed_formats else "CaresManagedImageTransportProbe" if managed_image else "CaresManagedAdapterTransportProbe" if managed_adapter else "CaresManagedSessionTransportProbe" if managed_session else "CaresManagedTransportProbe"
     tls_name="cares-managed-formats-tls" if managed_formats else "cares-managed-image-tls" if managed_image else "cares-managed-adapter-tls" if managed_adapter else "cares-managed-session-tls" if managed_session else "cares-managed-tls"
     project=ROOT/".vega-local"/project_name
     module=ROOT/".vega-local"/module_name
@@ -213,7 +213,8 @@ def terminate_during_response(fixture_log, initial_pid):
     # Logs can be dropped on process death; they are evidence, not a destructor trace.
     print("PASS: process termination controls; module destructor not independently observed", flush=True)
 
-def run(output, response=False, session_response=False, terminate=False, managed=False, managed_session=False, managed_adapter=False, managed_image=False, managed_formats=False):
+def run(output, response=False, session_response=False, terminate=False, managed=False, managed_session=False, managed_adapter=False, managed_image=False, managed_formats=False, managed_split=False):
+    managed_formats = managed_formats or managed_split
     managed_image = managed_image or managed_formats
     managed_adapter = managed_adapter or managed_image
     managed_session = managed_session or managed_adapter
@@ -245,7 +246,7 @@ def run(output, response=False, session_response=False, terminate=False, managed
         fixture_command = [sys.executable, "-u", str(ROOT / "tests/vega_response_cancel_fixture.py"),
                            "serve", str(ROOT / ".vega-local/session-response-tls")]
     if managed:
-        project="CaresManagedFormatsProbe" if managed_formats else "CaresManagedImageProbe" if managed_image else "CaresManagedAdapterProbe" if managed_adapter else "CaresManagedSessionProbe" if managed_session else "CaresManagedProbe"
+        project="CaresManagedSplitProbe" if managed_split else "CaresManagedFormatsProbe" if managed_formats else "CaresManagedImageProbe" if managed_image else "CaresManagedAdapterProbe" if managed_adapter else "CaresManagedSessionProbe" if managed_session else "CaresManagedProbe"
         tls="cares-managed-formats-tls" if managed_formats else "cares-managed-image-tls" if managed_image else "cares-managed-adapter-tls" if managed_adapter else "cares-managed-session-tls" if managed_session else "cares-managed-tls"
         probe_pkg=ROOT/".vega-local"/project/f"build/aarch64-release/{project.lower()}_aarch64.vpkg"
         fixture_command=[sys.executable,"-u",str(ROOT/("tests/vega_managed_formats_fixture.py" if managed_formats else "tests/vega_managed_image_fixture.py" if managed_image else "tests/vega_response_cancel_fixture.py")),
@@ -255,7 +256,7 @@ def run(output, response=False, session_response=False, terminate=False, managed
     if session_response:
         verify_session_packages(main_pkg, probe_pkg)
     if managed:
-        verify_managed_packages(managed_session, managed_adapter, managed_image, managed_formats)
+        verify_managed_packages(managed_session, managed_adapter, managed_image, managed_formats, managed_split=managed_split)
     output.mkdir(parents=True, exist_ok=False)
     fixture_log = output / "fixture.log"
     log = output / "device.log"
@@ -405,5 +406,6 @@ if __name__ == "__main__":
     mode.add_argument("--managed-adapter", action="store_true")
     mode.add_argument("--managed-image", action="store_true")
     mode.add_argument("--managed-formats", action="store_true")
+    mode.add_argument("--managed-split", action="store_true")
     args = parser.parse_args()
-    run(args.output.resolve(), args.response, args.session_response, args.terminate, args.managed, args.managed_session, args.managed_adapter, args.managed_image, args.managed_formats)
+    run(args.output.resolve(), args.response, args.session_response, args.terminate, args.managed, args.managed_session, args.managed_adapter, args.managed_image, args.managed_formats, args.managed_split)

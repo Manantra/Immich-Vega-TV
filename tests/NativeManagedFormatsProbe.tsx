@@ -8,7 +8,7 @@ import type {ManagedSessionModule} from './immich/managedSession';
 import {ImmichError} from './immich/client';
 import {expected} from './ImageFixtureExpected';
 import {validDisplaySize} from './managedFormatDimensions';
-type Probe=typeof import('@amazon-devices/immichtransportprobe').ImmichTransportProbe;
+type Probe=typeof import('@amazon-devices/immichtransportprobe').ImmichTransportProbe & {takeImageBody?:(token:string,id:string)=>string};
 type Session=ReturnType<typeof createManagedSession>;
 const origin='https://127.0.0.1:18786',key='immich-vega-synthetic-network-test';
 const firstId='12345678-1234-4234-8234-123456789002';
@@ -28,7 +28,7 @@ const delay=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
 async function rejected(promise:Promise<unknown>){
   try{await promise;return false;}catch(e){return e instanceof ImmichError&&e.kind==='network';}
 }
-export default function App(){
+export default function App({splitImages=false}:{splitImages?:boolean}={}){
   const manager=useKeplerAppStateManager();
   const foreground=useRef(manager.getCurrentState()==='active');
   const active=useRef<Session|null>(null);
@@ -92,7 +92,8 @@ export default function App(){
       if(p.openSession('https://example.invalid','/api',key)||p.openSession(origin,'/wrong',key)||
          p.openSession(origin,'/api','wrong'))throw Error('fixture policy');
       let nativeStarts=0,nativeCloses=0,closeAccepted=false;
-      let currentToken='',oldToken='',oldId='',polls=0,limitResults=0;
+      let currentToken='',oldToken='',oldId='',polls=0,limitResults=0,splitTags=0,splitReads=0;
+      if(splitImages&&typeof p.takeImageBody!=='function')throw Error('missing split method');
       const module:ManagedSessionModule={
         openSession:(...args)=>{currentToken=p.openSession(...args);return currentToken;},
         startRequest:(...args)=>{
@@ -100,11 +101,23 @@ export default function App(){
           if(nativeStarts===1){oldToken=args[0];oldId=args[1];}
           return p.startRequest(...args);
         },
-        takeRequest:(...args)=>{polls++;const result=p.takeRequest(...args);if(result==='done:{"error":"limit"}')limitResults++;return result;},
+        takeRequest:(...args)=>{
+          polls++;const result=p.takeRequest(...args);
+          if(result==='done:{"error":"limit"}')limitResults++;
+          if(result.startsWith('image:')){if(!splitImages||result.length>256)throw Error('split metadata');splitTags++;}
+          return result;
+        },
+        takeImageBody:splitImages?(token,id)=>{
+          const result=p.takeImageBody!(token,id);
+          splitReads++;
+          // The real native slot must reject a second read, and a stale token.
+          if(p.takeImageBody!(token,id)!==''||p.takeImageBody!(oldToken,id)!=='')throw Error('body replay');
+          return result;
+        }:undefined,
         cancel:(...args)=>p.cancel(...args),
         closeSession:token=>{nativeCloses++;closeAccepted=p.closeSession(token);return closeAccepted;},
       };
-      const session=createManagedSession(origin,key,module,undefined,{encodedImages:true});
+      const session=createManagedSession(origin,key,module,undefined,{encodedImages:true,splitImages});
       active.current=session;
       const first=rejected(session.client.albums());
       const queued=rejected(session.client.version());
@@ -120,7 +133,7 @@ export default function App(){
       if(!await rejected(session.client.version()))throw Error('closed adapter reused');
       await delay(150);
       if(polls!==count||nativeStarts!==1)throw Error('stale polling');
-      const next=createManagedSession(origin,key,module,undefined,{encodedImages:true});
+      const next=createManagedSession(origin,key,module,undefined,{encodedImages:true,splitImages});
       active.current=next;
       if(currentToken===oldToken)throw Error('token reused');
       const version=next.client.version();
@@ -157,6 +170,7 @@ export default function App(){
         if(!await display(webp.uri,'webp',1920,1080))failed.push('webp');
       }
       if(Number(nativeStarts)!==10)throw Error('format request count');
+      if(splitImages&&(Number(splitTags)!==6||Number(splitReads)!==6))throw Error('split response count');
       setImage({uri:'',id:++imageId.current});
       await phase('cleared');
       next.close();

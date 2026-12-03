@@ -8,8 +8,13 @@ export type NativeRequest = {
   id: string; origin: string; path: string; method: 'GET' | 'POST';
   key: string; body: string; maxBytes: number;
 };
+// Only the opt-in split bridge produces this internal object. The
+// native payload itself crosses the SDK as an ordinary string.
+export type SplitImageEnvelope = {
+  error:'none'; status:number; mime:string; byteLength:number; body:string;
+};
 export type NativeBridge = {
-  request: (request: NativeRequest) => Promise<string>;
+  request: (request: NativeRequest) => Promise<string|SplitImageEnvelope>;
   cancel: (id: string) => boolean;
 };
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -52,7 +57,8 @@ function decode(value: string, length: number): Uint8Array {
 }
 // Bind to a single API root. The bridge must independently enforce its own
 // origin, credential and endpoint policy. Only one request per adapter at once.
-export function createNativeTransport(server: string, bridge: NativeBridge): ImmichTransport & {
+export function createNativeTransport(server: string, bridge: NativeBridge,
+    options:{splitImages?:boolean}={}): ImmichTransport & {
     closeQueue:()=>void; encodedImage:ImmichEncodedImageTransport;
 } {
   const api=normalizeServer(server);
@@ -70,8 +76,8 @@ export function createNativeTransport(server: string, bridge: NativeBridge): Imm
     const relative=url.pathname.slice(base.pathname.length)+url.search;
     if (input!==api+relative) throw new ImmichError('config');
     const maxBytes=limitFor(relative,method);
-    if(imageOnly&&(method!=='GET'||!(/\/thumbnail$/.test(relative)||/\/thumbnail\?size=(thumbnail|preview)$/.test(relative))))
-      throw new ImmichError('config');
+    const imageEndpoint=method==='GET'&&(/\/thumbnail$/.test(relative)||/\/thumbnail\?size=(thumbnail|preview)$/.test(relative));
+    if(imageOnly&&!imageEndpoint)throw new ImmichError('config');
     const headers=new Headers(init.headers);
     const key=headers.get('x-api-key')??'';
     if (!key || key.length>512 || /[^\x21-\x7e]/.test(key)) throw new ImmichError('config');
@@ -90,21 +96,27 @@ export function createNativeTransport(server: string, bridge: NativeBridge): Imm
         if (init.signal?.aborted) throw new ImmichError('network');
         const raw=await bridge.request({id,origin:base.origin,path:url.pathname+url.search,method,key,body,maxBytes});
         if (init.signal?.aborted) throw new ImmichError('network');
-        if (typeof raw!=='string' || raw.length>Math.ceil(maxBytes/3)*4+1024) throw new ImmichError('response');
-        const envelope=JSON.parse(raw);
+        const split=typeof raw!=='string';
+        if(split&&(!options.splitImages||!imageEndpoint))throw new ImmichError('response');
+        if(!split&&raw.length>Math.ceil(maxBytes/3)*4+1024)throw new ImmichError('response');
+        if(!split&&options.splitImages&&imageEndpoint&&raw.length>1024)throw new ImmichError('response');
+        const envelope=split?raw:JSON.parse(raw);
         if (!envelope || typeof envelope!=='object') throw new ImmichError('response');
-        if (envelope.error==='limit') throw new ImmichError('response');
+        if (envelope.error==='limit'||(options.splitImages&&envelope.error==='response')) throw new ImmichError('response');
         if (envelope.error!=='none') throw new ImmichError('network');
         const status=envelope.status;
         if (!Number.isInteger(status) || status<200 || status>599 || (status>=300 && status<400))
           throw new ImmichError('response');
+        if(split&&(status>=400||status===204||status===205))throw new ImmichError('response');
         if (status>=400) return convert(status,"","",0);
+        if(options.splitImages&&imageEndpoint&&!split)throw new ImmichError('response');
         const mime=envelope.mime;
         if (!['application/json','image/jpeg','image/png','image/webp'].includes(mime))
           throw new ImmichError('response');
-        if(imageOnly&&(mime==='application/json'||status===204||status===205))throw new ImmichError('response');
+        if((imageOnly||split)&&(mime==='application/json'||status===204||status===205))throw new ImmichError('response');
         const length=checkedLength(envelope.body,maxBytes);
-        if(imageOnly&&!length)throw new ImmichError('response');
+        if((imageOnly||split)&&!length)throw new ImmichError('response');
+        if(split&&envelope.byteLength!==length)throw new ImmichError('response');
         return convert(status,mime,envelope.body,length);
       } catch (error) {
         if (error instanceof ImmichError) throw error;

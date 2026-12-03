@@ -57,4 +57,5 @@ jobs:
       - run: python3 tests/test_managed_worker_peer_end.py
       - run: bash scripts/test-multi-https.sh
       - run: bash scripts/test-native-session.sh
+      - run: bash scripts/test-split-image-session.sh
       - run: bash scripts/test-managed-worker.sh

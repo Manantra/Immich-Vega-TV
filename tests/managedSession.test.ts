@@ -218,3 +218,105 @@ test('encoded managed image works with real queue and existing native session pr
   assert.deepEqual(await pending,{quality:'preview',uri:'data:image/webp;base64,AQ=='});
   s.close();
 });
+
+const splitPhoto='12345678-1234-4234-8234-123456789002';
+const splitTag='image:'+JSON.stringify({status:200,mime:'image/png',byteLength:3});
+const splitOptions={encodedImages:true,splitImages:true};
+test('split image capability requires explicit encoded option and body method',()=>{
+  const f=fixture();
+  assert.throws(()=>createManagedSession(server,key,f.module,f.clock,splitOptions),{message:'config'});
+  f.module.takeImageBody=()=> 'QUJD';
+  assert.throws(()=>createManagedSession(server,key,f.module,f.clock,{splitImages:true}),{message:'config'});
+});
+test('split image metadata and body are consumed under the same queue ownership',async()=>{
+  const f=fixture(),bodyReads:string[][]=[];
+  f.module.takeImageBody=(...args)=>{
+    bodyReads.push(args);assert.equal(f.starts.length,1);return 'QUJD';
+  };
+  const s=createManagedSession(server,key,f.module,f.clock,splitOptions);
+  const first=s.client.preview(splitPhoto),next=s.client.version();
+  f.set(splitTag);f.tick();
+  assert.equal(await first,'data:image/png;base64,QUJD');
+  assert.deepEqual(bodyReads,[['session-1',f.starts[0][1]]]);
+  assert.equal(f.starts.length,2);
+  f.set(ok);f.tick();assert.equal(await next,3);
+  assert.equal(bodyReads.length,1);s.close();
+});
+test('invalid split metadata fails closed without consuming body or admitting queued request',async()=>{
+  for(const raw of ['image:malformed','image:'+JSON.stringify({status:302,mime:'image/png',byteLength:3}),
+    'image:'+JSON.stringify({status:200,mime:'image/svg+xml',byteLength:3}),
+    'image:'+JSON.stringify({status:200,mime:'image/png',byteLength:0}),
+    'image:'+JSON.stringify({status:200,mime:'image/png',byteLength:2*1024*1024+1}),
+    splitTag+' '.repeat(256)]){
+    const f=fixture();let reads=0;
+    f.module.takeImageBody=()=>{reads++;return 'QUJD';};
+    const s=createManagedSession(server,key,f.module,f.clock,splitOptions);
+    const first=assert.rejects(s.client.preview(splitPhoto),{message:'network'});
+    const next=assert.rejects(s.client.version(),{message:'network'});
+    f.set(raw);f.tick();await Promise.all([first,next]);
+    assert.equal(reads,0);assert.equal(f.starts.length,1);
+    assert.deepEqual(f.closes,['session-1']);assert.equal(f.timers.size,0);
+  }
+});
+test('split response to metadata request or disabled option is rejected before body read',async()=>{
+  for(const enabled of [false,true]){
+    const f=fixture();let reads=0;
+    f.module.takeImageBody=()=>{reads++;return 'QUJD';};
+    const s=createManagedSession(server,key,f.module,f.clock,enabled?splitOptions:{encodedImages:true});
+    const result=assert.rejects(enabled?s.client.version():s.client.preview(splitPhoto),{message:'network'});
+    f.set(splitTag);f.tick();await result;
+    assert.equal(reads,0);assert.deepEqual(f.closes,['session-1']);
+  }
+});
+test('missing or throwing split body closes adapter and rejects queued work',async()=>{
+  for(const body of ['', 'QUJDQUJD', null, 'throw']){
+    const f=fixture();
+    f.module.takeImageBody=()=>{if(body==='throw')throw Error('private');return body as string;};
+    const s=createManagedSession(server,key,f.module,f.clock,splitOptions);
+    const first=assert.rejects(s.client.preview(splitPhoto),{message:'network'});
+    const next=assert.rejects(s.client.version(),{message:'network'});
+    f.set(splitTag);f.tick();await Promise.all([first,next]);
+    assert.equal(f.starts.length,1);assert.deepEqual(f.closes,['session-1']);
+  }
+});
+test('split body is independently validated for canonical base64 and declared byte count',async()=>{
+  for(const [bytes,body] of [[3,'AB=='],[3,'%%%%'],[2,'QUJD']] as const){
+    const f=fixture();f.module.takeImageBody=()=>body;
+    const s=createManagedSession(server,key,f.module,f.clock,splitOptions);
+    const pending=assert.rejects(s.client.preview(splitPhoto),{message:'response'});
+    f.set('image:'+JSON.stringify({status:200,mime:'image/png',byteLength:bytes}));
+    f.tick();await pending;s.close();
+  }
+});
+test('close or abort in split body retrieval cannot deliver stale result',async()=>{
+  for(const close of [false,true]){
+    const f=fixture(),controller=new AbortController();
+    const s=createManagedSession(server,key,Object.assign(f.module,{takeImageBody:()=>{
+      if(close)s.close();else controller.abort();
+      return 'QUJD';
+    }}),f.clock,splitOptions);
+    const first=assert.rejects(s.client.preview(splitPhoto,controller.signal),{message:'network'});
+    const next=assert.rejects(s.client.version(),{message:'network'});
+    f.set(splitTag);f.tick();await Promise.all([first,next]);
+    assert.equal(f.starts.length,1);assert.deepEqual(f.closes,['session-1']);
+  }
+});
+test('cancelled split response is discarded and adapter closes without body retrieval',async()=>{
+  const f=fixture();let reads=0;
+  f.module.takeImageBody=()=>{reads++;return 'QUJD';};
+  const s=createManagedSession(server,key,f.module,f.clock,splitOptions),controller=new AbortController();
+  const first=assert.rejects(s.client.preview(splitPhoto,controller.signal),{message:'network'});
+  const next=assert.rejects(s.client.version(),{message:'network'});
+  controller.abort();f.set(splitTag);f.tick();await Promise.all([first,next]);
+  assert.equal(reads,0);assert.deepEqual(f.closes,['session-1']);
+});
+
+test('split image mode does not silently accept the legacy large JSON envelope',async()=>{
+  for(const body of ['QUJD','QUJD'.repeat(300)]){
+    const f=fixture();f.module.takeImageBody=()=>{throw Error('unexpected');};
+    const s=createManagedSession(server,key,f.module,f.clock,splitOptions);
+    const pending=assert.rejects(s.client.preview(splitPhoto),{message:body.length>1024?'network':'response'});
+    f.set('done:'+JSON.stringify({error:'none',status:200,mime:'image/png',body}));f.tick();
+    await pending;s.close();
+  }
+});

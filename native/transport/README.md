@@ -2480,3 +2480,152 @@ The final regression rerun passed all 93 TypeScript tests,
 envelope test. The diagnostic was removed; no scoped Perf CLI
 process remained and the main app was confirmed VISIBLE
 (PID 1273419).
+
+### Split image metadata and one-shot body — evaluation candidate
+
+Vega 2.0 documents native string return values and SDK codegen:
+https://developer.amazon.com/docs/vega/2.0/types-in-native-code
+https://developer.amazon.com/docs/vega/2.0/codegen-faq
+The split contract deliberately uses two ordinary synchronous
+string-returning methods, not an undocumented JSI API, arbitrary
+filesystem path, generic object serializer or custom library.
+It keeps large encoded image data outside JSON.parse.
+
+SplitImageSession owns the previously tested ManagedSession
+and one additional bounded delivery slot. It does not duplicate
+network requests. The same slot belongs to the admitted worker
+until completion; then, for a successful image, it stores the
+encoded payload and returns small image: JSON metadata containing
+status, MIME and decoded byte length. The one-shot takeImageBody
+method moves the encoded string out only for the matching session
+token and request ID. No new request is admitted while delivery
+is outstanding. A second read, stale token, wrong ID or read
+before metadata returns an empty string. Cancellation or session
+close discards pending delivery; an active worker still uses
+the previously tested cancel/join path. The endpoint admission
+and byte budget remain enforced by the existing Session.
+Metadata-only responses and HTTP errors retain their prior
+small JSON envelope. Invalid image MIME/status/empty body and
+oversize data are rejected. The fixture-only native origin,
+credential, allowlist and test CA are unchanged.
+
+The JS adapter enables the split capability only when both
+encodedImages and splitImages are explicitly true and the
+module exposes takeImageBody. It checks the metadata tag and
+256-character bound, status, MIME and decoded length before
+reading the body synchronously with the same token/ID, without
+an await or queue release between reads. It rechecks ownership
+and cancellation after the native call; any uncertain state
+closes the adapter. The ordinary queue/transport independently
+validates canonical base64, the decoded length against both
+metadata and endpoint bounds, and the MIME/status. In split
+mode a successful legacy JSON image envelope is rejected
+instead of silently taking the expensive route. A legacy image
+terminal message is bounded to 1024 characters. The original
+metadata transport and default production selection remain
+unchanged. No real credentials or external server are used.
+
+Host tests verify one-shot read, slot admission, cancellation,
+stale IDs and sessions, size limit and metadata behavior. Ten
+new TypeScript cases test explicit admission, ownership and
+queue ordering, invalid tags, missing/throwing body, malformed
+base64/length, late cancellation, close races, endpoint gating
+and rejection of legacy successful image envelopes. All 103
+TypeScript tests and the native host test passed. The native
+test is included in CI.
+
+Reproduce from the previously verified 0.0.18 bridge module:
+```bash
+bash scripts/test-split-image-session.sh
+python3 scripts/stage-vega-managed-split-probe.py
+(
+  cd .vega-local/CaresManagedSplitTransportProbe
+  npm ci --no-audit --no-fund
+  npm run kepler-codegen
+  cp ../../tests/cares-vega/ManagedSplitProbe.h kepler/turbo-modules/ImmichTransportProbe.h
+  cp ../../tests/cares-vega/ManagedSplitProbe.cpp kepler/turbo-modules/ImmichTransportProbe.cpp
+  cp ../../tests/cares-vega/SplitImageSession.h kepler/turbo-modules/
+  npm version 0.0.19 --no-git-tag-version
+  vega build -b Release \
+    --cmakeFlags="-DIMMICH_TRANSPORT_SOURCES=$(cd ../transport-upstream && pwd)" \
+    --cmakeFlags="-DIMMICH_CARES_ARCHIVE=$(cd ../cares-evaluation && pwd)/c-ares-1.34.9.tar.gz" \
+    --cmakeFlags=-DIMMICH_OPENSSL_NO_DSO=ON
+  npm run build:js
+  npm pack --ignore-scripts --pack-destination ../transport-module-package
+)
+vega project generate --template helloWorld --name CaresManagedSplitProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/CaresManagedSplitProbe
+(
+  cd .vega-local/CaresManagedSplitProbe
+  mkdir -p assets
+  cp ../cares-managed-formats-tls/server.pem assets/transport-probe-ca.pem
+  cp ../../tests/NativeManagedFormatsProbe.tsx .
+  cp ../../tests/NativeManagedSplitProbe.tsx NativeModuleCheck.tsx
+  cp ../../tests/managedFormatDimensions.ts .
+  cp -R ../../src/immich immich
+  python3 ../../tests/vega_managed_formats_fixture.py constants ../cares-managed-formats-tls ImageFixtureExpected.ts
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  # Only in the disposable consumer, set metro.config.js's config to
+  # {resolver: {useWatchman: false}} as in earlier probes.
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransportprobe-0.0.19.tgz
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release -- --reset-cache
+)
+python3 tests/run_native_lifecycle_probe.py .vega-local/cares-managed-split-formats-new --managed-split
+```
+
+The native release builds and dynamic-loader import checks
+passed for all three architectures; SDK dladdr introspection
+is reported separately. The formats probe reuses the established
+authenticated fixture, lifecycle and rendering checks and
+requires exactly six split metadata/body pairs. The real native
+method must reject duplicate and stale-token body reads. The
+test-only wrapper explicitly enables the split capability.
+
+The consumer SDK typecheck, all three release packages and VPT
+ABI/module/CA identity checks passed. The full ARM64 VVD run
+completed with exit code zero (PID 1276437). The fixture observed
+the partial response and peer closure (0.987 s after partial
+write); app session close was measured at 4 ms on the background
+transition and the same PID returned to the foreground. All six
+split metadata/body pairs and duplicate/stale-token rejection
+checks passed, along with image data fingerprints, priority,
+oversized-preview fallback and the exact authenticated request
+sequence. PNG, JPEG and WebP onLoad callbacks reported 1024x1024,
+1200x675 and 1280x720 respectively. The diagnostic was removed,
+no scoped monitor remained and the main app PID 1288613 was
+confirmed VISIBLE. The expanded native host test also passed
+invalid MIME/status/empty body and HTTP 403 without image
+delivery. All 103 TypeScript and 20 relevant Python tests
+passed on the final regression rerun.
+
+The memory comparison is mixed. Same fixture and phase design
+as the earlier encoded full-formats test, separate processes:
+
+| Phase | Encoded JSON PSS | Split PSS | Split native heap |
+| --- | ---: | ---: | ---: |
+| Baseline | 78826 | 79108 | 3006 |
+| PNG | 162252 | 154102 | 19414 |
+| JPEG | 174170 | 166020 | 19418 |
+| WebP | 161845 | 169867 | 19470 |
+| Cleared | 161834 | 169868 | 19470 |
+
+Raw monitor units, no assumed unit conversion. The split path
+reduces the baseline-relative PNG and JPEG phase medians by
+about 10.1% and 8.8%, respectively, but the cleared delta is
+90760 (+114.7%) instead of 83008 (+105.3%), about 9.3% higher.
+The earlier JSON run had a native-heap median drop from 19418
+to 3294 in its WebP phase; the split run did not show that drop
+in its observation windows. This does not establish a causal
+allocation difference or a reliable overall memory improvement.
+The split contract has passed functional tests, not the
+memory-release gate. Next compare the identical transport-only
+two-cycle control, and if PSS permits, separate Hermes monitoring
+with the actual split module before deciding whether to adopt it.
+The chosen two synchronous calls avoid the large JSON parser
+but still allocate base64 and data URI strings. Production login,
+transport selection, credential policy and public trust remain
+unchanged. All timings and memory observations are emulator
+measurements, not guarantees on physical Fire TV devices.

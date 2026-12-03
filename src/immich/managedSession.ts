@@ -2,6 +2,7 @@
 // Evaluation adapter: Promise-free native control, existing JS request queue.
 import {ImmichClient, ImmichError, normalizeServer, readUrl} from './client.ts';
 import {createNativeTransport} from './nativeTransport.ts';
+import type {SplitImageEnvelope} from './nativeTransport.ts';
 import type {ImmichTransport, ImmichEncodedImageTransport, SecureRequestInit} from './client.ts';
 
 export type ManagedSessionModule = {
@@ -10,6 +11,9 @@ export type ManagedSessionModule = {
   // "pending" or "done:" followed by the existing JSON response envelope.
   // Any other value means the native slot state is uncertain.
   takeRequest(session:string,id:string):string;
+  // Optional evaluation contract: image: + small JSON metadata, then
+  // a single body read with the same token and request ID.
+  takeImageBody?(session:string,id:string):string;
   cancel(session:string,id:string):boolean;
   closeSession(session:string):boolean;
 };
@@ -29,13 +33,15 @@ const realClock:PollClock={
 const pollMs=50, deadlineMs=15000, maxPolls=300;
 type Active={
   token:string; id:string; cancelled:boolean; deadline:number; polls:number;
-  unschedule:(()=>void)|null; resolve:(value:string)=>void; reject:(reason:ImmichError)=>void;
+  image:boolean; maxBytes:number;
+  unschedule:(()=>void)|null; resolve:(value:string|SplitImageEnvelope)=>void; reject:(reason:ImmichError)=>void;
 };
 
 export function createManagedSession(server:string,key:string,module:ManagedSessionModule,clock:PollClock=realClock,
-    options:{encodedImages?:boolean}={}):{
+    options:{encodedImages?:boolean;splitImages?:boolean}={}):{
   transport:ImmichTransport;client:ImmichClient;close:()=>void;
 }{
+  if(options.splitImages&&(!options.encodedImages||typeof module.takeImageBody!=='function'))throw new ImmichError('config');
   const api=normalizeServer(server);
   const base=readUrl(api);
   let token:string;
@@ -71,7 +77,27 @@ export function createManagedSession(server:string,key:string,module:ManagedSess
         job.unschedule=clock.schedule(()=>poll(job),pollMs);
         return;
       }
+      if(options.splitImages&&typeof raw==='string'&&raw.startsWith('image:')){
+        if(job.cancelled||!job.image||raw.length>256){close();return;}
+        const metadata=JSON.parse(raw.slice(6));
+        if(!metadata||!Number.isInteger(metadata.status)||metadata.status<200||metadata.status>=300||
+          metadata.status===204||metadata.status===205||
+          !['image/png','image/jpeg','image/webp'].includes(metadata.mime)||
+          !Number.isSafeInteger(metadata.byteLength)||metadata.byteLength<1||metadata.byteLength>job.maxBytes){
+          close();return;
+        }
+        // No await or queue release between metadata and one-shot body.
+        const body=module.takeImageBody!(job.token,job.id);
+        if(!owns(job))return;
+        if(job.cancelled||typeof body!=='string'||body.length!==Math.ceil(metadata.byteLength/3)*4){
+          close();return;
+        }
+        active=null;
+        job.resolve({error:'none',status:metadata.status,mime:metadata.mime,byteLength:metadata.byteLength,body});
+        return;
+      }
       if(typeof raw!=='string'||!raw.startsWith('done:')){close();return;}
+      if(options.splitImages&&job.image&&raw.length>1024){close();return;}
       // Only a native terminal result releases the single slot. The existing
       // transport validates the envelope, MIME, status and byte limit.
       active=null;
@@ -81,13 +107,14 @@ export function createManagedSession(server:string,key:string,module:ManagedSess
   }
 
   const nativeTransport=createNativeTransport(server,{
-    request:r=>new Promise<string>((resolve,reject)=>{
+    request:r=>new Promise<string|SplitImageEnvelope>((resolve,reject)=>{
       if(!token||r.origin!==base.origin||!r.path.startsWith(base.pathname+'/')){
         reject(new ImmichError('network'));return;
       }
       if(active){close();reject(new ImmichError('network'));return;}
       const job:Active={
         token,id:r.id,cancelled:false,deadline:clock.now()+deadlineMs,polls:0,
+        image:r.method==='GET'&&(/\/thumbnail$/.test(r.path)||/\/thumbnail\?size=(thumbnail|preview)$/.test(r.path)),maxBytes:r.maxBytes,
         unschedule:null,resolve,reject,
       };
       active=job;
@@ -110,7 +137,7 @@ export function createManagedSession(server:string,key:string,module:ManagedSess
       close();
       return false;
     },
-  });
+  },{splitImages:options.splitImages});
   function guard<T>(send:(input:string,init:SecureRequestInit)=>Promise<T>){
     return async(input:string,init:SecureRequestInit):Promise<T>=>{
       const current=token;

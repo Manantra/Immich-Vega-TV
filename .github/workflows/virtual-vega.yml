@@ -11,6 +11,7 @@ on:
       - scripts/prepare-vega.sh
       - scripts/run-vvd-ui.sh
       - tests/vvd-offline-ui.py
+      - tests/vvd-offline-ui-v2.py
 permissions:
   contents: read
 concurrency:
@@ -77,6 +78,14 @@ jobs:
         run: |
           if [[ -f "$HOME/vega/env" ]]; then source "$HOME/vega/env"; fi
           timeout 600 bash scripts/run-vvd-ui.sh
+      - name: Upload real offline UI screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: immich-vega-ui-screenshots-${{ github.sha }}
+          path: ui-screenshots/*.png
+          if-no-files-found: warn
+          retention-days: 7
       - name: Capture runtime diagnostics
         if: failure()
         run: |

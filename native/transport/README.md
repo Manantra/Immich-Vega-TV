@@ -4885,3 +4885,73 @@ or reverse mapping. A running main component was not observed
 at the final check. The production login gate remains closed.
 No previously blocked cache investigation was repeated.
 Remote CI completion was not checked.
+
+### Extended scoped gallery/viewer rendering: Vega runtime result
+
+After explicit approval of possible local demo preference loss,
+the previously validated scoped-gallery-long package ran on
+the ARM64 simulated TV. All three VPT package checks passed
+again. The runner completed with exit code zero (PID 1675994,
+310.74 seconds including setup and teardown). All seven
+gallery displays and twelve viewer displays reached their
+matching readiness conditions. The independent HTTPS fixture
+confirmed exactly 98 ordered requests (84 thumbnails, twelve
+previews and two version responses). The existing consumer
+confirmed 96 unique image paths, 96 individual releases,
+twelve checked scope switches and one successful session
+close. Focus updates did not require extra transfers.
+All 22 ordered phases and the terminal ALL PASS marker were
+independently verified in the same process.
+
+| Phase | PSS raw units | Native heap raw units |
+| --- | ---: | ---: |
+| Baseline | 91786 | 2894 |
+| Gallery 1 | 102632 | 3758 |
+| Viewer 1 | 109512 | 3774 |
+| Viewer 2 | 111398.5 | 3774 |
+| Gallery 2 | 115508.5 | 4018 |
+| Viewer 3 | 118977 | 4038 |
+| Viewer 4 | 121240.5 | 4038 |
+| Gallery 3 | 124756.5 | 4222 |
+| Viewer 5 | 127932.5 | 4238 |
+| Viewer 6 | 135080 | 4242 |
+| Gallery 4 | 135440 | 4442 |
+| Viewer 7 | 138657 | 4462 |
+| Viewer 8 | 142201 | 4462 |
+| Gallery 5 | 143015.5 | 4650 |
+| Viewer 9 | 146605 | 4666 |
+| Viewer 10 | 150156.5 | 4670 |
+| Gallery 6 | 150700.5 | 4870 |
+| Viewer 11 | 153921 | 4890 |
+| Viewer 12 | 154013 | 4890 |
+| Gallery 7 | 154940 | 5082 |
+| Cleared | 154957 | 5098 |
+| Idle late | 154957 | 5098 |
+
+There were 308 phase samples. The initial full gallery adds
+10846 raw PSS units (+11.8%); idle-late PSS adds 63171
+(+68.8%). Native heap increases from 2894 to 5098. The
+diagnostic phase-median guard did not trigger. Compared with
+the short test (+30.8% idle-late), the additional rounds
+retain considerably more process memory. Later rounds show
+smaller increments, but PSS does not return toward baseline
+after the sources and files have been released. These
+observations establish neither a memory leak nor a bounded
+long-term plateau. They are insufficient to enable real
+login or claim production readiness. No cache eviction or
+physical-device behavior was measured.
+
+The diagnostic was removed and the exact quality-enabled main
+package (SHA-256 d5a83a52e0c12d4fc6ff2c927abe91461b9c6900d85ff07d92eca7b89978f710)
+was restored with the official Vega CLI. Independent checks
+confirmed main component VISIBLE (PID 1730376), no installed
+diagnostic, no scoped memory monitor and no reverse mapping.
+Local preference retention was not independently verified.
+
+Next investigate retained memory with matched synthetic
+controls that separate transport/ownership from rendering,
+without retrying the previously blocked cache-specific test.
+The original native module, production app wiring, trust
+policy, server settings and live-login gate remain unchanged.
+Real thumbnails, longer real navigation and physical hardware
+remain untested.

@@ -12,8 +12,8 @@ import time
 from run_native_lifecycle_probe import ROOT, MAIN, PROBE, SERIAL, LAUNCHER, command, device, state, until, stop, verify_identity
 from vega_https_probe_server import verify
 
-def preflight(dns=False, curl_dns=False, multi_https=False):
-    ports = () if curl_dns else ("18790",) if dns else ("18783","18784","18785")
+def preflight(dns=False, curl_dns=False, multi_https=False, managed_dns=False):
+    ports = () if curl_dns or managed_dns else ("18790",) if dns else ("18783","18784","18785")
     attached = command("vega", "exec", "vda", "devices").splitlines()
     if [line.split() for line in attached if line.strip() and not line.startswith("List of devices")] != [[SERIAL,"device"]]:
         raise RuntimeError("Require one disposable emulator")
@@ -21,14 +21,14 @@ def preflight(dns=False, curl_dns=False, multi_https=False):
     if info.get("simulated") is not True or info.get("profile") != "tv":
         raise RuntimeError("Require simulated TV")
     installed = device("installed-apps").splitlines()
-    if PROBE in installed or MAIN not in installed or (dns and LAUNCHER not in installed):
+    if PROBE in installed or MAIN not in installed or ((dns or managed_dns) and LAUNCHER not in installed):
         raise RuntimeError("Unexpected installed application set")
     for port in ports:
         if device("is-port-forwarded","--port",port,"--forward","false") != "false":
             raise RuntimeError("Existing mapping")
-    probe = ROOT / (".vega-local/CaresMultiNetworkProbe" if multi_https else ".vega-local/CaresCurlDnsProbe" if curl_dns else ".vega-local/CaresDnsProbe" if dns else ".vega-local/CaresNetworkProbe")
-    project_name = "caresmultinetworkprobe" if multi_https else "carescurldnsprobe" if curl_dns else "caresdnsprobe" if dns else "caresnetworkprobe"
-    module = ROOT / (".vega-local/CaresMultiTransportProbe" if multi_https else ".vega-local/CaresCurlDnsTransportProbe" if curl_dns else ".vega-local/CaresDnsTransportProbe" if dns else ".vega-local/CaresTransportProbe")
+    probe = ROOT / (".vega-local/CaresManagedDnsProbe" if managed_dns else ".vega-local/CaresMultiNetworkProbe" if multi_https else ".vega-local/CaresCurlDnsProbe" if curl_dns else ".vega-local/CaresDnsProbe" if dns else ".vega-local/CaresNetworkProbe")
+    project_name = "caresmanageddnsprobe" if managed_dns else "caresmultinetworkprobe" if multi_https else "carescurldnsprobe" if curl_dns else "caresdnsprobe" if dns else "caresnetworkprobe"
+    module = ROOT / (".vega-local/CaresManagedDnsTransportProbe" if managed_dns else ".vega-local/CaresMultiTransportProbe" if multi_https else ".vega-local/CaresCurlDnsTransportProbe" if curl_dns else ".vega-local/CaresDnsTransportProbe" if dns else ".vega-local/CaresTransportProbe")
     tls = ROOT / (".vega-local/cares-multi-tls" if multi_https else ".vega-local/cares-vega-tls")
     main = ROOT / ".vega-local/ImmichVegaTV/build/aarch64-release/immichvegatv_aarch64.vpkg"
     if not main.is_file():
@@ -43,7 +43,7 @@ def preflight(dns=False, curl_dns=False, multi_https=False):
                 raise RuntimeError("Unexpected native library or credential asset")
             expected_certs = {"assets/immich-public-ca.pem", "assets/transport-probe-ca.pem",
                               "assets/transport-probe-wrong-ca.pem"}
-            if dns or curl_dns:
+            if dns or curl_dns or managed_dns:
                 expected_certs = set()
             if {line for line in contents if line.lower().endswith((".pem",".crt",".cer"))} != expected_certs:
                 raise RuntimeError("Unexpected certificate assets")
@@ -51,7 +51,7 @@ def preflight(dns=False, curl_dns=False, multi_https=False):
             if "ABI validation passed" not in validation or "dlopen usage" in validation.lower():
                 raise RuntimeError("ABI check failed")
             members = [("manifest.toml","manifest.toml"),(lib,"module.so")]
-            if not dns and not curl_dns:
+            if not dns and not curl_dns and not managed_dns:
                 members += [("assets/immich-public-ca.pem","public.pem"),("assets/transport-probe-ca.pem","fixture.pem"),
                             ("assets/transport-probe-wrong-ca.pem","wrong.pem")]
             for member, filename in members:
@@ -61,7 +61,7 @@ def preflight(dns=False, curl_dns=False, multi_https=False):
             verify_identity((root/"manifest.toml").read_text(), PROBE)
             if (root/"module.so").read_bytes() != (module/f"build/{arch}-release/lib/libImmichTransportProbe.so").read_bytes():
                 raise RuntimeError("Module bytes mismatch")
-            if not dns and not curl_dns:
+            if not dns and not curl_dns and not managed_dns:
                 command(sys.executable,str(ROOT/"scripts/stage-public-ca.py"),str(root/"public.pem"))
                 for asset, name in (("transport-probe-ca.pem","fixture.pem"),("transport-probe-wrong-ca.pem","wrong.pem")):
                     data = (root/name).read_bytes()
@@ -95,15 +95,28 @@ def verify_curl_dns_logs(lines):
         if not match or int(match[1])>=5000:
             raise ValueError("Invalid curl DNS cancellation measurement")
 
-def run(output, dns=False, curl_dns=False, multi_https=False):
-    main, probe, tls, required_ports = preflight(dns, curl_dns, multi_https)
+def verify_managed_dns_logs(lines):
+    messages = []
+    for line in lines:
+        match = re.search(r"'MANAGED_DNS_PROBE', '([^']*)'", line)
+        if not match:
+            raise ValueError("Unexpected owned DNS diagnostic log format")
+        messages.append(match[1])
+    if len(messages)!=3 or messages[0]!="DNS QUERY PENDING" or messages[-1]!="ALL PASS":
+        raise ValueError("Unexpected owned DNS diagnostic event sequence")
+    match=re.fullmatch(r"DNS WORKER DESTROYED background (\d+)ms",messages[1])
+    if not match or int(match[1])>=1000:
+        raise ValueError("Missing or slow DNS worker destruction")
+
+def run(output, dns=False, curl_dns=False, multi_https=False, managed_dns=False):
+    main, probe, tls, required_ports = preflight(dns, curl_dns, multi_https, managed_dns)
     output.mkdir(parents=True,exist_ok=False)
     fixture_log, device_log = output/"fixture.log", output/"device.log"
     fixture = stream = keypress = None
     ports = []
     attempted = False
     try:
-        if not curl_dns:
+        if not curl_dns and not managed_dns:
             with fixture_log.open("w") as out:
                 fixture_args = ([sys.executable,"-u",str(ROOT/"tests/vega_dns_tcp_fixture.py"),"serve"] if dns else
                                 [sys.executable,"-u",str(ROOT/"tests/vega_https_probe_server.py"),"serve",str(tls)])
@@ -124,10 +137,28 @@ def run(output, dns=False, curl_dns=False, multi_https=False):
             raise RuntimeError("Lost probe foreground")
         keypress = subprocess.Popen(["vega","exec","vda","shell","inputd-cli button_press KEY_ENTER"],
                                     stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
-        marker = "CURL_DNS_PROBE" if curl_dns else "CARES_DNS_PROBE" if dns else "CARES_TRANSPORT_MATRIX"
+        marker = "MANAGED_DNS_PROBE" if managed_dns else "CURL_DNS_PROBE" if curl_dns else "CARES_DNS_PROBE" if dns else "CARES_TRANSPORT_MATRIX"
         def events():
             return [line for line in device_log.read_text(errors="replace").splitlines()
                     if f"com.manantra.immichvegatv.netprobe[{pid}]" in line and marker in line]
+        if managed_dns:
+            until(lambda: any("'DNS QUERY PENDING'" in line for line in events()),5,"No pending DNS query",.05)
+            print(device("launch-app","--appName",LAUNCHER),flush=True)
+            until(lambda: state()==(pid,"NOT_VISIBLE"),10,"No same-PID background",.2)
+            print("PASS: same PID background",pid,flush=True)
+            until(lambda: any("'DNS WORKER DESTROYED background " in line for line in events()),
+                  5,"No DNS worker destruction before return",.1)
+            if state()!=(pid,"NOT_VISIBLE"):
+                raise RuntimeError("Probe lost background before destruction observation")
+            command("vega","exec","vda","shell","vmsgr send orpheus://"+PROBE)
+            until(lambda: state()==(pid,"VISIBLE"),10,"No same-PID foreground",.2)
+            print("PASS: same PID warm return",pid,flush=True)
+            until(lambda: any("'ALL PASS'" in line or "'FAIL " in line for line in events()),20,"No terminal DNS worker log",.2)
+            observed=events()
+            print("\n".join(observed),flush=True)
+            verify_managed_dns_logs(observed)
+            print("PASS: pending UDP DNS worker destroyed in background; fresh worker recovered",flush=True)
+            return
         if curl_dns:
             until(lambda: any("'ALL PASS 3'" in line or "'FAIL " in line for line in events()),45,"No terminal curl DNS result",.2)
             observed=events()
@@ -190,5 +221,6 @@ if __name__ == "__main__":
     mode.add_argument("--dns",action="store_true")
     mode.add_argument("--curl-dns",action="store_true")
     mode.add_argument("--multi-https",action="store_true")
+    mode.add_argument("--managed-dns",action="store_true")
     args=parser.parse_args()
-    run(args.output.resolve(),args.dns,args.curl_dns,args.multi_https)
+    run(args.output.resolve(),args.dns,args.curl_dns,args.multi_https,args.managed_dns)

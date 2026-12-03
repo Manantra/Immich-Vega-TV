@@ -1356,3 +1356,87 @@ The linker reported duplicate library arguments, not a build failure.
 This is host evidence only; it is not the missing Vega background
 DNS worker test or proof of SDK module unloading. No production
 transport, system resolver, trust policy or live-login gate changed.
+
+### Owned pending DNS worker — separate Vega lifecycle probe
+
+The diagnostic consumer now has an isolated DNS mode using exactly the
+host-tested ManagedDnsTransfer adapter, pinned resolver, MultiTransfer
+driver and WorkerPrototype. The native owner keeps its loopback UDP
+fixture and observations alive until the worker has joined. No host
+port mapping, TLS CA asset, real DNS server, real HTTPS connection or
+credentials are needed. The native owner checks that one DNS question
+has arrived without an answer or completed worker result, and checks
+again immediately before destruction during the actual background
+event. After joining, it verifies the multi cancellation code, absence
+of a connection attempt or DNS reply, expiration of the captured
+object, and rejection of stale/wrong IDs. A new worker must resolve the
+other fixture name and reach the deliberately refusing socket hook.
+
+The runner requires an exact diagnostic package ID, VPT validation
+and byte-identical native module for each architecture, no certificate
+or private key assets and a sole simulated TV. It drives the background
+transition only after the pending-query log, requires the same PID
+and NOT_VISIBLE state with a destruction log before the warm return,
+then requires VISIBLE with the same PID and the exact recovery logs.
+The log verifier has positive and negative regression tests in CI.
+
+Reproduce from the previously verified 0.0.12 diagnostic:
+```bash
+python3 scripts/stage-vega-managed-dns-probe.py
+(
+  cd .vega-local/CaresManagedDnsTransportProbe
+  npm ci --no-audit --no-fund
+  npm run kepler-codegen
+  cp ../../tests/cares-vega/ManagedDnsProbe.h kepler/turbo-modules/ImmichTransportProbe.h
+  cp ../../tests/cares-vega/ManagedDnsProbe.cpp kepler/turbo-modules/ImmichTransportProbe.cpp
+  cp ../../tests/cares-vega/{ManagedWorker,ManagedDnsTransfer,CurlDnsProbe}.h kepler/turbo-modules/
+  npm version 0.0.13 --no-git-tag-version
+  vega build -b Release \
+    --cmakeFlags="-DIMMICH_TRANSPORT_SOURCES=$(cd ../transport-upstream && pwd)" \
+    --cmakeFlags="-DIMMICH_CARES_ARCHIVE=$(cd ../cares-evaluation && pwd)/c-ares-1.34.9.tar.gz" \
+    --cmakeFlags=-DIMMICH_OPENSSL_NO_DSO=ON
+  npm run build:js
+  npm pack --ignore-scripts --pack-destination ../transport-module-package
+)
+vega project generate --template helloWorld --name CaresManagedDnsProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/CaresManagedDnsProbe
+(
+  cd .vega-local/CaresManagedDnsProbe
+  cp ../../tests/NativeManagedDnsProbe.tsx NativeModuleCheck.tsx
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  # Only in the disposable consumer, set metro.config.js's config to
+  # {resolver: {useWatchman: false}} as in the prior HTTPS probe.
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransportprobe-0.0.13.tgz
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release -- --reset-cache
+)
+python3 tests/run_cares_vega_probe.py .vega-local/cares-managed-dns-background-new --managed-dns
+```
+
+All three native release builds and the dynamic-loader-import check
+passed; the existing SDK libunwind dladdr introspection import is
+reported separately. All 66 TypeScript cases and the new log-verifier
+and related regression tests passed locally.
+
+The generated consumer passed SDK typechecking, all three release
+package builds and VPT package/module/asset verification. Its Metro
+configuration uses the documented useWatchman=false setting only
+in the disposable diagnostic consumer. The ARM64 VVD run succeeded:
+PID 16673 reported DNS QUERY PENDING at 14:18:45.604222,
+DNS WORKER DESTROYED background 7ms at 14:18:46.703103, and
+ALL PASS at 14:18:48.457342. The runner independently confirmed
+NOT_VISIBLE and then VISIBLE with the same PID. It observed the
+destruction log before initiating warm return. The 7 ms measures
+the worker destruction/join, not the additional fixture shutdown,
+total transition latency or a hardware performance guarantee.
+There was no external UDP observer; the in-process fixture checked
+query/reply counts and the transfer checked cancellation and socket
+attempts. Exit code was zero; the diagnostic was uninstalled, and
+the main app PID 17397 was restored and confirmed VISIBLE.
+
+This establishes the combined owned-worker/multi/c-ares cancellation
+path on the simulated TV, not SDK module unloading, platform resolver
+compatibility or real-server/hardware readiness. The production
+transport, trust policy and live-login gate are unchanged.

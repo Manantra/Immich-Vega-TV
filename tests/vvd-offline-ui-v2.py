@@ -110,26 +110,42 @@ def run(driver):
         visible("videos-heading")
         if scenario == "video-memory":
             from vvd_memory_monitor import MemoryMonitor
+            mode = os.environ.get("IMMICH_MEMORY_MODE", "play")
+            if mode not in ("play", "paused", "navigation"):
+                raise ValueError("Unknown memory control mode")
+            print(f"Memory control mode: {mode}", flush=True)
             with MemoryMonitor(os.environ["IMMICH_MEMORY_OUTPUT"]) as monitor:
                 time.sleep(8)
                 monitor.phase("baseline")
                 for cycle in range(1, 13):
-                    click("video-card-0")
-                    visible("video-state-paused")
-                    visible("video-position-0")
-                    click("video-play-pause", (105, 105))
-                    visible("video-state-playing")
-                    position_in(range(1, 5))
-                    if cycle in (1, 6, 12):
-                        monitor.phase(f"playing-{cycle}")
-                    key(158)
-                    visible("videos-heading")
+                    if mode == "navigation":
+                        key(158)
+                        visible("library-heading")
+                        time.sleep(2)
+                        click("open-videos", (106, 106, 106))
+                        visible("videos-heading")
+                    else:
+                        click("video-card-0")
+                        visible("video-state-paused")
+                        visible("video-position-0")
+                        if mode == "play":
+                            click("video-play-pause", (105, 105))
+                            visible("video-state-playing")
+                            position_in(range(1, 5))
+                        else:
+                            time.sleep(2)
+                            visible("video-position-0")
+                            visible("video-state-paused")
+                        if cycle in (1, 6, 12):
+                            monitor.phase(f"{'playing' if mode == 'play' else 'paused'}-{cycle}")
+                        key(158)
+                        visible("videos-heading")
                     time.sleep(1)
                     monitor.phase(f"closed-{cycle}")
                 monitor.phase("final-idle", 5)
             key(158)
             visible("library-heading")
-            print("PASS: 12 measured playback cycles", flush=True)
+            print(f"PASS: 12 measured {mode} cycles", flush=True)
             return
         click("video-card-0")
         visible("video-state-paused")

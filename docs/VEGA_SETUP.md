@@ -281,3 +281,62 @@ been cleared. Raw data is kept in .vega-local/video-memory-cycles/;
 do not commit local recordings or device logs.
 
 Reference: https://developer.amazon.com/docs/vega/2.0/improve-performance-overview
+
+## Video memory control comparison — 2026-12-03
+
+The unchanged application binary from revision
+3475ae111b976776302fee158d5263218066e640 was used for two additional
+12-cycle control runs. Each run started a fresh app process. The navigation
+control went back to the library and reopened the video list without
+opening a player. The paused control opened the local fixture, confirmed
+paused state and position zero, waited two seconds, checked that it
+remained paused at zero, and returned to the video list without pressing
+Play. The previous play run is the comparison reference. Loading a paused
+video still prepares media and may allocate native decoding resources.
+The three runs have similar initial PSS but are not randomized,
+duration-matched replicated experiments.
+
+```bash
+for mode in navigation paused; do
+  IMMICH_UI_SCENARIO=video-memory IMMICH_UI_NO_SCREENSHOTS=1 \
+    IMMICH_MEMORY_MODE="$mode" \
+    IMMICH_MEMORY_OUTPUT="$PWD/.vega-local/video-memory-$mode-new" \
+    bash scripts/run-vvd-ui.sh || exit 1
+done
+python3 tests/compare_video_memory.py \
+  .vega-local/video-memory-navigation-new/phases.json \
+  .vega-local/video-memory-paused-new/phases.json \
+  .vega-local/video-memory-cycles/phases.json
+```
+
+All 36 cycles across the three runs completed. The profiler exited
+successfully in both controls. Raw sample counts were 318 (navigation),
+309 (paused), and 287 (play), totaling 914 samples. The phase medians use
+127, 155 and 146 samples respectively. The three app PIDs were distinct;
+all samples within each run belonged to the same PID. Results in the
+monitor's raw units:
+
+| Scenario | Baseline PSS | First closed PSS | Final idle PSS | Delta PSS | Growth |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Navigation | 71652.5 | 72841 | 81774 | 10121.5 | 14.13% |
+| Paused | 71788.5 | 109394 | 129870.5 | 58082 | 80.91% |
+| Play | 71632 | 110102 | 131647.5 | 60015.5 | 83.78% |
+
+Final native-heap values were 7006, 6982 and 7050 respectively (growth
+3016, 2992 and 3080). The additional PSS growth between first close and
+final idle was 8933, 20476.5 and 21545.5 respectively. Opening a video
+without starting playback reproduced most of the excess PSS growth.
+This narrows investigation toward initialization, preparation, surface
+attachment, resource lifetime and runtime caching rather than just the
+act of playback. The similar reported native heap growth in all three
+runs does not locate the extra PSS. The five-second idle interval does
+not establish eventual reclamation, and no allocation-level leak has
+been demonstrated. Longer idle/heap profiling and independent repeated
+measurements are required before attributing the difference to a
+particular library or approving a memory budget.
+
+Local raw data and comparison JSON remain in .vega-local/. The comparison
+helper checks complete ordered phases, per-run PID consistency, distinct
+run PIDs, finite nonnegative measurements, and minimum sample counts.
+Five new unit tests passed. No application binary, network security policy
+or release gate changed.

@@ -138,3 +138,61 @@ Amazon terms and generated-module licensing before packaging notices for
 distribution. The inventory does not change or interpret Amazon's terms,
 grant a redistribution right, or establish that the combination is GPL
 compatible. No application binary was rebuilt or distributed in this step.
+
+## Native linkage inventory — 2026-12-03
+
+The actual production module 0.0.2 was inspected for aarch64, armv7 and
+x86_64, using the SDK-generated CMake/Ninja link fields, SHA-256 hashes of
+explicit link inputs, resolved SDK package identities, compiler-driver
+runtime requests and official LLVM ELF dynamic dependency output. Generate
+local evidence using:
+
+```bash
+sdk="$HOME/vega/sdk/vega-sdk/main/2.0.15159/workspace/App/NativeRuntime/build/private/toolchain/aarch64/mac/bin/llvm-readelf"
+python3 scripts/inventory-vega-native.py .vega-local/ImmichTransport "$sdk" \
+  > .vega-local/license-review/native-inventory.json
+```
+
+Preserve the llvm-readelf executable name: the SDK provides it as a symbolic
+link to llvm-readobj, and resolving the executable's final filename changes
+its output format. The first parser attempt hit this difference; the corrected
+collector passed all three architectures and five synthetic regression tests.
+
+All three link commands list the following explicit archive/shared inputs:
+
+| Input | Link input kind | Origin / SDK package version |
+| --- | --- | --- |
+| libcurl.a | static archive | pinned curl 8.23.0 |
+| libssl.a | static archive | pinned OpenSSL 3.5.10 |
+| libcrypto.a | static archive | pinned OpenSSL 3.5.10 |
+| libturbomoduleAPI.a | static archive | VegaUIReact-TurboModuleAPI 1.x_vodka_libcpp.41277.0 |
+| libJsonContainer.a | static archive | VodkaARNJsonContainer 1.0_libcpp.5142.0 |
+| libLogger.a | static archive | VodkaARNLogger 1.0_libcpp.4968.0 |
+| libkeplerscript.so | shared link input | VegaUIReact-TurboModuleAPI 1.x_vodka_libcpp.41277.0 |
+| libapmf.so | shared link input | APMF2 2.0.120974.0 |
+
+The link flags also request static libc++, libc++abi and libunwind, the
+driver-selected static compiler runtime, and pthread/dl switches. They do
+not alone identify every retained archive member or exact compiler-selected
+runtime input. The ELF NEEDED entries confirm libkeplerscript.so,
+libapmf.so, libc.so.6 and the architecture-specific dynamic loader in all
+three modules; armv7 and x86_64 additionally list libm.so.6. These are direct
+runtime dependencies, not a full inventory of the OS or transitive libraries.
+
+For each architecture the actual main-app VPKG was inspected using VPT dump.
+The extracted lib/<architecture>/libImmichTransport.so matched the
+corresponding generated production module byte for byte. The evidence
+therefore concerns the inspected packages, not just a planned link command.
+The report remains local and does not contain proprietary library bytes or
+absolute local paths.
+
+The resolved SDK package roots inspected for TurboModuleAPI, JsonContainer,
+Logger, APMF and the ARM64 libc++ package had no top-level LICENSE/NOTICE
+files. This is a limited observation, not proof that no applicable notices
+exist elsewhere in the SDK. Obtain the actual SDK component notices and
+redistribution terms, review generated SDK source separately, and establish
+the exact runtime archive/member inventory and corresponding-source duties.
+The presence of static SDK link inputs is a concrete issue for the existing
+GPL-3.0 compatibility review; no legal compatibility conclusion follows
+from the inventory. No application binary, license, contractual setting,
+or SDK file was changed.

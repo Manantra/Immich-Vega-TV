@@ -1090,3 +1090,114 @@ contract, platform DNS/mDNS compatibility, real Immich server,
 hardware and licensing gates remain open. No production transport
 code or dependency, trust policy, live-login gate or system resolver
 has changed.
+
+## Multi-driven HTTPS candidate and safety regression — December 3, 2026
+
+The previous DNS cancellation experiments motivate a diagnostic-only
+multi-driven HTTPS implementation. The generator scripts/stage-multi-https.py
+copies the tracked HttpsTransport.h and derives HttpsTransport.cpp from
+the production file with exactly two substitutions: inclusion of
+MultiTransfer.h and replacement of curl_easy_perform with the candidate
+transfer driver and explicit cancellation/setup-result checks. The
+staging tests reconstruct the original source byte-for-byte, require
+unique replacement anchors, and reject existing output directories.
+The production source and package remain untouched.
+
+The candidate creates a fresh multi handle for each request and drives
+the easy handle from its owning worker. It checks the atomic stop flag
+before and after curl_multi_perform and requests at most 25 ms wait in
+curl_multi_poll. It reads a matching completion message, removes the
+easy handle outside callbacks, then cleans the multi handle. A detached
+easy handle retains its response metadata for the unchanged HTTPS result
+validation. Setup, drive, removal or cleanup failure is not accepted
+as a successful response. No shared handle, cookie engine, redirect
+following, relaxed trust setting or DNS override is introduced. Public
+API references:
+https://curl.se/libcurl/c/curl_multi_remove_handle.html
+https://curl.se/libcurl/c/curl_multi_cleanup.html
+https://curl.se/libcurl/c/curl_multi_poll.html
+
+Host tests (the static-prefix variant uses the previously built pinned
+curl 8.23.0 and c-ares 1.34.9 archives, with the local OpenSSL 3.6.2):
+```bash
+PKG_CONFIG_PATH=/opt/homebrew/opt/curl/lib/pkgconfig bash scripts/test-multi-https.sh
+base="$PWD/.vega-local/cares-evaluation"
+bash scripts/test-multi-https.sh "$base/curl-host-dns/prefix" "$base/host-prefix" /opt/homebrew/opt/openssl@3
+```
+An initial host run with the default macOS libcurl 8.7.1 failed the
+positive IP-address certificate control; this is not counted as a pass
+and the underlying cause was not independently isolated. An initial
+ad-hoc static-link command also failed because zsh did not split the
+library flags; the tracked bash harness resolves that issue. With
+Homebrew libcurl 8.23.0, both the original and new HTTPS primitives
+passed all 46 tests. With the pinned static curl/c-ares build, the
+candidate passed all 46 tests repeatedly. The extended harness also
+runs the existing managed-worker partial-response cancel and shutdown
+controls; both variants passed, with all four independent server-side
+peer closure measurements approximately 26 ms. These are host-only
+measurements and include scheduling and fixture observation. The
+managed-worker prototype is not a TurboModule destructor test and can
+mask a late native result after cancellation. The new stage verifier
+and portable host regression are included in GitHub CI.
+
+Build from the existing isolated CaresTransportProbe 0.0.7 project
+and verified source archives. Use fresh diagnostic directories:
+```bash
+python3 scripts/stage-multi-https.py
+(
+  cd .vega-local/CaresMultiTransportProbe
+  npm ci --no-audit --no-fund
+  npm version 0.0.11 --no-git-tag-version
+  vega build -b Release \
+    --cmakeFlags="-DIMMICH_TRANSPORT_SOURCES=$(cd ../transport-upstream && pwd)" \
+    --cmakeFlags="-DIMMICH_CARES_ARCHIVE=$(cd ../cares-evaluation && pwd)/c-ares-1.34.9.tar.gz" \
+    --cmakeFlags=-DIMMICH_OPENSSL_NO_DSO=ON
+  npm run build:js
+  npm pack --ignore-scripts --pack-destination ../transport-module-package
+)
+vega project generate --template helloWorld --name CaresMultiNetworkProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/CaresMultiNetworkProbe
+python3 tests/vega_https_probe_server.py prepare .vega-local/cares-multi-tls
+python3 scripts/stage-vega-cares-evaluation.py --multi-consumer
+(
+  cd .vega-local/CaresMultiNetworkProbe
+  mkdir -p assets
+  cp ../cares-multi-tls/transport-probe-{ca,wrong-ca}.pem assets/
+  cp ../ImmichVegaTV/assets/immich-public-ca.pem assets/
+  python3 ../../scripts/stage-public-ca.py assets/immich-public-ca.pem
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransportprobe-0.0.11.tgz
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release
+)
+python3 tests/run_cares_vega_probe.py .vega-local/cares-multi-https-new --multi-https
+```
+
+All three native builds, the strict dynamic-loader-import check,
+SDK typechecking, all three consumer builds and VPT preflight
+validations passed. The new matrix source was byte-identical to
+the previous 48-case c-ares consumer. Preflight checked package
+identity, native library bytes and the three expected certificate
+assets, including the pinned public CA, without private-key assets.
+ARM64 VVD PID 18757 reported MATRIX ALL PASS 48 at device log time
+13:32:11.715963. The independent loopback fixture observed all 40
+expected HTTP requests including 30 redirect responses, no requests
+to redirect sinks and no cookies. The harness exited zero. All 21
+related Python verifier cases and 66 TypeScript cases passed.
+The unchanged main app was restored and confirmed VISIBLE (PID 19367);
+the probe was uninstalled, all three owned reverse mappings removed
+and fixture/logstream stopped.
+
+Limitations: this is an isolated candidate using c-ares and the
+existing diagnostic detached worker/Promise bridge. The 25 ms poll
+request is not a guarantee of total cancellation or teardown latency.
+The separate UDP DNS experiment tested the multi interface directly;
+the full HTTPS matrix does not repeat the outstanding DNS cancellation
+with this new helper. Cleanup failure branches need independent fault
+tests; the actual background transition during DNS or partial HTTPS,
+managed-worker lifecycle on Vega, runtime module unloading and
+platform DNS/mDNS compatibility remain open. No production transport
+or dependency, live-login gate, system resolver or trust policy was
+changed. The previous commit b85c568 had both CI workflows green.

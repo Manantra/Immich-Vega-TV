@@ -66,8 +66,8 @@ def main():
     cpp.write_text(content)
     print("Staged separate diagnostic module:", TARGET.name)
 
-def stage_consumer():
-    project = LOCAL / "CaresNetworkProbe"
+def stage_consumer(project=None):
+    project = project if project is not None else LOCAL / "CaresNetworkProbe"
     manifest = project / "manifest.toml"
     import tomllib
     if tomllib.loads(manifest.read_text())["package"]["id"] != "com.manantra.immichvegatv.netprobe":
@@ -92,8 +92,13 @@ def stage_consumer():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--consumer", action="store_true")
-    if parser.parse_args().consumer:
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument("--consumer", action="store_true")
+    mode.add_argument("--multi-consumer", action="store_true")
+    args=parser.parse_args()
+    if args.multi_consumer:
+        stage_consumer(LOCAL / "CaresMultiNetworkProbe")
+    elif args.consumer:
         stage_consumer()
     else:
         main()

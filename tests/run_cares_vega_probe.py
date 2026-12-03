@@ -12,7 +12,7 @@ import time
 from run_native_lifecycle_probe import ROOT, MAIN, PROBE, SERIAL, LAUNCHER, command, device, state, until, stop, verify_identity
 from vega_https_probe_server import verify
 
-def preflight(dns=False, curl_dns=False):
+def preflight(dns=False, curl_dns=False, multi_https=False):
     ports = () if curl_dns else ("18790",) if dns else ("18783","18784","18785")
     attached = command("vega", "exec", "vda", "devices").splitlines()
     if [line.split() for line in attached if line.strip() and not line.startswith("List of devices")] != [[SERIAL,"device"]]:
@@ -26,10 +26,10 @@ def preflight(dns=False, curl_dns=False):
     for port in ports:
         if device("is-port-forwarded","--port",port,"--forward","false") != "false":
             raise RuntimeError("Existing mapping")
-    probe = ROOT / (".vega-local/CaresCurlDnsProbe" if curl_dns else ".vega-local/CaresDnsProbe" if dns else ".vega-local/CaresNetworkProbe")
-    project_name = "carescurldnsprobe" if curl_dns else "caresdnsprobe" if dns else "caresnetworkprobe"
-    module = ROOT / (".vega-local/CaresCurlDnsTransportProbe" if curl_dns else ".vega-local/CaresDnsTransportProbe" if dns else ".vega-local/CaresTransportProbe")
-    tls = ROOT / ".vega-local/cares-vega-tls"
+    probe = ROOT / (".vega-local/CaresMultiNetworkProbe" if multi_https else ".vega-local/CaresCurlDnsProbe" if curl_dns else ".vega-local/CaresDnsProbe" if dns else ".vega-local/CaresNetworkProbe")
+    project_name = "caresmultinetworkprobe" if multi_https else "carescurldnsprobe" if curl_dns else "caresdnsprobe" if dns else "caresnetworkprobe"
+    module = ROOT / (".vega-local/CaresMultiTransportProbe" if multi_https else ".vega-local/CaresCurlDnsTransportProbe" if curl_dns else ".vega-local/CaresDnsTransportProbe" if dns else ".vega-local/CaresTransportProbe")
+    tls = ROOT / (".vega-local/cares-multi-tls" if multi_https else ".vega-local/cares-vega-tls")
     main = ROOT / ".vega-local/ImmichVegaTV/build/aarch64-release/immichvegatv_aarch64.vpkg"
     if not main.is_file():
         raise RuntimeError("Main restore package missing")
@@ -95,8 +95,8 @@ def verify_curl_dns_logs(lines):
         if not match or int(match[1])>=5000:
             raise ValueError("Invalid curl DNS cancellation measurement")
 
-def run(output, dns=False, curl_dns=False):
-    main, probe, tls, required_ports = preflight(dns, curl_dns)
+def run(output, dns=False, curl_dns=False, multi_https=False):
+    main, probe, tls, required_ports = preflight(dns, curl_dns, multi_https)
     output.mkdir(parents=True,exist_ok=False)
     fixture_log, device_log = output/"fixture.log", output/"device.log"
     fixture = stream = keypress = None
@@ -189,5 +189,6 @@ if __name__ == "__main__":
     mode=parser.add_mutually_exclusive_group()
     mode.add_argument("--dns",action="store_true")
     mode.add_argument("--curl-dns",action="store_true")
+    mode.add_argument("--multi-https",action="store_true")
     args=parser.parse_args()
-    run(args.output.resolve(),args.dns,args.curl_dns)
+    run(args.output.resolve(),args.dns,args.curl_dns,args.multi_https)

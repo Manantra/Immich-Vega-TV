@@ -24,8 +24,28 @@ def check_memory_guard(baseline, measured):
     if measured-baseline>150000 or measured>3*baseline:
         raise RuntimeError("Long control exceeded conservative PSS guard")
 
+BRIDGE_MODES=("bridge-raw","js-raw")
 PROJECT="CaresManagedMemoryProbe"
 PORT="18786"
+
+def profile_for(mode,profile,legacy_heap):
+    if mode in BRIDGE_MODES:
+        if profile not in ("pss","heap") or legacy_heap:
+            raise ValueError("Bridge controls require an explicit pss or heap profile")
+        return profile=="heap"
+    if profile is not None or (legacy_heap and mode!="encoded-long"):
+        raise ValueError("Unexpected memory profile")
+    return legacy_heap
+
+def existing_monitor_pids(processes,component):
+    result=[]
+    for line in processes.splitlines():
+        # Inspect actual Perf CLI executables, not a parent shell containing
+        # a command string. Restrict the check to the diagnostic component.
+        m=re.match(r"^\s*(\d+)\s+(?:\S*/)?perf memory-monitor(?:\s|$)(.*)$",line)
+        if m and re.search(r"(?:^|\s)--app-name\s+"+re.escape(component)+r"(?:\s|$)",m[2]):
+            result.append(int(m[1]))
+    return result
 
 def verify_messages(messages,mode):
     if messages!=["START "+mode,*labels_for(mode),"ALL PASS"]:
@@ -50,6 +70,8 @@ def verify_assets():
     print("PASS all packaged PNGs byte-identical to network fixture",flush=True)
 
 def preflight():
+    existing=existing_monitor_pids(command("ps","-axo","pid=,command="),PROBE)
+    if existing:raise RuntimeError("Existing scoped memory monitor: "+str(existing))
     devices=[line.split() for line in command("vega","exec","vda","devices").splitlines()
              if line.strip() and not line.startswith("List of devices")]
     if devices!=[[SERIAL,"device"]]:raise RuntimeError("Only disposable VVD allowed")
@@ -64,10 +86,13 @@ def run(output,mode,heap=False):
     labels=labels_for(mode)
     preflight()
     output.mkdir(parents=True,exist_ok=False)
+    import json
+    (output/"profile.json").write_text(json.dumps({"mode":mode,"profile":"heap" if heap else "pss"})+"\n")
     fixture_log=output/"fixture.log"
     log=output/"device.log"
     main_pkg=ROOT/".vega-local/ImmichVegaTV/build/aarch64-release/immichvegatv_aarch64.vpkg"
-    pkg=ROOT/".vega-local"/PROJECT/f"build/aarch64-release/{PROJECT.lower()}_aarch64.vpkg"
+    project="CaresManagedBridgeProbe" if mode in BRIDGE_MODES else PROJECT
+    pkg=ROOT/".vega-local"/project/f"build/aarch64-release/{project.lower()}_aarch64.vpkg"
     if not main_pkg.is_file() or not pkg.is_file():raise RuntimeError("Missing package")
     server=stream=keypress=None
     install_attempted=owns_mapping=False
@@ -111,7 +136,7 @@ def run(output,mode,heap=False):
                 monitor.phase(label,5)
                 if messages()!=expected or monitor.phases[-1]["pid"]!=(None if heap else pid) or state()!=(pid,"VISIBLE"):
                     raise RuntimeError("Crossed phase or changed PID")
-                if mode=="encoded-long" and not heap:
+                if (mode=="encoded-long" or mode in BRIDGE_MODES) and not heap:
                     check_memory_guard(monitor.phases[0]["TOTAL_Pss"],monitor.phases[-1]["TOTAL_Pss"])
             until(lambda:len(messages())>=len(labels)+2,20,"No control result",.2)
             verify_messages(messages(),mode)
@@ -139,10 +164,15 @@ def run(output,mode,heap=False):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output",type=Path)
-    parser.add_argument("mode",choices=("transport","encoded","encoded-long","asset"))
+    parser.add_argument("mode",choices=("transport","encoded","encoded-long","asset",*BRIDGE_MODES))
+    parser.add_argument("profile",nargs="?",choices=("pss","heap"))
     parser.add_argument("--heap",action="store_true")
     args=parser.parse_args()
-    if args.heap and args.mode!="encoded-long":parser.error("--heap requires encoded-long")
-    verify_managed_packages(managed_formats=True,managed_memory=True)
-    verify_assets()
-    run(args.output.resolve()/args.mode,args.mode,args.heap)
+    try:heap=profile_for(args.mode,args.profile,args.heap)
+    except ValueError as e:parser.error(str(e))
+    if args.mode in BRIDGE_MODES:
+        verify_managed_packages(managed_formats=True,managed_bridge=True)
+    else:
+        verify_managed_packages(managed_formats=True,managed_memory=True)
+        verify_assets()
+    run(args.output.resolve()/args.mode,args.mode,heap)

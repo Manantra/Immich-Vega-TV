@@ -2238,3 +2238,147 @@ the production transport and live-login gate unchanged. Next
 isolate the large native-to-JS string/envelope delivery from
 network transfer and the URI construction using bounded
 synthetic controls and documented SDK interfaces.
+
+### Fixed-size native string delivery vs JavaScript string control
+
+The previous extended image test observed roughly 28 MiB of
+externally accounted Hermes memory after six images and an idle
+phase. The next isolated diagnostic compares a large synchronous
+TurboModule return with an equivalent string created directly
+in JavaScript. Both initialize the same native module before their
+baseline, then create, check, hold and drop two independent
+strings. Each contains the same 4196080-character canonical
+base64 pattern and the same JSON prefix/suffix as the native image
+envelope. Its decoded length (3147060 bytes) matches the prior
+PNG control; the repetitive synthetic bytes are deliberately
+not a valid PNG. The app checks every character on delivery and
+again before releasing its sole explicit held reference. Neither
+mode parses JSON, constructs a data URI, opens a session, starts
+a network request, or mounts an Image. The independent loopback
+fixture must see zero requests and no reverse mapping is created.
+
+The diagnostic adds one no-argument, fixed-size synchronous method
+through the official SDK code generator; no arbitrary length,
+destination or credential can be supplied. The native implementation
+constructs a fresh std::string per call. JavaScript uses repeat
+and concatenation. Their runtime string representations can differ;
+the comparison includes allocation/construction and delivery, not
+just the cost of crossing the interface. It does not isolate a
+specific runtime allocator or prove a memory leak. Host tests check
+independent native results, exact envelope size/content and the
+JavaScript verifier, including rejection of invalid input. These
+tests run in CI. The previous production module is unchanged.
+
+Reproduce from the verified 0.0.17 formats module:
+```bash
+python3 scripts/stage-vega-managed-bridge-probe.py
+(
+  cd .vega-local/CaresManagedBridgeTransportProbe
+  npm ci --no-audit --no-fund
+  npm run kepler-codegen
+  cp ../../tests/cares-vega/ManagedBridgeProbe.h kepler/turbo-modules/ImmichTransportProbe.h
+  cp ../../tests/cares-vega/ManagedBridgeProbe.cpp kepler/turbo-modules/ImmichTransportProbe.cpp
+  cp ../../tests/cares-vega/SyntheticBridgeEnvelope.h kepler/turbo-modules/
+  npm version 0.0.18 --no-git-tag-version
+  vega build -b Release \
+    --cmakeFlags="-DIMMICH_TRANSPORT_SOURCES=$(cd ../transport-upstream && pwd)" \
+    --cmakeFlags="-DIMMICH_CARES_ARCHIVE=$(cd ../cares-evaluation && pwd)/c-ares-1.34.9.tar.gz" \
+    --cmakeFlags=-DIMMICH_OPENSSL_NO_DSO=ON
+  npm run build:js
+  npm pack --ignore-scripts --pack-destination ../transport-module-package
+)
+vega project generate --template helloWorld --name CaresManagedBridgeProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/CaresManagedBridgeProbe
+(
+  cd .vega-local/CaresManagedBridgeProbe
+  mkdir -p assets
+  cp ../cares-managed-formats-tls/server.pem assets/transport-probe-ca.pem
+  cp ../../tests/NativeManagedBridgeMemoryProbe.tsx NativeModuleCheck.tsx
+  cp ../../tests/syntheticBridgeEnvelope.ts .
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  # Only in the disposable consumer, set metro.config.js's config to
+  # {resolver: {useWatchman: false}} as in earlier probes.
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransportprobe-0.0.18.tgz
+)
+for mode in bridge-raw js-raw; do
+  (
+    cd .vega-local/CaresManagedBridgeProbe
+    printf "export const controlMode = '%s' as const;\n" "$mode" > ControlMode.ts
+    ./node_modules/.bin/tsc --noEmit --skipLibCheck
+    npm run build:release -- --reset-cache
+  )
+  python3 tests/run_managed_memory_controls.py .vega-local/cares-managed-bridge-pss-new "$mode" pss
+  python3 tests/run_managed_memory_controls.py .vega-local/cares-managed-bridge-heap-new "$mode" heap
+done
+```
+
+All 91 TypeScript tests, ten control/lifecycle verifier tests
+and the native synthetic envelope host test passed. The native
+release build and dynamic-loading import check passed for all
+three architectures (the SDK dladdr introspection import is
+reported separately). The two profilers operate sequentially;
+the PSS phase guard is applied before the corresponding heap
+run, and heap PID continuity is checked externally, because
+the official heap JSON does not expose a PID.
+
+The initial four process-memory controls completed successfully,
+but the command invocation omitted the optional --heap argument in
+the two intended heap runs. Those directories contain PSS samples,
+not heap samples, and are preserved as such. Also, a prior failed
+formats run had left one orphaned Perf CLI process (PID 25762,
+parent PID 1, exact prior diagnostic output directory). No
+unrelated processes were stopped. After the four controls were
+finished, only that identified orphan was terminated normally.
+The harness now refuses to run when an actual Perf CLI process
+for the exact diagnostic component already exists, requires an
+explicit positional pss/heap profile for either bridge mode, and
+records the selected profile in profile.json. The two additional
+verifier tests cover those protections. All five memory-control
+verifier tests, seven lifecycle verifier tests, six collector
+tests, 91 TypeScript tests and the C++ host test passed.
+
+The four initial PSS runs (including the two mislabelled runs)
+had idle deltas of 13303 and 13314 raw monitor units for native
+return, and 25586.5 and 25614 for JS generation. All four clean
+repetitions using the explicit profile and the scoped preflight
+completed with exit code zero in fresh ARM64 VVD processes.
+The independent fixture saw zero requests in every run.
+The SDK typechecks and all architecture package validation
+and byte-identity checks also passed.
+
+| Phase | Native PSS | JS-generated PSS | Native external bytes | JS-generated external bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline | 73653 | 73503.5 | 628 | 628 |
+| Held 1 | 78473 | 90647 | 4196138 | 25176704 |
+| Cleared 1 | 78545 | 90860.5 | 4196138 | 25176704 |
+| Held 2 | 86780 | 99204 | 8392276 | 25176704 |
+| Cleared 2 | 86788 | 99219.5 | 8392276 | 25176704 |
+| Idle | 86808 | 99236 | 8392276 | 25176704 |
+
+The clean PSS measurements used PIDs 1194759 and 1182222
+(89 and 85 phase samples respectively). The independent native
+and JS heap measurements used externally verified PIDs 1207212
+and 1169503 (29 phase samples each; heap JSON PID remains null).
+Native idle allocated JS bytes were 1001080 after two GC events;
+JS-generated idle allocated bytes were 942880 after five GC events.
+The clean PSS deltas were 13155 (+17.9%) and 25732.5 (+35.0%),
+respectively, closely reproducing the preliminary absolute deltas.
+The native external-memory counter retained about 8 MiB after
+two deliveries, while the JS construction control retained about
+24 MiB. The native return alone does not reproduce the prior
+full encoded transport's 45541.5-unit idle PSS delta. Large
+string creation/representation and subsequent processing deserve
+separate investigation. The evidence does not establish a causal
+allocator breakdown: the synthetic content is repetitive, the
+two construction strategies can use different representations,
+and the heap and PSS series are from separate processes. No
+forced collection, renderer or real-server test was performed.
+Next isolate JSON parsing and URI construction on the same
+native synthetic string, before evaluating alternate documented
+data-transfer interfaces. The release gate remains closed.
+
+After the final run, no scoped monitor or diagnostic app remained;
+the main app was restored and confirmed VISIBLE (PID 1219215).
+No production transport, credentials or trust settings were changed.

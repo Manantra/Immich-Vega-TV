@@ -37,6 +37,7 @@ jobs:
       - run: python3 tests/test_vega_managed_formats_fixture.py
       - run: python3 tests/test_managed_memory_controls.py
       - run: python3 tests/test_vega_managed_render_fixture.py
+      - run: python3 tests/test_managed_recovery_probe.py
       - run: bash scripts/test-synthetic-bridge-envelope.sh
       - run: bash -n scripts/run-vvd-ui.sh
       - run: python3 -m py_compile tests/vvd-offline-ui.py tests/vvd-offline-ui-v2.py tests/vvd_memory_monitor.py
@@ -60,5 +61,6 @@ jobs:
       - run: bash scripts/test-native-session.sh
       - run: bash scripts/test-split-image-session.sh
       - run: bash scripts/test-private-images.sh
+      - run: bash scripts/test-image-recovery-root.sh
       - run: bash scripts/test-file-image-session.sh
       - run: bash scripts/test-managed-worker.sh

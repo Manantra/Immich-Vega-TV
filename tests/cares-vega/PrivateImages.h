@@ -18,18 +18,18 @@ class PrivateImages {
 public:
     static constexpr std::size_t maxBytes=6*1024*1024;
     struct Lease {std::string id,path,sha256;std::size_t bytes=0;};
-    PrivateImages()=default;
+    explicit PrivateImages(std::string root="/tmp"):root_(std::move(root)){}
     PrivateImages(const PrivateImages&)=delete;
     PrivateImages& operator=(const PrivateImages&)=delete;
     ~PrivateImages(){clear();}
     bool open(){
         if(!directory_.empty()||failed_)return false;
         // Fixed app-private sandbox root. No caller/remote-supplied path.
-        char path[]="/tmp/immich-probe-XXXXXX";
-        if(!::mkdtemp(path))return false;
-        try{directory_=path;}catch(...){::rmdir(path);return false;}
+        std::string path=root_+"/immich-probe-XXXXXX";
+        if(!::mkdtemp(path.data()))return false;
+        try{directory_=path;}catch(...){::rmdir(path.c_str());return false;}
         struct stat st{};
-        if(::lstat(path,&st)!=0||!S_ISDIR(st.st_mode)||(st.st_mode&0777)!=0700){
+        if(::lstat(path.c_str(),&st)!=0||!S_ISDIR(st.st_mode)||(st.st_mode&0777)!=0700){
             clear();return false;
         }
         return true;
@@ -94,6 +94,7 @@ private:
         if(::unlink(f->path.c_str())!=0&&errno!=ENOENT){failed_=true;return false;}
         f.reset();return true;
     }
+    const std::string root_;
     std::string directory_;
     std::array<std::optional<Lease>,2> files_{};
     bool failed_=false;

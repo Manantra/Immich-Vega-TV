@@ -6,13 +6,14 @@
 #include <cstring>
 
 namespace immich::candidate {
-class FileImageSession {
+template<class Store=PrivateImages>
+class BasicFileImageSession {
 public:
     using Terminal=std::function<std::string(const Response&)>;
-    FileImageSession(ManagedSession::Perform perform,Terminal terminal)
+    BasicFileImageSession(ManagedSession::Perform perform,Terminal terminal)
         :perform_(std::move(perform)),terminal_(std::move(terminal)),
          session_([this](const transport::Request& request,const std::atomic_bool& stop){return this->perform(request,stop);}){}
-    ~FileImageSession(){session_.shutdown();files_.clear();}
+    ~BasicFileImageSession(){session_.shutdown();files_.clear();}
     std::string open(std::string origin,std::string prefix,std::string key){
         std::lock_guard<std::mutex> lock(owner_);
         if(!token_.empty()||active_||!files_.open())return {};
@@ -21,6 +22,10 @@ public:
             if(token_.empty())files_.clear();
             return token_;
         }catch(...){files_.clear();return {};}
+    }
+    double recoveredCount(){
+        std::lock_guard<std::mutex> lock(owner_);
+        return active_?-1.0:static_cast<double>(files_.recovered());
     }
     const char* start(const std::string& token,const std::string& id,const std::string& relative,
                       const std::string& method,const std::string& body,double maxBytes){
@@ -92,11 +97,12 @@ private:
             ",\"path\":\""+file->path+"\",\"sha256\":\""+file->sha256+"\"}",r.mime};
     }
     std::mutex owner_;
-    PrivateImages files_;
+    Store files_;
     std::unique_ptr<Active> active_;
     std::string token_;
     ManagedSession::Perform perform_;
     Terminal terminal_;
     ManagedSession session_; // destroyed before the store and job context
 };
+using FileImageSession=BasicFileImageSession<>;
 }

@@ -3193,3 +3193,151 @@ app's owned image artifacts, plus cache behavior and a longer
 distinct-image rendering workload. The prototype intentionally
 does not scan or delete unrelated /tmp entries. No credentials,
 personal photos, or production trust settings changed.
+
+### Bounded startup recovery of private image files
+
+Amazon's documented app-specific /tmp sandbox is not shared
+with other apps or services, but its documentation does not
+guarantee that every process termination deletes it:
+https://developer.amazon.com/docs/vega-api/2.0/README.amazon-devices_kepler-file-system
+
+The new test-only 0.0.21 module wraps the existing private file
+store in RecoverablePrivateImages. Its fixed native root is
+/tmp/immich-probe-store-v1; there is no JS/server-supplied root.
+An ImageRecoveryRoot owns a 0700 directory and an empty 0600
+owner.lock, checking effective UID, regular file type and link
+count before acquiring an exclusive nonblocking flock. The lock
+remains held during the whole file-store lifetime, including
+worker writes, release and session close. Neither root nor lock
+inode is removed in normal cleanup: removing either could allow
+a concurrent process to acquire a different lock inode. The
+lock is released by descriptor close or process death.
+
+On each successful open, inspect only this dedicated root, at
+most one strictly named session directory and two strictly
+named image files. Use openat/fstatat/unlinkat, no-follow
+checks, exact ownership/modes, single link, and bounded size.
+Allow a zero-length incomplete file so interrupted writes can
+be recovered. Validate all allowed entries in the directory
+before deleting any; reject unknown entries, symlinks,
+hardlinks, wrong modes or excess counts rather than recurse.
+After successful recovery, create a fresh uniquely named
+session directory using the existing store. On normal close,
+remove the files/session and release the lock; a cleanup
+failure blocks further sessions in this process. This design
+assumes the app's own trusted code is the only writer to the
+dedicated namespace; file names and metadata are not a
+cryptographic ownership proof against another same-UID writer.
+The historical /tmp/immich-probe-* diagnostic directories
+outside this root are deliberately not scanned or removed.
+Unlink is not a guarantee of forensic erasure or eviction of
+renderer-managed caches.
+
+The host regression uses an isolated random test root, starts
+a child holding its lock and one file, checks a competing owner
+is refused, then sends SIGKILL only to that child. It verifies
+that the file remains after death, and that recovery deletes
+it without touching the foreign sibling file. It also exercises
+real two-lease store writes followed by child _exit without
+destructors, fresh admission after recovering both files, and
+refusal of unknown contents, symbolic links, hardlinks and
+too many files. No third-party or user files are used. The
+child wait has a bounded timeout. Existing private-image and
+file-session host tests remain unchanged in behavior. The
+recovery test and strict process/fixture verifier run in CI.
+
+The disposable Vega app opens the same fixed synthetic HTTPS
+session, validates two response hashes/sizes and generated
+private paths, then confirms a third image cannot be admitted.
+The runner uses only the official terminate-app/launch-app
+commands on the disposable component, without invoking the
+usual JS background close handler in this specific test.
+It verifies the old PID disappeared, launches a different
+PID, observes the number of stale files recovered (0..2),
+downloads two fresh synthetic images, and triggers normal
+close. Reopen must report zero recovered files and a fresh
+token; the independent fixture must see exactly four expected
+authenticated previews in order. If the platform or module
+has already removed files on termination, count zero is a
+valid lifecycle observation but is NOT proof of on-device
+stale-file removal. A forced signal is used only in the host
+child-process test, not on the device. No renderer or real
+photos are used by this termination probe.
+
+Reproduce from the previously verified 0.0.20 module:
+```bash
+bash scripts/test-image-recovery-root.sh
+python3 scripts/stage-vega-managed-recovery-probe.py
+(
+  cd .vega-local/CaresManagedRecoveryTransportProbe
+  npm ci --no-audit --no-fund
+  npm run kepler-codegen
+  cp ../../tests/cares-vega/ManagedRecoveryProbe.h kepler/turbo-modules/ImmichTransportProbe.h
+  cp ../../tests/cares-vega/ManagedRecoveryProbe.cpp kepler/turbo-modules/ImmichTransportProbe.cpp
+  cp ../../tests/cares-vega/{PrivateImages,FileImageSession,ImageRecoveryRoot,RecoverablePrivateImages}.h kepler/turbo-modules/
+  npm version 0.0.21 --no-git-tag-version
+  vega build -b Release \
+    --cmakeFlags="-DIMMICH_TRANSPORT_SOURCES=$(cd ../transport-upstream && pwd)" \
+    --cmakeFlags="-DIMMICH_CARES_ARCHIVE=$(cd ../cares-evaluation && pwd)/c-ares-1.34.9.tar.gz" \
+    --cmakeFlags=-DIMMICH_OPENSSL_NO_DSO=ON
+  npm run build:js
+  npm pack --ignore-scripts --pack-destination ../transport-module-package
+)
+vega project generate --template helloWorld --name CaresManagedRecoveryProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/CaresManagedRecoveryProbe
+(
+  cd .vega-local/CaresManagedRecoveryProbe
+  mkdir -p assets
+  cp ../cares-managed-formats-tls/server.pem assets/transport-probe-ca.pem
+  cp ../../tests/NativeManagedRecoveryProbe.tsx NativeModuleCheck.tsx
+  python3 ../../tests/vega_managed_render_fixture.py file-constants FileFixtureExpected.ts
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  # Only in the disposable consumer, set metro.config.js's config to
+  # {resolver: {useWatchman: false}} as in earlier probes.
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransportprobe-0.0.21.tgz
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release -- --reset-cache
+)
+python3 tests/run_managed_recovery_probe.py .vega-local/cares-managed-recovery-termination-new
+```
+
+All 103 TypeScript and 23 Python tests and three C++ host
+tests passed. The native SDK release builds and dynamic-loader
+import checks passed for all three architectures; the SDK
+dladdr introspection import is reported separately. The
+new staging script verifies the two changed prior file-store
+headers against their pinned b52ae3b commit and the remaining
+native source against the existing validated project.
+
+The consumer SDK typecheck, release packages for all three
+architectures and VPT ABI/module/CA/manifest checks passed.
+The ARM64 VVD termination control completed with exit code zero:
+
+| Process | Observation |
+| --- | --- |
+| 1467557 | RECOVERED 0; HELD 2 |
+| Official terminate-app | Old component no longer running |
+| 1467890 | RECOVERED 0; HELD 2; CLEAN PASS |
+
+All four authenticated synthetic preview requests were
+independently confirmed. Both fresh processes obtained two
+bounded leases, refused a third, and returned the expected
+metadata. Normal close/reopen returned zero recovered files.
+The restart reported zero stale files, so the exact reason for
+the previous files' disappearance is not established (platform
+cleanup versus graceful native teardown). This result does
+NOT show the recovery routine actually removing stale files
+on VVD. The SIGKILL and _exit host controls do show removal
+without destructors. Next use a dedicated synthetic stale-file
+fixture created by the native test code on VVD to positively
+exercise the same bounded recovery branch there; do not
+assume terminate-app is an ungraceful process crash.
+
+The diagnostic was removed; no reverse mapping or scoped
+monitor remained, and the main app was confirmed VISIBLE
+(PID 1468398). This does not resolve renderer-owned caches,
+crash residue on physical hardware, or long-running rendering
+memory. No production transport, credentials, personal photos
+or trust settings were changed; the live-login gate stays closed.

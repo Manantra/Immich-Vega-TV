@@ -36,3 +36,15 @@ build_runner tests/native-https-runner.cpp "$scratch/native-https-runner"
 python3 tests/test_native_https.py "$scratch/native-https-runner"
 build_runner tests/managed-worker-test.cpp "$scratch/worker-test"
 python3 tests/test_managed_worker_https.py "$scratch/worker-test"
+# The session candidate uses the same policy implementation and transfer driver.
+c++ -std=c++17 -Wall -Wextra -Werror -Inative/transport -Inative/transport/session \
+    "${cflags[@]}" $(pkg-config --cflags openssl) \
+    "$scratch/candidate/HttpsTransport.cpp" native/transport/session/Session.cpp \
+    tests/cares-vega/managed-session-test.cpp "${libs[@]}" $(pkg-config --libs openssl) \
+    -pthread -o "$scratch/managed-session-test"
+python3 - "$scratch/managed-session-test" <<'PYTEST'
+import subprocess
+import sys
+subprocess.run([sys.argv[1]],check=True,timeout=20)
+PYTEST
+python3 tests/test_managed_worker_https.py "$scratch/managed-session-test" --session

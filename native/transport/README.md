@@ -1440,3 +1440,50 @@ This establishes the combined owned-worker/multi/c-ares cancellation
 path on the simulated TV, not SDK module unloading, platform resolver
 compatibility or real-server/hardware readiness. The production
 transport, trust policy and live-login gate are unchanged.
+
+### Owned session and worker integration — host candidate
+
+The separate test-only ManagedSession candidate now composes the existing
+native Session policy with the tested WorkerPrototype and multi HTTPS
+driver. It is not yet a production TurboModule. Owner calls are serialized;
+the worker holds only the admitted job and a transport callable, not a
+JavaScript runtime object or SDK Promise. Session cancellation sets the
+actual transfer's cancellation flag. The owner joins before releasing the
+job and accepting another request; close and shutdown first invalidate
+the session and cancel the job, then synchronously join and discard its
+result. Shutdown permanently closes the owner.
+
+The polling interface checks both session token and request ID. IDs must
+use the existing JS adapter's canonical immich-N format, strictly
+increasing within a session, to reject a reused/stale request ID without
+an unbounded history. A new session may reuse an ID but the previous
+token cannot consume or cancel that request. This is a candidate interface
+decision, not a change to the current production API. An exception while
+copying the task after admission rolls back the admission; task exceptions
+are converted to sanitized setup errors. No new origin or endpoint
+permissions are added. Existing Session origin, credential, allowlist
+and response-size policy is reused without modification.
+
+The existing test-multi-https.sh now also compiles and runs the session
+candidate and reuses the independent partial HTTPS fixture with the
+actual allowed /api/albums and /api/server/version endpoints. The only
+test trust override is an injected transport callable using a generated
+loopback fixture certificate and synthetic key. The production CA
+path, transport, TLS policy and live-login gate are unchanged.
+
+Both the regular host and pinned c-ares/libcurl host runs passed the
+46-case HTTPS matrix, two original worker TLS cases, five new session
+unit scenarios and two new session TLS cases. The new TLS tests verify
+close/reopen and permanent shutdown during an incomplete authenticated
+response. The independent peer observed termination in approximately
+26 ms in each final session run. That observation is not a join-time
+measurement, hard deadline or real-device performance claim. The pinned
+linker emitted the previously observed duplicate-library warnings but
+both builds and tests completed with exit code zero.
+
+Next: validate the same session owner in a separate Vega TurboModule
+with a Promise-free control interface, including real app background
+events, then validate the JS queue adapter and module lifecycle.
+Synchronous join is still an evaluation choice, not a proven general
+production lifecycle contract. No production login or real-server
+validation was performed.

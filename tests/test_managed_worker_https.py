@@ -27,7 +27,8 @@ def observe_peer_end(connection):
     except TimeoutError:
         return False
 
-def run(executable):
+def run(executable, session=False):
+    partial_path, recovery_path = ("/api/albums", "/api/server/version") if session else ("/partial", "/recovery")
     events = Queue()
 
     class Handler(BaseHTTPRequestHandler):
@@ -37,11 +38,11 @@ def run(executable):
         def do_GET(self):
             if (self.headers.get("x-api-key") != "immich-vega-synthetic-network-test"
                     or self.headers.get("Cookie") is not None
-                    or self.path not in ("/partial", "/recovery")):
+                    or self.path not in (partial_path, recovery_path)):
                 events.put(("unexpected",))
                 self.send_error(400)
                 return
-            partial = self.path == "/partial"
+            partial = self.path == partial_path
             body = b"[" + b" " * 1023 if partial else b"{}"
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -98,4 +99,4 @@ def run(executable):
                 server_thread.join()
 
 if __name__ == "__main__":
-    run(sys.argv[1])
+    run(sys.argv[1], session=len(sys.argv)==3 and sys.argv[2]=="--session")

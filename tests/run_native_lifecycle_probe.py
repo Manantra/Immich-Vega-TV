@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 """Run the offline lifecycle diagnostic on the disposable ARM64 VVD only."""
+from contextlib import ExitStack
 import argparse
 import json
 import os
@@ -138,10 +139,10 @@ def verify_session_packages(main_pkg, probe_pkg):
                 raise ValueError("Native module differs from main app")
             print(f"PASS: {arch} package identities, identical session module and isolated CA assets", flush=True)
 
-def verify_managed_packages(managed_session=False, managed_adapter=False, managed_image=False):
-    project_name="CaresManagedImageProbe" if managed_image else "CaresManagedAdapterProbe" if managed_adapter else "CaresManagedSessionProbe" if managed_session else "CaresManagedProbe"
-    module_name="CaresManagedImageTransportProbe" if managed_image else "CaresManagedAdapterTransportProbe" if managed_adapter else "CaresManagedSessionTransportProbe" if managed_session else "CaresManagedTransportProbe"
-    tls_name="cares-managed-image-tls" if managed_image else "cares-managed-adapter-tls" if managed_adapter else "cares-managed-session-tls" if managed_session else "cares-managed-tls"
+def verify_managed_packages(managed_session=False, managed_adapter=False, managed_image=False, managed_formats=False):
+    project_name="CaresManagedFormatsProbe" if managed_formats else "CaresManagedImageProbe" if managed_image else "CaresManagedAdapterProbe" if managed_adapter else "CaresManagedSessionProbe" if managed_session else "CaresManagedProbe"
+    module_name="CaresManagedFormatsTransportProbe" if managed_formats else "CaresManagedImageTransportProbe" if managed_image else "CaresManagedAdapterTransportProbe" if managed_adapter else "CaresManagedSessionTransportProbe" if managed_session else "CaresManagedTransportProbe"
+    tls_name="cares-managed-formats-tls" if managed_formats else "cares-managed-image-tls" if managed_image else "cares-managed-adapter-tls" if managed_adapter else "cares-managed-session-tls" if managed_session else "cares-managed-tls"
     project=ROOT/".vega-local"/project_name
     module=ROOT/".vega-local"/module_name
     cert=(ROOT/".vega-local"/tls_name/"server.pem").read_bytes()
@@ -212,7 +213,8 @@ def terminate_during_response(fixture_log, initial_pid):
     # Logs can be dropped on process death; they are evidence, not a destructor trace.
     print("PASS: process termination controls; module destructor not independently observed", flush=True)
 
-def run(output, response=False, session_response=False, terminate=False, managed=False, managed_session=False, managed_adapter=False, managed_image=False):
+def run(output, response=False, session_response=False, terminate=False, managed=False, managed_session=False, managed_adapter=False, managed_image=False, managed_formats=False):
+    managed_image = managed_image or managed_formats
     managed_adapter = managed_adapter or managed_image
     managed_session = managed_session or managed_adapter
     managed = managed or managed_session
@@ -243,21 +245,23 @@ def run(output, response=False, session_response=False, terminate=False, managed
         fixture_command = [sys.executable, "-u", str(ROOT / "tests/vega_response_cancel_fixture.py"),
                            "serve", str(ROOT / ".vega-local/session-response-tls")]
     if managed:
-        project="CaresManagedImageProbe" if managed_image else "CaresManagedAdapterProbe" if managed_adapter else "CaresManagedSessionProbe" if managed_session else "CaresManagedProbe"
-        tls="cares-managed-image-tls" if managed_image else "cares-managed-adapter-tls" if managed_adapter else "cares-managed-session-tls" if managed_session else "cares-managed-tls"
+        project="CaresManagedFormatsProbe" if managed_formats else "CaresManagedImageProbe" if managed_image else "CaresManagedAdapterProbe" if managed_adapter else "CaresManagedSessionProbe" if managed_session else "CaresManagedProbe"
+        tls="cares-managed-formats-tls" if managed_formats else "cares-managed-image-tls" if managed_image else "cares-managed-adapter-tls" if managed_adapter else "cares-managed-session-tls" if managed_session else "cares-managed-tls"
         probe_pkg=ROOT/".vega-local"/project/f"build/aarch64-release/{project.lower()}_aarch64.vpkg"
-        fixture_command=[sys.executable,"-u",str(ROOT/("tests/vega_managed_image_fixture.py" if managed_image else "tests/vega_response_cancel_fixture.py")),
+        fixture_command=[sys.executable,"-u",str(ROOT/("tests/vega_managed_formats_fixture.py" if managed_formats else "tests/vega_managed_image_fixture.py" if managed_image else "tests/vega_response_cancel_fixture.py")),
                          "serve",str(ROOT/".vega-local"/tls)]
     if not main_pkg.is_file() or not probe_pkg.is_file():
         raise RuntimeError("Required local release package missing")
     if session_response:
         verify_session_packages(main_pkg, probe_pkg)
     if managed:
-        verify_managed_packages(managed_session, managed_adapter, managed_image)
+        verify_managed_packages(managed_session, managed_adapter, managed_image, managed_formats)
     output.mkdir(parents=True, exist_ok=False)
     fixture_log = output / "fixture.log"
     log = output / "device.log"
     server = stream = keypress = None
+    memory_stack = ExitStack()
+    monitor = None
     owns_mapping = install_attempted = False
     try:
         with fixture_log.open("w") as out:
@@ -282,6 +286,14 @@ def run(output, response=False, session_response=False, terminate=False, managed
         def events():
             return [line for line in log.read_text(errors="replace").splitlines()
                     if f"com.manantra.immichvegatv.netprobe[{pid}]" in line and "IMMICH_LIFECYCLE_PROBE" in line]
+        if managed_formats:
+            from vvd_memory_monitor import MemoryMonitor
+            monitor=memory_stack.enter_context(MemoryMonitor(output/"memory",component=PROBE))
+            def monitor_ready():
+                with monitor.lock:
+                    return sum(row["pid"]==pid for row in monitor.rows)>=3
+            until(monitor_ready,35,"Memory monitor did not produce same-PID samples",.2)
+            print("PASS: memory monitor ready before input",flush=True)
         # Early startup logs can be dropped on this VVD. Require LCM visibility
         # and a real fixture handshake instead of treating a missing READY log
         # as proof of startup failure.
@@ -311,12 +323,40 @@ def run(output, response=False, session_response=False, terminate=False, managed
         command("vega", "exec", "vda", "shell", "vmsgr send orpheus://" + PROBE)
         until(lambda: state() == (pid, "VISIBLE"), 10, "No same-PID foreground", .2)
         print("PASS: same PID warm return", flush=True)
+        if managed_formats:
+            from vega_managed_formats_fixture import verify_memory_labels
+            def memory_labels():
+                return [m.group(1) for line in log.read_text(errors="replace").splitlines()
+                        if f"com.manantra.immichvegatv.netprobe[{pid}]" in line
+                        and (m:=re.search(r"'IMMICH_MEMORY_PHASE', '([^']*)'",line))]
+            labels=["baseline","png","jpeg","webp","cleared"]
+            measured=[]
+            for index,label in enumerate(labels):
+                until(lambda: len(memory_labels())>index,25,"No memory phase "+label,.1)
+                current=memory_labels()
+                allowed=(label,label+"-failed") if label in ("png","jpeg","webp") else (label,)
+                if current[:-1]!=measured or current[-1] not in allowed or state()!=(pid,"VISIBLE"):
+                    raise RuntimeError("Unexpected memory phase or PID")
+                measured.append(current[-1])
+                monitor.phase(measured[-1],5)
+                if memory_labels()!=measured or monitor.phases[-1]["pid"]!=pid or state()!=(pid,"VISIBLE"):
+                    raise RuntimeError("Memory sample crossed phase or PID")
+            memory_stack.close()
+            print("PASS: same-PID scoped Vega memory samples (not a renderer verdict)",flush=True)
         until(lambda: any("'ALL PASS'" in line or "'FAIL " in line for line in events()),
               45 if managed_image else 20, "No terminal probe result", .2)
         observed = events()
         print("\n".join(observed), flush=True)
+        if managed_formats:
+            print("\n".join(line for line in log.read_text(errors="replace").splitlines()
+                  if f"com.manantra.immichvegatv.netprobe[{pid}]" in line and "IMMICH_RENDER_RESULT" in line),flush=True)
+            from vega_managed_formats_fixture import verify
+            verify(fixture_log,ROOT/".vega-local"/tls)
+            verify_memory_labels(memory_labels())
         verify_events(observed, response, managed, managed_session)
-        if managed_image:
+        if managed_formats:
+            pass
+        elif managed_image:
             from vega_managed_image_fixture import verify
             verify(fixture_log)
         elif response or session_response or managed:
@@ -333,6 +373,7 @@ def run(output, response=False, session_response=False, terminate=False, managed
                 action()
             except Exception as error:
                 errors.append(label + ": " + str(error))
+        cleanup("memory monitor", memory_stack.close)
         cleanup("input process", lambda: stop(keypress))
         cleanup("log stream", lambda: stop(stream))
         if install_attempted:
@@ -363,5 +404,6 @@ if __name__ == "__main__":
     mode.add_argument("--managed-session", action="store_true")
     mode.add_argument("--managed-adapter", action="store_true")
     mode.add_argument("--managed-image", action="store_true")
+    mode.add_argument("--managed-formats", action="store_true")
     args = parser.parse_args()
-    run(args.output.resolve(), args.response, args.session_response, args.terminate, args.managed, args.managed_session, args.managed_adapter, args.managed_image)
+    run(args.output.resolve(), args.response, args.session_response, args.terminate, args.managed, args.managed_session, args.managed_adapter, args.managed_image, args.managed_formats)

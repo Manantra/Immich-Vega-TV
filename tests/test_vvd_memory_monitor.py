@@ -31,7 +31,8 @@ class SummaryTest(unittest.TestCase):
 
     def test_only_known_offline_components_can_be_profiled(self):
         for component in ("com.manantra.immichvegatv.main",
-                          "com.manantra.immichvegatv.mediaprobe.main"):
+                          "com.manantra.immichvegatv.mediaprobe.main",
+                          "com.manantra.immichvegatv.netprobe.main"):
             monitor = MemoryMonitor("unused", component=component)
             self.assertEqual(monitor.component, component)
         with self.assertRaises(ValueError):

@@ -1809,3 +1809,134 @@ useWatchman=false setting. Production login, trust policy and
 module are unchanged. JPEG/WebP, real-server DNS and authentication,
 large-preview rendering/memory and module unloading remain outside
 the evidence of this test.
+
+### Managed image formats and scoped memory — separate Vega diagnostic
+
+The disposable formats probe extends the previously verified 0.0.16
+image module only for two more fixed fixture preview endpoints and
+the JPEG/WebP MIME types. Existing transport, session, response-size
+and origin policies remain in force. The synthetic PNG and the JPEG
+and WebP generated from a 1920x1080 RGB pattern use no personal data.
+Fixture generation uses the installed libjpeg-turbo cjpeg/djpeg and
+libwebp cwebp/dwebp tools; both encoded files must independently
+decode to the expected dimensions on the host. The Mac's FFmpeg
+binary currently cannot load its x265 dependency; no system package
+or library was modified to work around that unrelated problem.
+
+The app repeats the image lifecycle/priority/fallback test, then
+validates JPEG and WebP data URI fingerprints through the real
+ImmichClient. It requires Image onLoad for the large PNG, JPEG and
+WebP and checks reported dimensions against the source aspect ratio and display size. The official Vega Memory
+Monitor is scoped to the diagnostic package and exact PID; five
+five-second median windows (baseline, PNG, JPEG, WebP, cleared)
+are checked against the app's phase logs. Each display phase is
+held for twelve seconds. These windows measure steady samples, not
+guaranteed transient peaks, isolated codec allocation or leak
+behavior across repeated cycles. PNG and JPEG/WebP sizes and
+dimensions differ, so this is not a controlled codec comparison.
+Only the fixed diagnostic component was added to the existing
+memory collector's allowlist.
+
+Reproduce from the previously verified 0.0.16 native probe:
+```bash
+python3 scripts/stage-vega-managed-formats-probe.py
+(
+  cd .vega-local/CaresManagedFormatsTransportProbe
+  npm ci --no-audit --no-fund
+  npm run kepler-codegen
+  cp ../../tests/cares-vega/ManagedAdapterProbe.h kepler/turbo-modules/ImmichTransportProbe.h
+  cp ../../tests/cares-vega/ManagedFormatsProbe.cpp kepler/turbo-modules/ImmichTransportProbe.cpp
+  npm version 0.0.17 --no-git-tag-version
+  vega build -b Release \
+    --cmakeFlags="-DIMMICH_TRANSPORT_SOURCES=$(cd ../transport-upstream && pwd)" \
+    --cmakeFlags="-DIMMICH_CARES_ARCHIVE=$(cd ../cares-evaluation && pwd)/c-ares-1.34.9.tar.gz" \
+    --cmakeFlags=-DIMMICH_OPENSSL_NO_DSO=ON
+  npm run build:js
+  npm pack --ignore-scripts --pack-destination ../transport-module-package
+)
+vega project generate --template helloWorld --name CaresManagedFormatsProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/CaresManagedFormatsProbe
+python3 tests/vega_https_probe_server.py prepare .vega-local/cares-managed-formats-tls
+python3 tests/vega_managed_formats_fixture.py prepare .vega-local/cares-managed-formats-tls
+python3 tests/vega_managed_formats_fixture.py constants .vega-local/cares-managed-formats-tls .vega-local/CaresManagedFormatsProbe/ImageFixtureExpected.ts
+(
+  cd .vega-local/CaresManagedFormatsProbe
+  mkdir -p assets
+  cp ../cares-managed-formats-tls/server.pem assets/transport-probe-ca.pem
+  cp ../../tests/NativeManagedFormatsProbe.tsx NativeModuleCheck.tsx
+  cp ../../tests/managedFormatDimensions.ts .
+  cp -R ../../src/immich immich
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  # Only in the disposable consumer, set metro.config.js's config to
+  # {resolver: {useWatchman: false}} as in earlier probes.
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransportprobe-0.0.17.tgz
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release -- --reset-cache
+)
+python3 tests/run_native_lifecycle_probe.py .vega-local/cares-managed-formats-background-new --managed-formats
+```
+
+All 80 TypeScript regressions, seven lifecycle-verifier cases,
+six memory-collector tests, two PNG fixture tests and two formats
+verifier tests passed. The formats verifier tests are included
+in CI; real encoding/decoding and display require the local tools
+and VVD.
+
+The initial memory run rejected insufficient baseline samples while
+Perf CLI initialized. The harness now requires at least three samples
+of the diagnostic PID before starting input, then measures each
+phase against same-PID visibility and exact ordered markers.
+
+The next diagnostic run demonstrated an overly strict source-size
+assertion: JPEG onLoad reported 1200x675 and WebP onLoad reported
+1280x720, with complete original encoded bytes and exact aspect
+ratios. Failed measurement labels are kept distinct and cannot
+produce an overall pass. Amazon documents automatic image resizing:
+https://www.developer.amazon.com/docs/react-native-vega/0.83/image
+The corrected probe checks positive integral dimensions, sufficient
+resolution for the contain-mode 640x360 test view, no enlargement
+beyond the original and an aspect-ratio match within pixel rounding.
+The original data fingerprint checks are unchanged. Two added
+TypeScript tests cover accepted downsampling and rejected missing,
+tiny, distorted or oversized dimensions. All 82 TypeScript tests
+passed after this correction.
+
+The final ARM64 VVD run succeeded: PID 129073 reported session
+closure in 21 ms on the background transition, then the same PID
+returned to the foreground. All three render callbacks and integrity
+checks passed: PNG 1024x1024, JPEG 1200x675, WebP 1280x720.
+The fixture verified the complete authenticated request sequence,
+including priority and oversized-preview fallback. The SDK
+typecheck, native and consumer builds for all three architectures,
+VPT package/module/CA identity and dynamic-loading checks passed.
+
+Official Vega Perf CLI 2.0.0, same PID 129073, phase medians
+(raw monitor units, no assumed unit conversion):
+
+| Phase | Samples | TOTAL_Pss | OTHER_Uss | OTHER_Rss | TOTAL_NativeHeap |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Baseline | 15 | 78755 | 56028 | 150684 | 3002 |
+| PNG | 14 | 185568 | 162484 | 258196 | 19410 |
+| JPEG | 14 | 197476.5 | 174332 | 270168 | 19414 |
+| WebP | 13 | 201330 | 178148 | 274048 | 19466 |
+| Cleared | 14 | 201328.5 | 178152 | 274052 | 19466 |
+
+The PSS median after clearing remained 122573.5 raw units above
+baseline (+155.6%). The large PNG alone raised it by 106813 units;
+a similar increase occurred in the preceding diagnostic runs.
+This is substantial retained process memory in this diagnostic,
+not proof of a leak or a codec-specific allocation. The diagnostic
+includes the transport, base64 conversion, JS data URIs, rendering
+and platform caches; the image phases are sequential and do not
+isolate their individual contributions. The cleared phase unmounts
+the Image but does not force GC or establish that all references
+or caches have been released. Further repeated-cycle and separate
+transport-only/render-only controls are required before enabling
+the production path. No hardware memory limit is inferred.
+
+The final harness exited zero, uninstalled the diagnostic and
+restored the main app (PID 154631, VISIBLE). Only disposable probes
+use the documented Metro watchman setting. Production module,
+authentication gate and trust policy remain unchanged.

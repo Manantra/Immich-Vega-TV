@@ -30,7 +30,7 @@ def summarize(rows, fields=FIELDS):
 class MemoryMonitor:
     def __init__(self, output, heap=False, component="com.manantra.immichvegatv.main"):
         self.output = Path(output).resolve()
-        if component not in ("com.manantra.immichvegatv.main", "com.manantra.immichvegatv.mediaprobe.main"):
+        if component not in ("com.manantra.immichvegatv.main", "com.manantra.immichvegatv.mediaprobe.main", "com.manantra.immichvegatv.netprobe.main"):
             raise ValueError("Unexpected profiling target")
         self.component = component
         self.heap = heap

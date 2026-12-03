@@ -12,8 +12,8 @@ import time
 from run_native_lifecycle_probe import ROOT, MAIN, PROBE, SERIAL, LAUNCHER, command, device, state, until, stop, verify_identity
 from vega_https_probe_server import verify
 
-def preflight(dns=False):
-    ports = ("18790",) if dns else ("18783","18784","18785")
+def preflight(dns=False, curl_dns=False):
+    ports = () if curl_dns else ("18790",) if dns else ("18783","18784","18785")
     attached = command("vega", "exec", "vda", "devices").splitlines()
     if [line.split() for line in attached if line.strip() and not line.startswith("List of devices")] != [[SERIAL,"device"]]:
         raise RuntimeError("Require one disposable emulator")
@@ -26,9 +26,9 @@ def preflight(dns=False):
     for port in ports:
         if device("is-port-forwarded","--port",port,"--forward","false") != "false":
             raise RuntimeError("Existing mapping")
-    probe = ROOT / (".vega-local/CaresDnsProbe" if dns else ".vega-local/CaresNetworkProbe")
-    project_name = "caresdnsprobe" if dns else "caresnetworkprobe"
-    module = ROOT / (".vega-local/CaresDnsTransportProbe" if dns else ".vega-local/CaresTransportProbe")
+    probe = ROOT / (".vega-local/CaresCurlDnsProbe" if curl_dns else ".vega-local/CaresDnsProbe" if dns else ".vega-local/CaresNetworkProbe")
+    project_name = "carescurldnsprobe" if curl_dns else "caresdnsprobe" if dns else "caresnetworkprobe"
+    module = ROOT / (".vega-local/CaresCurlDnsTransportProbe" if curl_dns else ".vega-local/CaresDnsTransportProbe" if dns else ".vega-local/CaresTransportProbe")
     tls = ROOT / ".vega-local/cares-vega-tls"
     main = ROOT / ".vega-local/ImmichVegaTV/build/aarch64-release/immichvegatv_aarch64.vpkg"
     if not main.is_file():
@@ -43,7 +43,7 @@ def preflight(dns=False):
                 raise RuntimeError("Unexpected native library or credential asset")
             expected_certs = {"assets/immich-public-ca.pem", "assets/transport-probe-ca.pem",
                               "assets/transport-probe-wrong-ca.pem"}
-            if dns:
+            if dns or curl_dns:
                 expected_certs = set()
             if {line for line in contents if line.lower().endswith((".pem",".crt",".cer"))} != expected_certs:
                 raise RuntimeError("Unexpected certificate assets")
@@ -51,7 +51,7 @@ def preflight(dns=False):
             if "ABI validation passed" not in validation or "dlopen usage" in validation.lower():
                 raise RuntimeError("ABI check failed")
             members = [("manifest.toml","manifest.toml"),(lib,"module.so")]
-            if not dns:
+            if not dns and not curl_dns:
                 members += [("assets/immich-public-ca.pem","public.pem"),("assets/transport-probe-ca.pem","fixture.pem"),
                             ("assets/transport-probe-wrong-ca.pem","wrong.pem")]
             for member, filename in members:
@@ -61,7 +61,7 @@ def preflight(dns=False):
             verify_identity((root/"manifest.toml").read_text(), PROBE)
             if (root/"module.so").read_bytes() != (module/f"build/{arch}-release/lib/libImmichTransportProbe.so").read_bytes():
                 raise RuntimeError("Module bytes mismatch")
-            if not dns:
+            if not dns and not curl_dns:
                 command(sys.executable,str(ROOT/"scripts/stage-public-ca.py"),str(root/"public.pem"))
                 for asset, name in (("transport-probe-ca.pem","fixture.pem"),("transport-probe-wrong-ca.pem","wrong.pem")):
                     data = (root/name).read_bytes()
@@ -81,20 +81,35 @@ def verify_dns_logs(lines):
                     "DNS CANCELLED AND DESTROYED", "ALL PASS"]:
         raise ValueError("Unexpected DNS diagnostic event sequence")
 
-def run(output, dns=False):
-    main, probe, tls, required_ports = preflight(dns)
+def verify_curl_dns_logs(lines):
+    messages = []
+    for line in lines:
+        match = re.search(r"'CURL_DNS_PROBE', '([^']*)'", line)
+        if not match:
+            raise ValueError("Unexpected curl DNS diagnostic log format")
+        messages.append(match[1])
+    if len(messages)!=5 or messages[0]!="STARTED" or messages[-1]!="ALL PASS 3":
+        raise ValueError("Unexpected curl DNS diagnostic event sequence")
+    for i,message in enumerate(messages[1:4],1):
+        match = re.fullmatch(rf"PASS {i} (\d+)ms", message)
+        if not match or int(match[1])>=5000:
+            raise ValueError("Invalid curl DNS cancellation measurement")
+
+def run(output, dns=False, curl_dns=False):
+    main, probe, tls, required_ports = preflight(dns, curl_dns)
     output.mkdir(parents=True,exist_ok=False)
     fixture_log, device_log = output/"fixture.log", output/"device.log"
     fixture = stream = keypress = None
     ports = []
     attempted = False
     try:
-        with fixture_log.open("w") as out:
-            fixture_args = ([sys.executable,"-u",str(ROOT/"tests/vega_dns_tcp_fixture.py"),"serve"] if dns else
-                            [sys.executable,"-u",str(ROOT/"tests/vega_https_probe_server.py"),"serve",str(tls)])
-            fixture = subprocess.Popen(fixture_args,
-                                       stdout=out,stderr=subprocess.STDOUT,start_new_session=True)
-        until(lambda: fixture_log.read_text().startswith("READY\n"),5,"Fixture did not bind")
+        if not curl_dns:
+            with fixture_log.open("w") as out:
+                fixture_args = ([sys.executable,"-u",str(ROOT/"tests/vega_dns_tcp_fixture.py"),"serve"] if dns else
+                                [sys.executable,"-u",str(ROOT/"tests/vega_https_probe_server.py"),"serve",str(tls)])
+                fixture = subprocess.Popen(fixture_args,
+                                           stdout=out,stderr=subprocess.STDOUT,start_new_session=True)
+            until(lambda: fixture_log.read_text().startswith("READY\n"),5,"Fixture did not bind")
         for port in required_ports:
             device("start-port-forwarding","--port",port,"--forward","false")
             ports.append(port)
@@ -109,10 +124,19 @@ def run(output, dns=False):
             raise RuntimeError("Lost probe foreground")
         keypress = subprocess.Popen(["vega","exec","vda","shell","inputd-cli button_press KEY_ENTER"],
                                     stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
-        marker = "CARES_DNS_PROBE" if dns else "CARES_TRANSPORT_MATRIX"
+        marker = "CURL_DNS_PROBE" if curl_dns else "CARES_DNS_PROBE" if dns else "CARES_TRANSPORT_MATRIX"
         def events():
             return [line for line in device_log.read_text(errors="replace").splitlines()
                     if f"com.manantra.immichvegatv.netprobe[{pid}]" in line and marker in line]
+        if curl_dns:
+            until(lambda: any("'ALL PASS 3'" in line or "'FAIL " in line for line in events()),45,"No terminal curl DNS result",.2)
+            observed=events()
+            print("\n".join(observed),flush=True)
+            verify_curl_dns_logs(observed)
+            if state() != (pid,"VISIBLE"):
+                raise RuntimeError("Probe lost foreground during curl DNS control")
+            print("PASS: three libcurl UDP DNS cancel/recovery pairs",flush=True)
+            return
         if dns:
             until(lambda: '"event": "stall"' in fixture_log.read_text(),8,"No actual stalled DNS query")
             print(device("launch-app","--appName",LAUNCHER),flush=True)
@@ -162,6 +186,8 @@ def run(output, dns=False):
 if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output",type=Path)
-    parser.add_argument("--dns",action="store_true")
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument("--dns",action="store_true")
+    mode.add_argument("--curl-dns",action="store_true")
     args=parser.parse_args()
-    run(args.output.resolve(),args.dns)
+    run(args.output.resolve(),args.dns,args.curl_dns)

@@ -945,3 +945,148 @@ OS-wide descriptor/thread trace. Platform-specific resolver selection,
 mDNS and physical hardware remain unverified. Do not infer production
 readiness or use a fixed DNS override in the main app. No production
 dependency, system DNS, trust policy or live-login gate changed.
+
+## Integrated libcurl UDP DNS cancellation — December 3, 2026
+
+The public curl CURLOPT_DNS_SERVERS option can select a resolver for
+an individual request, but does not provide a public force-TCP switch
+for its internal c-ares channel. The documented Vega TCP reverse
+mapping cannot forward UDP. Rather than patching libcurl's internals,
+changing the system resolver, or directing traffic to a public DNS
+service, the disposable CurlDnsProbe helper binds an ephemeral UDP
+socket on loopback inside the diagnostic process. Its separate
+fixture thread accepts only a fixed A question for the synthetic
+stall.lab.invalid. or immich.lab.invalid. name, never forwards a
+query, and is joined before the result is reported. The diagnostic
+uses CURLOPT_DNS_SERVERS with that loopback port and rejects every
+actual connection using CURLOPT_OPENSOCKETFUNCTION. It sends no
+HTTP request, key, or TLS traffic; no trust-verification option is
+disabled. No port mappings or real DNS names are needed.
+
+Public interfaces used:
+- https://curl.se/libcurl/c/CURLOPT_DNS_SERVERS.html
+- https://curl.se/libcurl/c/curl_multi_remove_handle.html
+- https://curl.se/libcurl/c/curl_multi_poll.html
+- https://curl.se/libcurl/c/libcurl-multi.html
+- https://developer.amazon.com/docs/vega/latest/vda-tools
+
+A host comparison builds the exact pinned curl 8.23.0 archive
+against the previously isolated static c-ares 1.34.9 host prefix,
+using the existing host OpenSSL 3.6.2 installation. This is not
+the Vega OpenSSL build or an installation of a new host dependency.
+
+```bash
+base="$PWD/.vega-local/cares-evaluation"
+# Fresh host evaluation directory only.
+test ! -e "$base/curl-host-dns"
+mkdir "$base/curl-host-dns"
+printf '%s  %s\n' 8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5 \
+  .vega-local/transport-upstream/curl-8.23.0.tar.xz | shasum -a 256 -c
+tar -xf .vega-local/transport-upstream/curl-8.23.0.tar.xz -C "$base/curl-host-dns"
+cmake -S "$base/curl-host-dns/curl-8.23.0" -B "$base/curl-host-dns/build" \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$base/curl-host-dns/prefix" \
+  -DBUILD_CURL_EXE=OFF -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_LIBS=ON -DBUILD_TESTING=OFF \
+  -DBUILD_LIBCURL_DOCS=OFF -DBUILD_MISC_DOCS=OFF \
+  -DENABLE_ARES=ON -DENABLE_THREADED_RESOLVER=OFF -DCARES_USE_STATIC_LIBS=ON \
+  "-DCARES_INCLUDE_DIR=$base/host-prefix/include" "-DCARES_LIBRARY=$base/host-prefix/lib/libcares.a" \
+  -DCURL_USE_OPENSSL=ON -DOPENSSL_ROOT_DIR=/opt/homebrew/opt/openssl@3 \
+  -DCURL_USE_LIBPSL=OFF -DUSE_LIBIDN2=OFF -DCURL_ZLIB=OFF -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF \
+  -DUSE_NGHTTP2=OFF -DCURL_USE_LIBSSH2=OFF -DCURL_USE_LIBSSH=OFF \
+  -DCURL_DISABLE_PROXY=ON -DCURL_DISABLE_NETRC=ON -DCURL_DISABLE_COOKIES=ON
+cmake --build "$base/curl-host-dns/build" --parallel 4
+cmake --install "$base/curl-host-dns/build"
+bash scripts/test-cares-curl-dns.sh "$base/curl-host-dns/prefix" "$base/host-prefix" /opt/homebrew/opt/openssl@3
+```
+
+The initial easy-interface test failed: its expected immediate
+callback cancellation did not occur, and the fixture observed a
+repeated stalled query. Enhanced diagnostics returned curl code 28
+(timeout), two received queries before the first fixture version
+stopped on a duplicate, and 8000 ms elapsed. A dedicated baseline
+then permitted bounded repeated questions for the same stalled
+name, never answered them, and reported curl=28, progress_aborts=0,
+queries=3 and elapsed_ms=8005. This demonstrates that the existing
+progress-callback approach did not promptly cancel this real DNS
+lookup in the tested host configuration. The baseline is an
+observation, not a requirement that every environment time out.
+
+The alternative uses the public libcurl multi interface, owned by
+the driving thread. It checks the atomic fixture cancellation flag
+around curl_multi_poll (25 ms maximum requested wait), removes the
+active easy handle outside callbacks, then cleans the easy and
+multi handles. The fixture marks cancellation only after observing
+the actual unanswered DNS question. The test requires active removal,
+one observed question, zero replies and zero connection attempts,
+not a timeout or a manufactured CURLE_ABORTED_BY_CALLBACK result.
+A fresh request receives a positive DNS answer and must deliver
+127.0.0.1:443 to the socket-open callback, which deliberately
+refuses the connection. Expected recovery code is CURLE_COULDNT_CONNECT,
+not successful HTTPS. Three host cancel/recovery pairs passed,
+with 27, 26 and 26 ms between the fixture's query observation and
+completion of the cancellation path including fixture joining.
+
+Use a separate generated Vega project from the preceding staged
+CaresDnsTransportProbe 0.0.8. The first easy-only diagnostic version
+0.0.9 was built for all three architectures but not installed;
+the final tested multi diagnostic version is 0.0.10. Preserve the
+earlier archives. To reproduce the final source in a fresh directory:
+
+```bash
+python3 scripts/stage-vega-curl-dns-probe.py
+(
+  cd .vega-local/CaresCurlDnsTransportProbe
+  npm ci --no-audit --no-fund
+  npm version 0.0.10 --no-git-tag-version
+  vega build -b Release \
+    --cmakeFlags="-DIMMICH_TRANSPORT_SOURCES=$(cd ../transport-upstream && pwd)" \
+    --cmakeFlags="-DIMMICH_CARES_ARCHIVE=$(cd ../cares-evaluation && pwd)/c-ares-1.34.9.tar.gz" \
+    --cmakeFlags=-DIMMICH_OPENSSL_NO_DSO=ON
+  npm run build:js
+  npm pack --ignore-scripts --pack-destination ../transport-module-package
+)
+vega project generate --template helloWorld --name CaresCurlDnsProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/CaresCurlDnsProbe
+(
+  cd .vega-local/CaresCurlDnsProbe
+  cp ../../tests/NativeCurlDnsProbe.tsx NativeModuleCheck.tsx
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransportprobe-0.0.10.tgz
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release
+)
+python3 tests/run_cares_vega_probe.py .vega-local/cares-curl-dns-multi-new --curl-dns
+```
+
+All three final native and consumer release builds passed, including
+the strict loader-import check, SDK typecheck, VPT validation,
+distinct package identity, exact embedded native library comparison,
+and absence of certificate/key assets. ARM64 VVD PID 14428 reported
+STARTED at 13:23:16.262188, PASS 1 26ms, PASS 2 51ms, PASS 3 25ms,
+and ALL PASS 3 at 13:23:16.423299. The driver exited zero, with the
+same visible probe PID throughout. Each reported value includes
+per-request cleanup and fixture join; it is not an exclusive DNS
+socket cleanup measurement. The test owns its local fixture thread
+and UDP socket but does not independently trace OS descriptors or
+all c-ares global state. The separate probe was uninstalled, the
+scoped log stream stopped and unchanged main app restored and
+confirmed VISIBLE (PID 14972). No mapping was needed or created.
+All 18 related Python verifier cases and 66 TypeScript cases passed.
+The added log verifier runs through the existing CI test file.
+
+This result demonstrates actual integrated c-ares/libcurl UDP DNS
+cancellation via the multi interface on the ARM64 simulated device,
+and a controlled resolution after cancellation. Unlike the prior
+TCP fixture, the UDP fixture is in the same process, and the
+cancellation is initiated by the fixture rather than app background.
+No claim of a successful HTTPS response is made for this test.
+The previous 48-case HTTPS matrix separately covers the existing
+easy-based candidate. A production migration still requires a
+multi-driven HTTPS implementation to pass that security matrix,
+host/target cancellation and failure-path tests, actual background
+and managed-worker shutdown tests. The SDK module destruction
+contract, platform DNS/mDNS compatibility, real Immich server,
+hardware and licensing gates remain open. No production transport
+code or dependency, trust policy, live-login gate or system resolver
+has changed.

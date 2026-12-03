@@ -1487,3 +1487,91 @@ events, then validate the JS queue adapter and module lifecycle.
 Synchronous join is still an evaluation choice, not a proven general
 production lifecycle contract. No production login or real-server
 validation was performed.
+
+### Owned session lifecycle — separate Vega TurboModule
+
+The disposable ManagedSessionProbe composes the unchanged host-tested
+ManagedSession candidate, the actual Session policy, the tested multi
+HTTPS driver and pinned c-ares/libcurl dependencies. SDK codegen
+generates synchronous control methods. The worker never owns an SDK
+Promise or runtime object. The probe opens only a fixed loopback
+origin with a synthetic credential and GET requests; the injected
+transport checks the origin, credential and two allowed test paths
+before using its isolated fixture CA. The production CA and
+authentication configuration are not modified.
+
+The probe checks invalid endpoint and token rejection, single-slot
+admission and a pending response before closing the session on the
+actual background event. It then verifies invalidation of the old
+token and request. After a same-PID warm return it opens a fresh
+session, reuses immich-1 and confirms the old token cannot take,
+cancel or close the new request. The exact recovery response and
+reused-ID rejection are required. The independent host fixture
+observes the authenticated partial response and peer closure before
+warm return, then verifies one successful authenticated recovery
+request without cookies. The extended harness also checks the
+background session-close log and the actual LCM state before return.
+
+Reproduce from the previously verified 0.0.12 module:
+```bash
+python3 scripts/stage-vega-managed-session-probe.py
+(
+  cd .vega-local/CaresManagedSessionTransportProbe
+  npm ci --no-audit --no-fund
+  npm run kepler-codegen
+  cp ../../tests/cares-vega/ManagedSessionProbe.h kepler/turbo-modules/ImmichTransportProbe.h
+  cp ../../tests/cares-vega/ManagedSessionProbe.cpp kepler/turbo-modules/ImmichTransportProbe.cpp
+  cp ../../tests/cares-vega/{ManagedWorker,ManagedSession}.h kepler/turbo-modules/
+  npm version 0.0.14 --no-git-tag-version
+  vega build -b Release \
+    --cmakeFlags="-DIMMICH_TRANSPORT_SOURCES=$(cd ../transport-upstream && pwd)" \
+    --cmakeFlags="-DIMMICH_CARES_ARCHIVE=$(cd ../cares-evaluation && pwd)/c-ares-1.34.9.tar.gz" \
+    --cmakeFlags=-DIMMICH_OPENSSL_NO_DSO=ON
+  npm run build:js
+  npm pack --ignore-scripts --pack-destination ../transport-module-package
+)
+vega project generate --template helloWorld --name CaresManagedSessionProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/CaresManagedSessionProbe
+python3 tests/vega_https_probe_server.py prepare .vega-local/cares-managed-session-tls
+(
+  cd .vega-local/CaresManagedSessionProbe
+  mkdir -p assets
+  cp ../cares-managed-session-tls/server.pem assets/transport-probe-ca.pem
+  cp ../../tests/NativeManagedSessionProbe.tsx NativeModuleCheck.tsx
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  # Only in the disposable consumer, set metro.config.js's config to
+  # {resolver: {useWatchman: false}} as in the previous probes.
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransportprobe-0.0.14.tgz
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release -- --reset-cache
+)
+python3 tests/run_native_lifecycle_probe.py .vega-local/cares-managed-session-background-new --managed-session
+```
+
+All seven lifecycle verifier tests, two DNS verifier tests, five
+response-fixture tests and 66 TypeScript regressions passed locally.
+
+The native release build, SDK typecheck, all three consumer builds,
+VPT package validation and module/isolated CA identity checks passed.
+The dynamic-loader import check passed for all three architectures
+(with the SDK's dladdr introspection import reported separately).
+The ARM64 VVD run succeeded: PID 26386 reported REQUEST STARTED
+at 14:42:03.636428, SESSION CLOSED background 9ms at
+14:42:04.426414 and ALL PASS at 14:42:06.294650. The harness
+confirmed the same PID NOT_VISIBLE and then VISIBLE, with the
+closure log and independent peer end observed before warm return.
+The local fixture sent 1024 of 65536 declared bytes and observed
+peer closure 0.784 seconds after the partial write; one recovery
+request followed with the synthetic credential and no cookies.
+Exit code was zero; the diagnostic was uninstalled and the main
+app PID 27102 was restored and confirmed VISIBLE.
+
+The 9 ms measures synchronous session close in this particular
+simulation, not a hardware guarantee or SDK module-unload proof.
+No production module, live-login gate, system resolver or trust
+policy changed. The disposable consumer uses the documented Metro
+useWatchman=false setting. Next: test a JS queue adapter with the
+Promise-free start/take/cancel/close contract, before integrating
+this candidate in the actual app.

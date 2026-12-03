@@ -35,6 +35,16 @@ class LifecycleVerifierTest(unittest.TestCase):
             with self.subTest(messages=bad), self.assertRaises(ValueError):
                 verify_events(logs(bad),managed=True)
 
+    def test_managed_session_log(self):
+        good=["REQUEST STARTED","SESSION CLOSED background 25ms","ALL PASS"]
+        verify_events(logs(good),managed_session=True)
+        for bad in (good[:-1], list(reversed(good)), good+["FAIL unexpected"],
+                    [good[0],"WORKER DESTROYED background 25ms",good[2]],
+                    [good[0],"SESSION CLOSED background 1000ms",good[2]],
+                    [good[0],"SESSION CLOSED inactive 25ms",good[2]]):
+            with self.subTest(messages=bad), self.assertRaises(ValueError):
+                verify_events(logs(bad),managed_session=True)
+
     def test_diagnostic_identity_is_not_main(self):
         manifest = """
 [package]

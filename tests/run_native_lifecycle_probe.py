@@ -74,7 +74,7 @@ def verify_fixture(path):
         raise ValueError("Unexpected handshake observations")
     print("PASS: one terminated TLS handshake; no synthetic key", flush=True)
 
-def verify_events(lines, response=False, managed=False):
+def verify_events(lines, response=False, managed=False, managed_session=False):
     messages = []
     for line in lines:
         match = re.search(r"'IMMICH_LIFECYCLE_PROBE', '([^']*)'", line)
@@ -83,10 +83,11 @@ def verify_events(lines, response=False, managed=False):
         messages.append(match[1])
     if messages[:1] == ["READY"]:
         messages = messages[1:]
-    if managed:
+    if managed or managed_session:
         if len(messages)!=3 or messages[0]!="REQUEST STARTED" or messages[-1]!="ALL PASS":
             raise ValueError("Unexpected owned-worker events")
-        match=re.fullmatch(r"WORKER DESTROYED background (\d+)ms",messages[1])
+        prefix="SESSION CLOSED" if managed_session else "WORKER DESTROYED"
+        match=re.fullmatch(prefix+r" background (\d+)ms",messages[1])
         if not match or int(match[1])>=1000:
             raise ValueError("Missing or slow worker destruction")
         return
@@ -137,16 +138,19 @@ def verify_session_packages(main_pkg, probe_pkg):
                 raise ValueError("Native module differs from main app")
             print(f"PASS: {arch} package identities, identical session module and isolated CA assets", flush=True)
 
-def verify_managed_packages():
-    project=ROOT/".vega-local/CaresManagedProbe"
-    module=ROOT/".vega-local/CaresManagedTransportProbe"
-    cert=(ROOT/".vega-local/cares-managed-tls/server.pem").read_bytes()
+def verify_managed_packages(managed_session=False):
+    project_name="CaresManagedSessionProbe" if managed_session else "CaresManagedProbe"
+    module_name="CaresManagedSessionTransportProbe" if managed_session else "CaresManagedTransportProbe"
+    tls_name="cares-managed-session-tls" if managed_session else "cares-managed-tls"
+    project=ROOT/".vega-local"/project_name
+    module=ROOT/".vega-local"/module_name
+    cert=(ROOT/".vega-local"/tls_name/"server.pem").read_bytes()
     if cert.count(b"-----BEGIN CERTIFICATE-----")!=1 or cert.count(b"-----END CERTIFICATE-----")!=1 or b"PRIVATE KEY" in cert:
         raise ValueError("Unexpected fixture certificate")
     with tempfile.TemporaryDirectory() as tmp:
         root=Path(tmp)
         for arch in ("aarch64","armv7","x86_64"):
-            pkg=project/f"build/{arch}-release/caresmanagedprobe_{arch}.vpkg"
+            pkg=project/f"build/{arch}-release/{project_name.lower()}_{arch}.vpkg"
             lib=f"lib/{arch}/libImmichTransportProbe.so"
             asset="assets/transport-probe-ca.pem"
             validation=command("vega","exec","vpt","validate",str(pkg),timeout=45)
@@ -208,7 +212,8 @@ def terminate_during_response(fixture_log, initial_pid):
     # Logs can be dropped on process death; they are evidence, not a destructor trace.
     print("PASS: process termination controls; module destructor not independently observed", flush=True)
 
-def run(output, response=False, session_response=False, terminate=False, managed=False):
+def run(output, response=False, session_response=False, terminate=False, managed=False, managed_session=False):
+    managed = managed or managed_session
     if terminate:
         session_response = True
     port = "18786" if response or session_response or managed else PORT
@@ -236,15 +241,17 @@ def run(output, response=False, session_response=False, terminate=False, managed
         fixture_command = [sys.executable, "-u", str(ROOT / "tests/vega_response_cancel_fixture.py"),
                            "serve", str(ROOT / ".vega-local/session-response-tls")]
     if managed:
-        probe_pkg=ROOT/".vega-local/CaresManagedProbe/build/aarch64-release/caresmanagedprobe_aarch64.vpkg"
+        project="CaresManagedSessionProbe" if managed_session else "CaresManagedProbe"
+        tls="cares-managed-session-tls" if managed_session else "cares-managed-tls"
+        probe_pkg=ROOT/".vega-local"/project/f"build/aarch64-release/{project.lower()}_aarch64.vpkg"
         fixture_command=[sys.executable,"-u",str(ROOT/"tests/vega_response_cancel_fixture.py"),
-                         "serve",str(ROOT/".vega-local/cares-managed-tls")]
+                         "serve",str(ROOT/".vega-local"/tls)]
     if not main_pkg.is_file() or not probe_pkg.is_file():
         raise RuntimeError("Required local release package missing")
     if session_response:
         verify_session_packages(main_pkg, probe_pkg)
     if managed:
-        verify_managed_packages()
+        verify_managed_packages(managed_session)
     output.mkdir(parents=True, exist_ok=False)
     fixture_log = output / "fixture.log"
     log = output / "device.log"
@@ -292,6 +299,9 @@ def run(output, response=False, session_response=False, terminate=False, managed
         print("PASS: same PID background", flush=True)
         if managed:
             until(lambda: '"event": "closed"' in fixture_log.read_text(),5,"No peer end before warm return",.1)
+            if managed_session:
+                until(lambda: any("'SESSION CLOSED background " in line for line in events()),
+                      5,"No session closure before warm return",.1)
             if state()!=(pid,"NOT_VISIBLE"):
                 raise RuntimeError("Probe lost background before peer end")
         else:
@@ -303,7 +313,7 @@ def run(output, response=False, session_response=False, terminate=False, managed
               20, "No terminal probe result", .2)
         observed = events()
         print("\n".join(observed), flush=True)
-        verify_events(observed, response, managed)
+        verify_events(observed, response, managed, managed_session)
         if response or session_response or managed:
             from vega_response_cancel_fixture import verify
             verify(fixture_log)
@@ -345,5 +355,6 @@ if __name__ == "__main__":
     mode.add_argument("--session-response", action="store_true")
     mode.add_argument("--terminate", action="store_true")
     mode.add_argument("--managed", action="store_true")
+    mode.add_argument("--managed-session", action="store_true")
     args = parser.parse_args()
-    run(args.output.resolve(), args.response, args.session_response, args.terminate, args.managed)
+    run(args.output.resolve(), args.response, args.session_response, args.terminate, args.managed, args.managed_session)

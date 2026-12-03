@@ -3,7 +3,8 @@ import React, {useEffect, useRef, useState} from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {createPreferenceStore, DEFAULT_PREFERENCES} from './ui/preferences';
 import type {Preferences} from './ui/preferences';
-import {ActivityIndicator, AppState, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
+import {useKeplerAppStateManager} from '@amazon-devices/react-native-kepler';
+import {ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import {ImmichClient, ImmichError} from './immich/client';
 import type {Album, Photo, Person, ViewerImage, VideoAsset} from './immich/client';
 import {ConnectionSlot} from './immich/connectionSlot';
@@ -129,6 +130,10 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   const [page, setPage] = useState(0);
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
+  // Vega's public component-specific lifecycle API (RN 0.83).
+  const appStateManager = useKeplerAppStateManager();
+  const foreground = useRef(appStateManager.getCurrentState() === 'active');
+  const [isForeground, setIsForeground] = useState(foreground.current);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<keyof Copy | null>(null);
@@ -199,13 +204,14 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   }, [screen, photos, range.start, range.end]);
 
   useEffect(() => {
-    if (screen !== 'preview' || !playing || !ready || photos.length < 2) return;
+    if (screen !== 'preview' || !playing || !ready || !isForeground || photos.length < 2) return;
     const timer = setTimeout(() => {
+      if (!foreground.current) return;
       setReady(false);
       setIndex(previous => stepPhoto(previous, photos.length, 1));
     }, seconds * 1000);
     return () => clearTimeout(timer);
-  }, [screen, playing, ready, seconds, index, photos.length]);
+  }, [screen, playing, ready, seconds, index, photos.length, isForeground]);
 
   const run = async (work: (active: () => boolean) => Promise<void>) => {
     const current = ++generation.current;
@@ -248,18 +254,24 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   const disconnectRef = useRef(disconnect);
   disconnectRef.current = disconnect;
   useEffect(() => {
-    const subscription = AppState.addEventListener('change', state => {
-      if (state === 'background' || state === 'inactive') {
-        setKey('');
+    const updateLifecycle = (state: unknown) => {
+      // Only a confirmed active component may play a slideshow.
+      foreground.current = state === 'active';
+      setIsForeground(foreground.current);
+      if (!foreground.current) {
+        setPlaying(false); setKey('');
         if (connections.hasLiveConnection) disconnectRef.current();
       }
-    });
-    return () => {
-      subscription.remove();
-      generation.current++;
-      session.current = null;
-      connections.clear();
     };
+    const subscription = appStateManager.addEventListener('change', updateLifecycle);
+    updateLifecycle(appStateManager.getCurrentState());
+    return () => subscription.remove();
+  // The documented manager is bound to this mounted interactive component.
+  }, [connections]);
+  useEffect(() => () => {
+    generation.current++;
+    session.current = null;
+    connections.clear();
   }, [connections]);
 
   const connect = (demo = false) => run(async active => {
@@ -330,7 +342,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   });
   const openPhoto = (i: number, auto = false) => {
     if (!photos[i]) return;
-    setIndex(i); setReady(false); setPlaying(auto && photos.length > 1); setScreen('preview');
+    setIndex(i); setReady(false); setPlaying(auto && foreground.current && photos.length > 1); setScreen('preview');
   };
   const move = (delta: number) => {
     const next = stepPhoto(index, photos.length, delta);
@@ -452,10 +464,11 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
         <Text style={styles.muted}>{copy.photoCount}: {photos.length} · {copy.page} {galleryPage(range.start, photos.length) + 1}</Text>
       </View>
       {photos.length > 0 && <View style={styles.controls}>
-        <Action label={copy.slideshow} onPress={() => openPhoto(range.start, true)} disabled={busy || photos.length < 2}/>
-        <Action label={copy.interval + ': ' + seconds + ' ' + copy.seconds}
+        <Action testID="start-slideshow" label={copy.slideshow} onPress={() => openPhoto(range.start, true)} disabled={busy || !isForeground || photos.length < 2}/>
+        <Action testID={`slide-duration-${seconds}`} label={copy.interval + ': ' + seconds + ' ' + copy.seconds}
           onPress={cycleSeconds} disabled={!preferencesReady}/>
       </View>}
+      {nextPage !== null && photos.length > 0 && <Text style={styles.muted}>{copy.slideshowLoadedOnly}</Text>}
       {/* Pagination stays above the grid: remote users must not hunt below the fold. */}
       {(range.start > 0 || range.end < photos.length || nextPage !== null) && <View style={styles.controls}>
         {range.start > 0 && <Action label={copy.previousPage} onPress={() => setPage(p => p - 1)} disabled={busy}/>}
@@ -473,11 +486,16 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       <Viewer key={photo.id} client={session.current.client} photo={photo} copy={copy}
         onReady={() => setReady(true)} onFailed={() => {setReady(false); setPlaying(false);}}/>
       <Text testID={`viewer-position-${index+1}`} style={styles.body} numberOfLines={1}>{copy.photoPosition} {index + 1}/{photos.length} · {photo.originalFileName} · {copy.preview}</Text>
+      <Text testID={playing ? "slideshow-playing" : "slideshow-paused"} style={styles.muted}>
+        {playing ? copy.slideshowRunning : copy.slideshowStopped} · {seconds} {copy.seconds}
+      </Text>
       <View style={styles.controls}>
         <Action testID="previous-photo" label={copy.previous} onPress={() => move(-1)} disabled={photos.length < 2}/>
-        <Action label={playing ? copy.pause : copy.resume} first onPress={() => setPlaying(p => !p)} disabled={photos.length < 2 || !ready}/>
-        <Action testID="next-photo" label={copy.next} onPress={() => move(1)} disabled={photos.length < 2}/>
-        <Action testID="return-gallery" label={copy.returnGallery} onPress={back}/>
+        <Action testID="slideshow-toggle" label={playing ? copy.pause : copy.resume}
+          onPress={() => setPlaying(p => !p && foreground.current)} disabled={!isForeground || photos.length < 2 || (!playing && !ready)}/>
+        {/* Prefer a control that is enabled even while the viewer image loads. */}
+        <Action testID="next-photo" label={copy.next} first={photos.length > 1} onPress={() => move(1)} disabled={photos.length < 2}/>
+        <Action testID="return-gallery" label={copy.returnGallery} first={photos.length < 2} onPress={back}/>
       </View>
     </View>}
   </View>;

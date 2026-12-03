@@ -35,6 +35,13 @@ for attempt in {1..30}; do
   sleep 2
 done
 [[ "$ready" == 1 ]] || { echo "Appium server did not become ready" >&2; tail -n 40 "$scratch/appium.log"; exit 1; }
+# Fail early if another development package displaced the intended app.
+vega device info | jq -e '.simulated == true and .profile == "tv"' >/dev/null
+vega device installed-apps | grep -Fx 'com.manantra.immichvegatv.main' >/dev/null
+# Start a fresh component without clearing its stored language or interval.
+if vega device running-apps | grep -Fx 'com.manantra.immichvegatv.main' >/dev/null; then
+  vega device terminate-app --appName com.manantra.immichvegatv.main
+fi
 vega exec vda shell "touch /tmp/automation-toolkit.enable"
 if ! timeout 180 "$scratch/python/bin/python" -u "$root/tests/vvd-offline-ui-v2.py"; then
   echo "Offline UI scenario failed; last Appium diagnostics:" >&2

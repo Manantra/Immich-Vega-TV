@@ -6,6 +6,7 @@ import base64
 import os
 from pathlib import Path
 import struct
+import time
 
 from appium import webdriver
 from appium.options.common import AppiumOptions
@@ -16,6 +17,8 @@ COMPONENT = "com.manantra.immichvegatv.main"
 SCREENSHOTS = Path(os.environ.get("IMMICH_UI_SCREENSHOTS", "ui-screenshots"))
 
 def screenshot(driver, name):
+    if os.environ.get("IMMICH_UI_NO_SCREENSHOTS") == "1":
+        return
     # Only use on the offline synthetic test device; never upload private photos.
     data = base64.b64decode(driver.get_screenshot_as_base64(), validate=True)
     if len(data) < 33 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
@@ -51,59 +54,130 @@ def run(driver):
             return False
         return wait.until(find, message=f"Expected visible element: {test_id}")
 
-    def click(test_id):
-        visible(test_id, enabled=True).click()
-
     def key(code):
         driver.execute_script("jsonrpc: injectInputKeyEvent", [
             {"inputKeyEvent": str(code), "holdDuration": 100}
         ])
 
+    # Use real remote focus, never coordinate-based element.click().
+    # https://developer.amazon.com/docs/vega/2.0/appium-commands
+    def focus(test_id, directions=()):
+        target = visible(test_id, enabled=True)
+        for code in (None, *directions):
+            if code is not None:
+                key(code)
+            # Give the native focus transaction time to settle.
+            time.sleep(0.25)
+            target = visible(test_id, enabled=True)
+            if str(target.get_attribute("UiObject:focused")).lower() == "true":
+                return
+        try:
+            focused = driver.find_elements("UiSelector", json.dumps({"args": {"focused": True}}))
+            print("Current focus IDs:", [item.get_attribute("UiObject:test-id") for item in focused], flush=True)
+        except WebDriverException as error:
+            print("Focus diagnostics unavailable:", type(error).__name__, flush=True)
+        raise AssertionError(f"Remote focus could not reach {test_id}")
+
+    def click(test_id, directions=()):
+        focus(test_id, directions)
+        key(96)
+
     # Fresh installation; the demo button has preferred TV focus.
     visible("open-demo", enabled=True)
     screenshot(driver, "01-start")
-    key(96)
+    click("open-demo")
     visible("library-heading")
+    print("PASS: opened offline library via remote select", flush=True)
     screenshot(driver, "02-library")
-    click("open-timeline")
-    visible("photo-card-0")
-    visible("photo-card-1")
-    click("load-more-photos")
-    visible("photo-card-2")
-    screenshot(driver, "03-timeline")
-    print("PASS: offline library and third synthetic photo after pagination")
+    scenario = os.environ.get("IMMICH_UI_SCENARIO", "full")
+    if scenario not in ("full", "slideshow"):
+        raise ValueError("Unknown offline UI scenario")
+    if scenario == "full":
+        # The timeline has preferred remote focus. Enter through the actual D-pad.
+        click("open-timeline")
+        visible("gallery-heading")
+        visible("photo-card-0")
+        visible("photo-card-1")
+        click("load-more-photos", (103, 105, 106))
+        visible("photo-card-2")
+        screenshot(driver, "03-timeline")
+        print("PASS: offline library and third synthetic photo after pagination")
 
-    click("photo-card-0")
-    visible("viewer-position-1")
-    visible("viewer-image-ready")
-    screenshot(driver, "04-first-photo")
-    click("next-photo")
-    visible("viewer-position-2")
-    visible("viewer-image-ready")
-    screenshot(driver, "05-next-photo")
-    click("previous-photo")
-    visible("viewer-position-1")
-    visible("viewer-image-ready")
-    print("PASS: photo loading and next/previous position changes")
+        click("photo-card-0", (105, 105, 108, 105, 105))
+        visible("viewer-position-1")
+        visible("viewer-image-ready")
+        screenshot(driver, "04-first-photo")
+        click("next-photo", (108, 106, 106))
+        visible("viewer-position-2")
+        visible("viewer-image-ready")
+        screenshot(driver, "05-next-photo")
+        click("previous-photo", (105, 105))
+        visible("viewer-position-1")
+        visible("viewer-image-ready")
+        print("PASS: photo loading and next/previous position changes")
 
-    key(158)
-    visible("gallery-heading")
-    visible("photo-card-2")
-    key(158)
-    visible("library-heading")
-    click("open-favorites")
+        key(158)
+        visible("gallery-heading")
+        visible("photo-card-2")
+        key(158)
+        visible("library-heading")
+    click("open-favorites", (106,))
     visible("photo-card-0")
     visible("photo-card-1")
     screenshot(driver, "06-favorites")
-    # Verify a favorite can be opened, not just that the cards exist.
-    click("photo-card-1")
+    # Two synthetic favorites: check auto advance, pause, wrap, and manual return.
+    # Do not change any stored preferences: read the actual interval.
+    duration = None
+    for seconds in (5, 10, 15):
+        try:
+            candidate = driver.find_element("UiSelector", json.dumps({"args": {"test_id": f"slide-duration-{seconds}"}}))
+        except WebDriverException as error:
+            if "No element found using the selector UiSelector" in str(error):
+                continue
+            raise
+        if candidate.is_displayed():
+            duration = seconds
+            break
+    assert duration in (5, 10, 15), "Missing slideshow duration"
+    print(f"Slideshow interval: {duration}s", flush=True)
+    click("start-slideshow", (103, 105))
+    visible("slideshow-playing")
+    visible("viewer-position-1")
+    visible("viewer-image-ready")
+    print("PASS: slideshow started and first image rendered", flush=True)
     visible("viewer-position-2")
     visible("viewer-image-ready")
+    print("PASS: slideshow auto-advanced", flush=True)
+    click("slideshow-toggle", (105, 106))
+    visible("slideshow-paused")
+    deadline = time.monotonic() + duration + 1
+    while time.monotonic() < deadline:
+        element = driver.find_element("UiSelector", json.dumps({"args": {"test_id": "viewer-position-2"}}))
+        assert element.is_displayed(), "Paused slideshow changed position"
+        time.sleep(0.5)
+    screenshot(driver, "07-slideshow-paused")
+    click("slideshow-toggle", (105, 106))
+    visible("slideshow-playing")
+    visible("viewer-position-1")
+    visible("viewer-image-ready")
+    click("slideshow-toggle", (105, 106))
+    visible("slideshow-paused")
+    screenshot(driver, "08-slideshow-wrapped")
+    key(158)
+    visible("gallery-heading")
+    print("PASS: slideshow timed advance, pause beyond selected interval, resume and wrap")
+    if scenario == "slideshow":
+        return
+    # Verify a favorite can be opened, not just that the cards exist.
+    click("photo-card-1", (106,))
+    visible("viewer-position-2")
+    visible("viewer-image-ready")
+    visible("slideshow-paused")
     key(158)
     visible("gallery-heading")
     key(158)
     visible("library-heading")
-    click("disconnect")
+    click("disconnect", (103, 106, 106, 106, 106))
     visible("open-demo")
     print("PASS: favorites viewer, remote Back and disconnect")
 
@@ -119,6 +193,7 @@ if __name__ == "__main__":
     try:
         run(driver)
     except Exception:
+        print("UI scenario failed", flush=True)
         try:
             screenshot(driver, "99-failure")
         except Exception as capture_error:

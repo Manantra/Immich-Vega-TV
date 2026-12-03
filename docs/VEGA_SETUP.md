@@ -104,3 +104,49 @@ The all-target Release build completed successfully on the Mac (armv7, aarch64, 
 ## Pinned native HTTP/TLS library diagnostic (2026-12-03)
 
 The staged native TurboModule consumer now passes the actual runtime version checks for libcurl 8.23.0 and OpenSSL 3.5.10 on the M4 VVD. See [native transport diagnostic](../native/transport/README.md) for reproduction and limitations. The prior startup ANR is not conclusively diagnosed. This supersedes the earlier statement that the TLS library has not been selected or built for the diagnostic, not the release-blocking network requirements. No HTTP request, TLS trust source, secure storage or live login is verified by this experiment.
+
+## Offline slideshow and remote focus verification (2026-12-03)
+
+The viewer now exposes its running/paused state and current display interval,
+allows pause during image loading, and prefers an enabled navigation control
+when mounting the viewer. A gallery with more unloaded server pages explicitly
+states that its slideshow only includes the currently loaded photos.
+
+The component-specific public Vega lifecycle hook useKeplerAppStateManager
+replaces generic React Native AppState in the main app. Only the active
+component may run the slideshow. Leaving that state stops playback and clears
+live connection state; it must not automatically resume on return. The actual
+background-event delivery and native teardown remain unverified.
+
+The disposable VegaSlideshowLifecycleProbe.tsx verified foreground JavaScript
+timers at 1, 5, 10 and 15 seconds on ARM64 VVD. The first Enter was too early
+to start the test; the subsequent Enter produced all four timer log entries
+with the component state active. A Home injection did not produce an observed
+background callback, so that part is inconclusive. The diagnostic was removed.
+
+The Appium scenario now uses D-pad inputs with target focus verification rather
+than coordinate-based clicks. Earlier runs had a hanging screenshot request,
+missed clicks and intermittently unavailable screens. Switching to the
+diagnostic app also displaced the main app on this VVD. Reinstall the actual
+main app using vega run-app before testing it again. The runner now checks for
+a simulated TV device and the installed main component and terminates an
+existing main-app process before the driver activates it. No saved language or
+interval preference is cleared.
+
+For the focused test and full scenario, respectively:
+
+```bash
+IMMICH_UI_SCENARIO=slideshow IMMICH_UI_NO_SCREENSHOTS=1 bash scripts/run-vvd-ui.sh
+IMMICH_UI_NO_SCREENSHOTS=1 bash scripts/run-vvd-ui.sh
+```
+
+Both completed successfully on the ARM64 VVD at the selected five-second
+interval. The first image rendered, the second was reached automatically,
+pause held the image beyond the selected interval, and resuming wrapped to
+the first image. The full scenario also passed library, pagination, manual
+next/previous, favorites, Back and disconnect checks. Screenshot capture
+was explicitly disabled because of the driver hang, not counted as passed.
+The 56 TypeScript tests, SDK typecheck, and all three architecture builds and
+package checks passed. Live login remains gated; no hardware or real Immich
+server was tested. The earlier license/source draft describes the previous
+binary and must be refreshed before a release of this revision.

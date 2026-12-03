@@ -675,3 +675,105 @@ module teardown or support for mDNS names. The candidate remains out of
 production CMake, shipped packages and regular CI dependency setup;
 the optional host harness requires the explicit pinned source archive.
 The main app and live-login gate are unchanged.
+
+## Vega c-ares cross-build evaluation — December 3, 2026
+
+A separate disposable SDK native project CaresTransportProbe was staged
+from the existing generated NativeTransportProbe source/configuration,
+without copying its build outputs, installed dependencies or SDK-generated
+absolute-path CMake presets. The staging script copies the current
+transport primitive and pinned OpenSSL configuration byte-for-byte, and
+derives a diagnostic-only Curl.cmake with explicit ENABLE_ARES=ON,
+ENABLE_THREADED_RESOLVER=OFF and absolute cross-built c-ares include and
+static archive paths. The original shared build files and production
+module remain untouched. The extra CMake fragment refuses non-probe
+targets. This uses the documented Vega TurboModule cross-build and
+upstream c-ares/libcurl CMake configuration rather than a host library.
+
+Reproduce from the repository root with the original generated
+NativeTransportProbe and all three existing hash-pinned archives
+available. Use fresh diagnostic directories; the staging script refuses
+an existing target. Do not copy the candidate package into the main app.
+
+```bash
+python3 scripts/stage-vega-cares-evaluation.py
+(
+  cd .vega-local/CaresTransportProbe
+  npm ci --no-audit --no-fund
+  npm version 0.0.7 --no-git-tag-version
+  vega build -b Release \
+    --cmakeFlags="-DIMMICH_TRANSPORT_SOURCES=$(cd ../transport-upstream && pwd)" \
+    --cmakeFlags="-DIMMICH_CARES_ARCHIVE=$(cd ../cares-evaluation && pwd)/c-ares-1.34.9.tar.gz" \
+    --cmakeFlags=-DIMMICH_OPENSSL_NO_DSO=ON
+  npm run build:js
+  npm pack --ignore-scripts --pack-destination ../transport-module-package
+)
+```
+
+All three native builds and npm packaging succeeded. In each target's
+actual immich_curl-build/CMakeCache.txt, ENABLE_ARES=ON,
+ENABLE_THREADED_RESOLVER=OFF, and CARES_INCLUDE_DIR and CARES_LIBRARY
+point to that target's private c-ares installation. The generated
+curl_config.h defines USE_RESOLV_ARES and leaves USE_RESOLV_THREADED
+undefined. LLVM nm confirms Curl_async_ares_destroy in each libcurl
+archive, and not Curl_async_thrdd_multi_destroy. The existing strict
+verify-no-dso.sh passed all three modules (dladdr address introspection
+is still reported). Neither private loader APIs nor alternate DNS
+servers are introduced. The diagnostic runtime version scenario
+requires curl 8.23.0, c-ares 1.34.9 and CURL_VERSION_ASYNCHDNS.
+
+Prepare the separate consumer using the already built diagnostic
+archive; the fixture certificates are temporary and belong only in the
+diagnostic app. Fresh directories are required.
+
+```bash
+vega project generate --template helloWorld --name CaresNetworkProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/CaresNetworkProbe
+python3 tests/vega_https_probe_server.py prepare .vega-local/cares-vega-tls
+python3 scripts/stage-vega-cares-evaluation.py --consumer
+(
+  cd .vega-local/CaresNetworkProbe
+  mkdir -p assets
+  cp ../cares-vega-tls/transport-probe-ca.pem assets/
+  cp ../cares-vega-tls/transport-probe-wrong-ca.pem assets/
+  cp ../ImmichVegaTV/assets/immich-public-ca.pem assets/
+  python3 ../../scripts/stage-public-ca.py assets/immich-public-ca.pem
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransportprobe-0.0.7.tgz
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release
+)
+python3 tests/run_cares_vega_probe.py .vega-local/cares-vega-matrix-new
+```
+
+The consumer generator extends the existing 45-case matrix with the
+native resolver version and two anonymous curl.se HTTPS controls
+(public trust success, unrelated trust failure). SDK typechecking and
+all three consumer release builds succeeded. The preflight required a
+single simulated TV, absent diagnostic installation, unused reverse
+mappings, strict VPT validation, the distinct diagnostic component,
+byte-identical native module members and the three expected certificate
+assets (including pinned public CA), with no production transport
+library or private-key assets. All three package checks passed.
+
+Runtime attempt: the CLI reported installation and launch success, and
+the diagnostic PID 546425 generated surface mounting and rendering logs.
+However, LCM never confirmed VISIBLE within the required window. The
+test stopped before input or any HTTPS request. The fixture log contains
+only READY. No runtime version, DNS, HTTP or cancellation assertion is
+claimed for the candidate. The harness removed its probe, fixture and
+all three reverse mappings and reinstalled the unchanged main app.
+Post-cleanup, the main app also failed to remain in a confirmed visible
+state: ordinary CLI launch and documented orpheus warm route produced
+a transient READY state while the system launcher remained VISIBLE.
+This does not establish a candidate-native crash or a DNS failure.
+Do not relax the visibility guard or alter the emulator system to
+force a pass. Resolve the emulator foreground issue before retrying.
+
+Raw build and run logs are local under .vega-local/. The c-ares source
+signature/attestation, Vega resolver configuration, actual runtime
+network matrix, DNS cancellation, mDNS compatibility and dynamic
+module teardown are still open. The production library and binary
+remain unchanged; the live-login restriction remains in place.

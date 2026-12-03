@@ -8,7 +8,7 @@ from vega_managed_image_fixture import FIRST, route, fixture_event
 
 class MemoryControlsTest(unittest.TestCase):
     def test_exact_phases(self):
-        for mode in ("transport","asset"):
+        for mode in ("transport","encoded","asset"):
             messages=["START "+mode,*LABELS,"ALL PASS"]
             verify_messages(messages,mode)
             for invalid in (messages[:-1],messages+["ALL PASS"],["START other",*messages[1:]],messages[:2]+messages[3:]):
@@ -19,7 +19,7 @@ class MemoryControlsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/"fixture.log"
             def write(events):path.write_text("READY\n"+"\n".join(map(json.dumps,events))+"\n" if events else "READY\n")
-            write([recovery,image,image]);verify_requests(path,"transport")
+            write([recovery,image,image]);verify_requests(path,"transport");verify_requests(path,"encoded")
             with self.assertRaises(ValueError):verify_requests(path,"asset")
             write([]);verify_requests(path,"asset")
             with self.assertRaises(ValueError):verify_requests(path,"transport")

@@ -2,7 +2,7 @@
 // Evaluation adapter: Promise-free native control, existing JS request queue.
 import {ImmichClient, ImmichError, normalizeServer, readUrl} from './client.ts';
 import {createNativeTransport} from './nativeTransport.ts';
-import type {ImmichTransport} from './client.ts';
+import type {ImmichTransport, ImmichEncodedImageTransport, SecureRequestInit} from './client.ts';
 
 export type ManagedSessionModule = {
   openSession(origin:string,apiPrefix:string,key:string):string;
@@ -32,7 +32,8 @@ type Active={
   unschedule:(()=>void)|null; resolve:(value:string)=>void; reject:(reason:ImmichError)=>void;
 };
 
-export function createManagedSession(server:string,key:string,module:ManagedSessionModule,clock:PollClock=realClock):{
+export function createManagedSession(server:string,key:string,module:ManagedSessionModule,clock:PollClock=realClock,
+    options:{encodedImages?:boolean}={}):{
   transport:ImmichTransport;client:ImmichClient;close:()=>void;
 }{
   const api=normalizeServer(server);
@@ -110,15 +111,18 @@ export function createManagedSession(server:string,key:string,module:ManagedSess
       return false;
     },
   });
-  const transport:ImmichTransport=async(input,init)=>{
-    const current=token;
-    if(!current)throw new ImmichError('network');
-    const response=await nativeTransport(input,init);
-    // A terminal result can have released its slot before JS resumes from
-    // the await. Closing in that gap still invalidates delivery.
-    if(token!==current)throw new ImmichError('network');
-    return response;
-  };
-  const client=new ImmichClient(server,'native-session',transport);
+  function guard<T>(send:(input:string,init:SecureRequestInit)=>Promise<T>){
+    return async(input:string,init:SecureRequestInit):Promise<T>=>{
+      const current=token;
+      if(!current)throw new ImmichError('network');
+      const response=await send(input,init);
+      // A terminal result can have released its slot before JS resumes.
+      if(token!==current||init.signal?.aborted)throw new ImmichError('network');
+      return response;
+    };
+  }
+  const transport:ImmichTransport=guard(nativeTransport);
+  const encodedImage:ImmichEncodedImageTransport=guard(nativeTransport.encodedImage);
+  const client=new ImmichClient(server,'native-session',transport,options.encodedImages?encodedImage:undefined);
   return {transport,client,close};
 }

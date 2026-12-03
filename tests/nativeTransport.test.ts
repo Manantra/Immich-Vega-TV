@@ -109,3 +109,78 @@ test('client viewer cancellation reaches native request and prevents thumbnail f
   assert.deepEqual(cancelled,[requestId]);
   assert.equal(calls,1);
 });
+
+// Explicit encoded image capability: same queue and endpoint validation.
+test('encoded image route returns canonical base64 while normal Response retains bytes',async()=>{
+  for(const mime of ['image/png','image/jpeg','image/webp']){
+    const transport=createNativeTransport(origin,bridge(async()=>envelope(Uint8Array.from([1,2,3,4,5]),mime)));
+    const client=new ImmichClient(origin,key,transport,transport.encodedImage);
+    assert.equal(await client.preview(photo),'data:'+mime+';base64,AQIDBAU=');
+    const normal=await transport(origin+'/api/assets/'+photo+'/thumbnail?size=thumbnail',init);
+    assert.deepEqual(new Uint8Array(await normal.arrayBuffer()),Uint8Array.from([1,2,3,4,5]));
+  }
+});
+test('encoded route rejects malformed, noncanonical, empty or oversized bodies and unexpected MIME',async()=>{
+  const path=origin+'/api/assets/'+photo+'/thumbnail?size=thumbnail';
+  const limit=2*1024*1024;
+  for(const [body,mime,status] of [
+    ['', 'image/png',200],['AA\nA','image/png',200],['AAA\n','image/png',200],
+    ['AB==','image/png',200],['AAB=','image/png',200],['A===','image/png',200],
+    ['AA=A','image/png',200],['AA','image/png',200],['AA==','image/svg+xml',200],
+    ['AA==','application/json',200],['AA==','image/png',204],
+    [Buffer.alloc(limit+1).toString('base64'),'image/png',200],
+  ] as const){
+    const t=createNativeTransport(origin,bridge(async()=>JSON.stringify({error:'none',status,mime,body})));
+    await assert.rejects(t.encodedImage(path,init),{message:'response'});
+  }
+  const exact=Buffer.alloc(limit).toString('base64');
+  const t=createNativeTransport(origin,bridge(async()=>JSON.stringify({error:'none',status:200,mime:'image/png',body:exact})));
+  assert.equal((await t.encodedImage(path,init)).byteLength,limit);
+});
+test('encoded route cannot admit metadata, unlisted endpoints or cross origin',async()=>{
+  let called=0;
+  const t=createNativeTransport(origin,bridge(async()=>{called++;return envelope('{}');}));
+  for(const path of ['/albums','/server/version','/users/thumbnail','/assets/'+photo+'/thumbnail?size=original']){
+    await assert.rejects(t.encodedImage(origin+'/api'+path,init),{message:'config'});
+  }
+  await assert.rejects(t.encodedImage('https://other.test/api/assets/'+photo+'/thumbnail?size=thumbnail',init),{message:'config'});
+  assert.equal(called,0);
+});
+test('encoded viewer preserves fallback only for response/server errors, not authentication or network',async()=>{
+  for(const [raw,kind] of [[envelope('secret','application/json',401),'auth'],
+    [envelope('secret','application/json',403),'permission'],[JSON.stringify({error:'redirect'}),'network']] as const){
+    let calls=0;
+    const t=createNativeTransport(origin,bridge(async()=>{calls++;return raw;}));
+    await assert.rejects(new ImmichClient(origin,key,t,t.encodedImage).viewerImage(photo),{message:kind});
+    assert.equal(calls,1);
+  }
+  let calls=0;
+  const t=createNativeTransport(origin,bridge(async r=>{
+    calls++;
+    return r.path.endsWith('preview')?JSON.stringify({error:'limit'}):envelope(Uint8Array.from([1]),'image/png');
+  }));
+  assert.deepEqual(await new ImmichClient(origin,key,t,t.encodedImage).viewerImage(photo),
+    {quality:'thumbnail',uri:'data:image/png;base64,AQ=='});
+  assert.equal(calls,2);
+});
+test('encoded image and JSON share native scheduling and cancel slot',async()=>{
+  let finish:(s:string)=>void=()=>{};
+  const paths:string[]=[], ids:string[]=[], cancelled:string[]=[];
+  const t=createNativeTransport(origin,{
+    request:r=>{paths.push(r.path);ids.push(r.id);return new Promise(resolve=>{finish=resolve;});},
+    cancel:id=>{cancelled.push(id);return true;},
+  });
+  const c=new ImmichClient(origin,key,t,t.encodedImage);
+  const controller=new AbortController();
+  const first=assert.rejects(c.preview(photo,controller.signal),{message:'network'});
+  const thumb=c.preview(photo), version=c.version();
+  controller.abort();
+  assert.deepEqual(cancelled,[ids[0]]);
+  assert.equal(paths.length,1);
+  const image=envelope(Uint8Array.from([1]),'image/png');
+  finish(image);await first;
+  assert.equal(paths[1],'/api/server/version');
+  finish(envelope('{"major":3}'));assert.equal(await version,3);
+  assert.equal(paths[2],'/api/assets/'+photo+'/thumbnail?size=thumbnail');
+  finish(image);assert.equal(await thumb,'data:image/png;base64,AQ==');
+});

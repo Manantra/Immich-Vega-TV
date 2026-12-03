@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Adapter for an explicitly supplied native bridge; no global fetch fallback.
 import {ImmichError, normalizeServer, readUrl} from './client.ts';
-import type {ImmichTransport} from './client.ts';
+import type {ImmichTransport, ImmichEncodedImageTransport, SecureRequestInit} from './client.ts';
 import {RequestQueue} from './requestQueue.ts';
 
 export type NativeRequest = {
@@ -26,12 +26,18 @@ function limitFor(path: string, method: string): number {
   if (new RegExp('^/assets/' + uuid + '/thumbnail\\?size=preview$').test(path)) return 6 * 1024 * 1024;
   throw new ImmichError('config');
 }
-function decode(value: unknown, limit: number): Uint8Array {
+function checkedLength(value: unknown, limit: number): number {
   if (typeof value !== 'string' || value.length > Math.ceil(limit / 3) * 4 ||
-      value.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(value)) throw new ImmichError('response');
+      value.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}(?![\s\S])/.test(value)) throw new ImmichError('response');
   const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
   const length = value.length / 4 * 3 - padding;
   if (length > limit || length < 0) throw new ImmichError('response');
+  // Native encoding is canonical. Reject non-zero discarded pad bits.
+  if(typeof value==='string'&&((padding===2&&(alphabet.indexOf(value[value.length-3])&15)!==0)||
+      (padding===1&&(alphabet.indexOf(value[value.length-2])&3)!==0)))throw new ImmichError('response');
+  return length;
+}
+function decode(value: string, length: number): Uint8Array {
   const bytes = new Uint8Array(length);
   for (let i=0, j=0; i<value.length; i+=4) {
     const a=alphabet.indexOf(value[i]), b=alphabet.indexOf(value[i+1]);
@@ -46,11 +52,14 @@ function decode(value: unknown, limit: number): Uint8Array {
 }
 // Bind to a single API root. The bridge must independently enforce its own
 // origin, credential and endpoint policy. Only one request per adapter at once.
-export function createNativeTransport(server: string, bridge: NativeBridge): ImmichTransport & {closeQueue:()=>void} {
+export function createNativeTransport(server: string, bridge: NativeBridge): ImmichTransport & {
+    closeQueue:()=>void; encodedImage:ImmichEncodedImageTransport;
+} {
   const api=normalizeServer(server);
   const base=readUrl(api);
   const queue=new RequestQueue();
-  const transport:ImmichTransport = async (input, init) => {
+  type Convert<T>=(status:number,mime:string,encoded:string,length:number)=>T;
+  async function execute<T>(input:string,init:SecureRequestInit,convert:Convert<T>,imageOnly=false):Promise<T>{
     if (init.redirect!=='error' || init.credentials!=='omit' || !input.startsWith(api+'/'))
       throw new ImmichError('config');
     const url=readUrl(input);
@@ -61,6 +70,8 @@ export function createNativeTransport(server: string, bridge: NativeBridge): Imm
     const relative=url.pathname.slice(base.pathname.length)+url.search;
     if (input!==api+relative) throw new ImmichError('config');
     const maxBytes=limitFor(relative,method);
+    if(imageOnly&&(method!=='GET'||!(/\/thumbnail$/.test(relative)||/\/thumbnail\?size=(thumbnail|preview)$/.test(relative))))
+      throw new ImmichError('config');
     const headers=new Headers(init.headers);
     const key=headers.get('x-api-key')??'';
     if (!key || key.length>512 || /[^\x21-\x7e]/.test(key)) throw new ImmichError('config');
@@ -87,12 +98,14 @@ export function createNativeTransport(server: string, bridge: NativeBridge): Imm
         const status=envelope.status;
         if (!Number.isInteger(status) || status<200 || status>599 || (status>=300 && status<400))
           throw new ImmichError('response');
-        if (status>=400) return new Response(null,{status});
+        if (status>=400) return convert(status,"","",0);
         const mime=envelope.mime;
         if (!['application/json','image/jpeg','image/png','image/webp'].includes(mime))
           throw new ImmichError('response');
-        const bytes=decode(envelope.body,maxBytes);
-        return new Response(bytes,{status,headers:{'Content-Type':mime,'Content-Length':String(bytes.length)}});
+        if(imageOnly&&(mime==='application/json'||status===204||status===205))throw new ImmichError('response');
+        const length=checkedLength(envelope.body,maxBytes);
+        if(imageOnly&&!length)throw new ImmichError('response');
+        return convert(status,mime,envelope.body,length);
       } catch (error) {
         if (error instanceof ImmichError) throw error;
         throw new ImmichError('network');
@@ -100,6 +113,12 @@ export function createNativeTransport(server: string, bridge: NativeBridge): Imm
         init.signal?.removeEventListener('abort',cancel);
       }
     });
-  };
-  return Object.assign(transport,{closeQueue:()=>queue.close()});
+  }
+  const transport:ImmichTransport=(input,init)=>execute(input,init,(status,mime,encoded,length)=>{
+    if(status>=400)return new Response(null,{status});
+    return new Response(decode(encoded,length),{status,headers:{'Content-Type':mime,'Content-Length':String(length)}});
+  });
+  const encodedImage:ImmichEncodedImageTransport=(input,init)=>execute(input,init,
+    (status,mime,base64,byteLength)=>({status,ok:status>=200&&status<300,redirected:false,mime,base64,byteLength}),true);
+  return Object.assign(transport,{closeQueue:()=>queue.close(),encodedImage});
 }

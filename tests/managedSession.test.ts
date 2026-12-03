@@ -197,3 +197,24 @@ test('poll-count cap closes a stalled slot even if the clock does not advance',a
   assert.equal(f.starts.length,1);assert.equal(f.timers.size,0);
   assert.deepEqual(f.closes,['session-1']);
 });
+
+test('encoded managed image rejects stale completion after session close',async()=>{
+  const f=fixture(),s=createManagedSession(server,key,f.module,f.clock,{encodedImages:true});
+  const photo='12345678-1234-4234-8234-123456789002';
+  const first=assert.rejects(s.client.preview(photo),{message:'network'});
+  const next=assert.rejects(s.client.version(),{message:'network'});
+  f.set('done:'+JSON.stringify({error:'none',status:200,mime:'image/png',body:'AQ=='}));
+  f.tick();s.close();
+  await Promise.all([first,next]);
+  assert.equal(f.starts.length,1);assert.equal(f.timers.size,0);
+});
+test('encoded managed image works with real queue and existing native session protocol',async()=>{
+  const f=fixture(),s=createManagedSession(server,key,f.module,f.clock,{encodedImages:true});
+  const photo='12345678-1234-4234-8234-123456789002';
+  const pending=s.client.viewerImage(photo);
+  assert.equal(f.starts[0][2],'/assets/'+photo+'/thumbnail?size=preview');
+  assert.equal(f.starts[0][5],String(6*1024*1024));
+  f.set('done:'+JSON.stringify({error:'none',status:200,mime:'image/webp',body:'AQ=='}));f.tick();
+  assert.deepEqual(await pending,{quality:'preview',uri:'data:image/webp;base64,AQ=='});
+  s.close();
+});

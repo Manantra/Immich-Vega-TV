@@ -2045,3 +2045,112 @@ base64 envelope for image responses, with separate JS heap and
 transport controls; do not bypass endpoint, MIME, byte-length,
 cancellation or stale-session validation. Production login and
 transport selection remain unchanged.
+
+### Encoded image fast path — explicit managed-session evaluation option
+
+The native bridge already returns canonical base64 from OpenSSL.
+Previously the JS adapter decoded it to a byte array, constructed a
+Response, read the arrayBuffer and encoded it again for a data URI.
+The new opt-in encoded image capability shares the exact same
+native request admission, endpoint limit, queue, cancellation and
+terminal-envelope parsing with the ordinary Response transport.
+Only allowlisted GET image paths may use it. The bridge envelope is
+checked for its maximum encoded and decoded length, strict alphabet
+and padding (including zero discarded pad bits and no trailing
+line terminator), MIME, status, and nonempty body. The client also
+checks MIME and decoded byte length and constructs the data URI
+from the already validated base64 string. Ordinary Response bodies
+remain real byte responses, not empty placeholders. Metadata and
+JSON continue through that ordinary transport. HTTP errors retain
+their mapping, and only server/response errors permit thumbnail
+fallback. Both methods have the same guarded session lifetime and
+the client checks cancellation again after its decode callback.
+
+The option is enabled only explicitly through createManagedSession's
+encodedImages option, default false. No native binary or fixture
+trust changes were required. The current production app still uses
+its existing selection and live-login gate. The new shared base64
+validator also rejects noncanonical padding in the ordinary path;
+this is intentional, since the native producer emits canonical
+base64. Seven additional unit cases cover the opt-in path, MIME,
+malformed/padded/oversize input, exact thumbnail bound, disallowed
+endpoints, errors/fallback, queue priority, abort and session close.
+All 89 TypeScript regressions and the 17 related Python verifier
+cases passed. Both diagnostic consumers passed SDK typechecking
+and release builds for ARM64, ARMv7 and x86_64.
+
+The memory control now supports a third build-time mode, encoded.
+To reproduce from the staged CaresManagedMemoryProbe:
+```bash
+(
+  cd .vega-local/CaresManagedMemoryProbe
+  cp ../../tests/NativeManagedMemoryProbe.tsx NativeModuleCheck.tsx
+  cp ../../src/immich/{client,nativeTransport,managedSession}.ts immich/
+  printf '%s\n' "export const controlMode: 'transport' | 'encoded' | 'asset' = 'encoded';" > ControlMode.ts
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release -- --reset-cache
+)
+python3 tests/run_managed_memory_controls.py .vega-local/cares-managed-memory-encoded-new encoded
+```
+The exact fixture PNG and native module are unchanged. The encoded
+control (ARM64 VVD PID 323684) completed with exit code zero; the
+independent fixture observed one version and two preview requests,
+and each URI fingerprint matched. The official same-PID PSS phase
+medians compared to the prior transport control were:
+
+| Phase | Prior transport PSS | Encoded transport PSS |
+| --- | ---: | ---: |
+| Baseline | 78238 | 78411 |
+| Held 1 | 124492 | 104194 |
+| Cleared 1 | 124508 | 104202 |
+| Held 2 | 144196 | 123927 |
+| Cleared 2 | 144206 | 123938 |
+| Idle | 144217.5 | 123952.5 |
+
+The remaining idle delta falls from 65979.5 (+84.3%) to 45541.5
+(+58.1%), approximately 31% less additional PSS in raw monitor units.
+The second held cycle still increases by about 19733 units, similar
+to the prior control. This is a useful reduction, not a resolution
+of retained memory or proof of a leak. Separate runs are not
+controlled allocator measurements and do not guarantee physical
+device performance. No peak or GC measurements are inferred.
+
+The full formats diagnostic also explicitly opts into encodedImages
+for both initial and recovery sessions. Rebuild the existing
+CaresManagedFormatsProbe from the updated source:
+```bash
+(
+  cd .vega-local/CaresManagedFormatsProbe
+  cp ../../tests/NativeManagedFormatsProbe.tsx NativeModuleCheck.tsx
+  cp ../../src/immich/{client,nativeTransport,managedSession}.ts immich/
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release -- --reset-cache
+)
+python3 tests/run_native_lifecycle_probe.py .vega-local/cares-managed-formats-encoded-new --managed-formats
+```
+
+The full encoded formats run also completed with exit code zero
+(ARM64 VVD PID 350435). All three image fingerprints, renderer
+callbacks and expected display dimensions passed (PNG 1024x1024,
+JPEG 1200x675, WebP 1280x720). The independent fixture confirmed
+request priority, authentication, oversized-preview fallback and
+background cancellation. Session close took 24 ms on this run;
+the same PID returned to the foreground. All three architecture
+packages passed identity and ABI validation. The diagnostic was
+removed and the main app restored (PID 374636, VISIBLE).
+
+| Phase | Prior full formats PSS | Encoded full formats PSS |
+| --- | ---: | ---: |
+| Baseline | 78755 | 78826 |
+| PNG | 185568 | 162252 |
+| JPEG | 197476.5 | 174170 |
+| WebP | 201330 | 161845 |
+| Cleared | 201328.5 | 161834 |
+
+The cleared delta was 83008 raw units (+105.3%), compared with
+122573.5 (+155.6%) previously: about 32% less additional PSS.
+Native-heap medians decreased late in the encoded run from 19418
+to 3294, but the reason for this timing is not established.
+The remaining process-memory increase warrants longer repeated
+cycles and JS heap profiling before enabling the production path.
+No physical-device result or guaranteed memory budget is inferred.

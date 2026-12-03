@@ -25,7 +25,7 @@ def verify_messages(messages,mode):
 def verify_requests(path,mode):
     events=read_events(path)
     expected=[{"event":"recovery","synthetic_key":True,"cookie_present":False},
-              *[fixture_event(route(FIRST,"preview")) for _ in range(2)]] if mode=="transport" else []
+              *[fixture_event(route(FIRST,"preview")) for _ in range(2)]] if mode in ("transport","encoded") else []
     if events!=expected:
         raise ValueError("Unexpected control fixture requests")
 
@@ -68,7 +68,7 @@ def run(output,mode):
             server=subprocess.Popen([sys.executable,"-u",str(ROOT/"tests/vega_managed_image_fixture.py"),"serve",
                 str(ROOT/".vega-local/cares-managed-formats-tls")],stdout=out,stderr=subprocess.STDOUT,start_new_session=True)
         until(lambda: fixture_log.read_text().startswith("READY\n"),5,"Fixture not ready")
-        if mode=="transport":
+        if mode in ("transport","encoded"):
             device("start-port-forwarding","--port",PORT,"--forward","false")
             owns_mapping=True
         with log.open("w") as out:
@@ -127,7 +127,7 @@ def run(output,mode):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output",type=Path)
-    parser.add_argument("mode",choices=("transport","asset"))
+    parser.add_argument("mode",choices=("transport","encoded","asset"))
     args=parser.parse_args()
     verify_managed_packages(managed_formats=True,managed_memory=True)
     verify_assets()

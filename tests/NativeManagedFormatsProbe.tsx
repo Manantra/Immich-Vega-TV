@@ -104,7 +104,7 @@ export default function App(){
         cancel:(...args)=>p.cancel(...args),
         closeSession:token=>{nativeCloses++;closeAccepted=p.closeSession(token);return closeAccepted;},
       };
-      const session=createManagedSession(origin,key,module);
+      const session=createManagedSession(origin,key,module,undefined,{encodedImages:true});
       active.current=session;
       const first=rejected(session.client.albums());
       const queued=rejected(session.client.version());
@@ -120,7 +120,7 @@ export default function App(){
       if(!await rejected(session.client.version()))throw Error('closed adapter reused');
       await delay(150);
       if(polls!==count||nativeStarts!==1)throw Error('stale polling');
-      const next=createManagedSession(origin,key,module);
+      const next=createManagedSession(origin,key,module,undefined,{encodedImages:true});
       active.current=next;
       if(currentToken===oldToken)throw Error('token reused');
       const version=next.client.version();

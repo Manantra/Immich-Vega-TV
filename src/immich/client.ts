@@ -12,6 +12,12 @@ export type ViewerImage = {uri: string; quality: 'preview' | 'thumbnail'};
 // that the platform's global fetch implements them. Never use global fetch implicitly.
 export type SecureRequestInit = RequestInit & {redirect: 'error'; credentials: 'omit'};
 export type ImmichTransport = (input: string, init: SecureRequestInit) => Promise<Response>;
+// Explicit, separate capability for validated native image envelopes.
+// Never masquerade an encoded image as a Fetch Response with an empty body.
+export type EncodedImageResponse = {
+  status:number; ok:boolean; redirected:boolean; mime:string; base64:string; byteLength:number;
+};
+export type ImmichEncodedImageTransport = (input:string, init:SecureRequestInit)=>Promise<EncodedImageResponse>;
 
 export function readUrl(input: string) {
   // Vega documents these URL properties, but its SDK declarations omit them.
@@ -96,16 +102,22 @@ export class ImmichClient {
   readonly api: string;
   private readonly key: string;
   private readonly transport?: ImmichTransport;
-  constructor(server: string, key: string, transport?: ImmichTransport) {
+  constructor(server: string, key: string, transport?: ImmichTransport,
+      private readonly encodedImages?: ImmichEncodedImageTransport) {
     this.api = normalizeServer(server);
     this.key = key.trim();
     this.transport = transport;
     if (!this.key || /[^\x21-\x7e]/.test(this.key)) throw new ImmichError('config');
   }
 
-  private async request<T>(path: string, decode: (r: Response) => Promise<T>,
+  private request<T>(path: string, decode: (r: Response) => Promise<T>,
       body?: object, signal?: AbortSignal): Promise<T> {
-    if (!this.transport) throw new ImmichError('unsupported');
+    return this.requestWith(this.transport,path,decode,body,signal);
+  }
+  private async requestWith<T,R extends Pick<Response,'status'|'ok'|'redirected'>>(
+      transport:((input:string,init:SecureRequestInit)=>Promise<R>)|undefined,
+      path:string, decode:(r:R)=>Promise<T>, body?:object, signal?:AbortSignal):Promise<T>{
+    if (!transport) throw new ImmichError('unsupported');
     const controller = new AbortController();
     const abort = () => controller.abort();
     signal?.addEventListener('abort', abort);
@@ -113,7 +125,7 @@ export class ImmichClient {
     const timeout = setTimeout(() => controller.abort(), 15000);
     try {
       if (controller.signal.aborted) throw new ImmichError('network');
-      const response = await this.transport(this.api + path, {
+      const response = await transport(this.api + path, {
         method: body ? 'POST' : 'GET',
         headers: {'x-api-key': this.key, ...(body ? {'Content-Type': 'application/json'} : {})},
         redirect: 'error', credentials: 'omit', signal: controller.signal,
@@ -124,7 +136,11 @@ export class ImmichClient {
       if (response.status === 401) throw new ImmichError('auth');
       if (response.status === 403) throw new ImmichError('permission');
       if (!response.ok) throw new ImmichError('server');
-      try { return await decode(response); } catch (e) {
+      try {
+        const value=await decode(response);
+        if(controller.signal.aborted)throw new ImmichError('network');
+        return value;
+      } catch (e) {
         if (e instanceof ImmichError) throw e;
         throw new ImmichError('response');
       }
@@ -218,6 +234,14 @@ export class ImmichClient {
     }
   }
   private image(path: string, limit: number, signal?: AbortSignal): Promise<string> {
+    if(this.encodedImages)return this.requestWith(this.encodedImages,path,async r=>{
+      if(r.mime!=='image/jpeg'&&r.mime!=='image/png'&&r.mime!=='image/webp')
+        throw new ImmichError('response');
+      if(!Number.isSafeInteger(r.byteLength)||r.byteLength<1||r.byteLength>limit||
+         typeof r.base64!=='string'||r.base64.length!==Math.ceil(r.byteLength/3)*4)
+        throw new ImmichError('response');
+      return 'data:'+r.mime+';base64,'+r.base64;
+    },undefined,signal);
     return this.request(path, async r => {
       const mime = r.headers.get('content-type')?.split(';')[0].trim();
       if (mime !== 'image/jpeg' && mime !== 'image/png' && mime !== 'image/webp')

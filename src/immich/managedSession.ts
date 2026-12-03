@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Evaluation adapter: Promise-free native control, existing JS request queue.
+import {ImmichClient, ImmichError, normalizeServer, readUrl} from './client.ts';
+import {createNativeTransport} from './nativeTransport.ts';
+import type {ImmichTransport} from './client.ts';
+
+export type ManagedSessionModule = {
+  openSession(origin:string,apiPrefix:string,key:string):string;
+  startRequest(session:string,id:string,relative:string,method:string,body:string,maxBytes:number):string;
+  // "pending" or "done:" followed by the existing JSON response envelope.
+  // Any other value means the native slot state is uncertain.
+  takeRequest(session:string,id:string):string;
+  cancel(session:string,id:string):boolean;
+  closeSession(session:string):boolean;
+};
+export type PollClock = {
+  now:()=>number;
+  schedule:(callback:()=>void,delayMs:number)=>()=>void;
+};
+const realClock:PollClock={
+  // Vega SDK types expose Date, not the browser performance global.
+  // The independent poll-count cap also bounds a backward clock jump.
+  now:()=>Date.now(),
+  schedule:(callback,ms)=>{
+    const timer=setTimeout(callback,ms);
+    return ()=>clearTimeout(timer);
+  },
+};
+const pollMs=50, deadlineMs=15000, maxPolls=300;
+type Active={
+  token:string; id:string; cancelled:boolean; deadline:number; polls:number;
+  unschedule:(()=>void)|null; resolve:(value:string)=>void; reject:(reason:ImmichError)=>void;
+};
+
+export function createManagedSession(server:string,key:string,module:ManagedSessionModule,clock:PollClock=realClock):{
+  transport:ImmichTransport;client:ImmichClient;close:()=>void;
+}{
+  const api=normalizeServer(server);
+  const base=readUrl(api);
+  let token:string;
+  try{token=module.openSession(base.origin,base.pathname,key.trim());}
+  catch{throw new ImmichError('config');}
+  if(typeof token!=='string'||!token)throw new ImmichError('config');
+  let active:Active|null=null;
+
+  // Clear JS ownership before calling native. A failed native close never
+  // reopens this adapter, and queued work must not enter an uncertain slot.
+  function close(){
+    const current=token;
+    token='';
+    nativeTransport.closeQueue();
+    const job=active;
+    active=null;
+    if(job){
+      job.unschedule?.();
+      job.unschedule=null;
+      job.reject(new ImmichError('network'));
+    }
+    if(current){try{module.closeSession(current);}catch{}}
+  }
+  function owns(job:Active){return active===job&&token===job.token;}
+  function poll(job:Active){
+    if(!owns(job))return;
+    job.unschedule=null;
+    try{
+      if(++job.polls>maxPolls||clock.now()>=job.deadline){close();return;}
+      const raw=module.takeRequest(job.token,job.id);
+      if(!owns(job))return;
+      if(raw==='pending'){
+        job.unschedule=clock.schedule(()=>poll(job),pollMs);
+        return;
+      }
+      if(typeof raw!=='string'||!raw.startsWith('done:')){close();return;}
+      // Only a native terminal result releases the single slot. The existing
+      // transport validates the envelope, MIME, status and byte limit.
+      active=null;
+      if(job.cancelled)job.reject(new ImmichError('network'));
+      else job.resolve(raw.slice(5));
+    }catch{close();}
+  }
+
+  const nativeTransport=createNativeTransport(server,{
+    request:r=>new Promise<string>((resolve,reject)=>{
+      if(!token||r.origin!==base.origin||!r.path.startsWith(base.pathname+'/')){
+        reject(new ImmichError('network'));return;
+      }
+      if(active){close();reject(new ImmichError('network'));return;}
+      const job:Active={
+        token,id:r.id,cancelled:false,deadline:clock.now()+deadlineMs,polls:0,
+        unschedule:null,resolve,reject,
+      };
+      active=job;
+      try{
+        const result=module.startRequest(job.token,job.id,r.path.slice(base.pathname.length),
+          r.method,r.body,r.maxBytes);
+        if(!owns(job))return;
+        if(result!=='none'){close();return;}
+        job.unschedule=clock.schedule(()=>poll(job),pollMs);
+      }catch{close();}
+    }),
+    cancel:id=>{
+      const job=active;
+      if(!job||job.id!==id||!owns(job))return false;
+      if(job.cancelled)return true;
+      job.cancelled=true;
+      try{
+        if(module.cancel(job.token,id))return true;
+      }catch{}
+      close();
+      return false;
+    },
+  });
+  const transport:ImmichTransport=async(input,init)=>{
+    const current=token;
+    if(!current)throw new ImmichError('network');
+    const response=await nativeTransport(input,init);
+    // A terminal result can have released its slot before JS resumes from
+    // the await. Closing in that gap still invalidates delivery.
+    if(token!==current)throw new ImmichError('network');
+    return response;
+  };
+  const client=new ImmichClient(server,'native-session',transport);
+  return {transport,client,close};
+}

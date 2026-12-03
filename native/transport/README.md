@@ -1575,3 +1575,51 @@ policy changed. The disposable consumer uses the documented Metro
 useWatchman=false setting. Next: test a JS queue adapter with the
 Promise-free start/take/cancel/close contract, before integrating
 this candidate in the actual app.
+
+### Promise-free native session / JavaScript queue adapter
+
+The new createManagedSession adapter in src/immich/managedSession.ts
+is an evaluation candidate, not wired to the main app. It reuses the
+existing native transport validation, bounded priority request queue,
+response envelope and ImmichClient. The proposed synchronous native
+control contract is openSession, startRequest, takeRequest, cancel
+and closeSession. Start returns "none" only on admission; polling
+returns "pending" or "done:" followed by the existing JSON envelope.
+The terminal prefix distinguishes completed requests from an uncertain
+native slot. Only terminal consumption permits a new queued request;
+the existing transport validates the response content and size.
+
+Cancellation forwards the token and request ID and retains the active
+slot until the native terminal result is consumed. Cancelled results
+are discarded even if the native result is successful. Closing
+invalidates local ownership, stops the timer and rejects active and
+queued work before asking native to close. A final token check after
+awaiting the validated transport prevents delivery in the gap between
+native terminal consumption and JS continuation. Unknown start/poll
+state, cancellation refusal or control exceptions close the adapter
+rather than allowing another request into an uncertain native slot.
+A native close failure cannot revive this adapter; native cleanup
+after such a failure is not established by the JS tests.
+
+Polling uses 50 ms scheduled callbacks with a 15-second admission
+deadline and a separate 300-poll cap. The SDK typecheck initially
+rejected the browser performance global; the adapter now uses the
+supported Date.now and the independent poll-count cap. These bounds
+are evaluation choices, not guaranteed deadlines during suspension
+or proof of real-device scheduling/energy performance. The queue
+retains its existing foreground priority and size limits.
+
+Fourteen deterministic unit tests with a simulated clock and fake
+native module cover the control protocol, queue ordering, cancellation,
+stale timers and results, close races, error paths and watchdog.
+All 80 TypeScript tests passed. The adapter and imported source files
+also passed noEmit typechecking against the generated
+CaresManagedSessionProbe project's actual Vega SDK types. This check
+used an isolated temporary copy, not a change to the main app.
+
+Next: implement the exact tagged response contract in an isolated
+native consumer and exercise this JS adapter with the real
+ManagedSession on VVD, including authenticated fixture responses
+and background close. The current native probe is not yet a full
+implementation of this JS-facing contract. No production transport,
+trust policy or live-login gate has changed.

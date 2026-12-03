@@ -240,3 +240,82 @@ destruction, DNS cancellation, real authenticated Immich compatibility,
 or physical device behavior. The main app binary and live-login gate
 remain unchanged. No real server, credential or trust policy was
 modified. Raw logs remain local under .vega-local/.
+
+## Background cancellation after successful TLS — verified December 3, 2026
+
+A separate ResponseCancelProbe consumer reuses the already-built
+diagnostic module 0.0.6 and its fixed requestFixture endpoint
+(https://127.0.0.1:18786). It exercises the shared HttpsTransport
+implementation and diagnostic worker, NOT the production Session
+admission/close implementation. The fixture accepts only the fixed
+synthetic key and GET paths /api/albums and /api/server/version.
+Neither production CA assets nor production code are changed.
+
+Reproduce on the same disposable simulated ARM64 TV with the main
+app installed. Generate a fresh test certificate directory using
+the existing fixture helper; it must not already exist. Create
+a new diagnostic consumer using the official template and retain
+the distinct diagnostic component ID (never the main app ID).
+
+```bash
+python3 tests/vega_https_probe_server.py prepare .vega-local/response-cancel-tls
+vega project generate --template helloWorld --name ResponseCancelProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/ResponseCancelProbe
+(
+  cd .vega-local/ResponseCancelProbe
+  mkdir -p assets
+  cp ../response-cancel-tls/server.pem assets/transport-probe-ca.pem
+  cp ../../tests/NativeResponseCancelProbe.tsx NativeModuleCheck.tsx
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransportprobe-0.0.6.tgz
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release
+)
+python3 tests/run_native_lifecycle_probe.py .vega-local/response-cancel-run-new --response
+```
+
+The generated template already declared the network manager want; an
+initial redundant assertion stopped before dependency installation.
+The existing manifest declaration was retained. A fresh diagnostic
+build passed SDK typechecking, all three release builds and VPT ABI
+validation. ARM64 package inspection showed only the diagnostic native
+library and public fixture certificate, not the production transport or
+a private key. The certificate is temporary and must never be copied
+into the main app, a device trust store or the public CA bundle.
+Refresh expired fixture certificates and rebuild only the diagnostic.
+
+The independent loopback server completes TLS, accepts the synthetic
+key without cookies, sends HTTP 200 with Content-Length 65536, writes
+and flushes the first 1024 bytes, then waits for peer closure without
+sending the remainder. The host launches the installed Vega launcher
+on the fixture's partial-body marker. Actual LCM visibility and a
+same-PID orpheus warm return are required. The diagnostic requires
+cancelProbe to accept the active ID at background, the exact cancelled
+result with zero status and empty body/MIME, and a subsequent exact
+successful JSON response after foreground return. The five-second
+diagnostic request timeout remains unchanged.
+
+Observed run PID 524550: REQUEST STARTED at 12:04:38.757834,
+CANCEL ACCEPTED background at 12:04:39.644728, PARTIAL DISCARDED at
+12:04:39.830241 and ALL PASS at 12:04:42.051827. The independent
+fixture observed successful TLS/HTTP, exactly 1024 bytes written
+of 65536 declared, peer closure after approximately 1.046 seconds
+from its partial write, and the recovery request without cookies.
+The host harness exited zero. This confirms cancellation of an
+incomplete response after successful TLS, rather than a timeout.
+The fixture counts bytes written by the server, not an instrumented
+client receive count. No exact native cancellation latency or
+allocation reclamation is inferred. The four new response verifier
+tests and four existing lifecycle verifier tests passed. The normal
+app was restored, the diagnostic uninstalled, the reverse mapping
+removed and the fixture/logstream stopped.
+
+This resolves the shared diagnostic HTTPS primitive's partial-response
+background cancellation gate on the VVD. Actual production Session
+behavior during a trusted HTTP body transfer remains unverified
+(the previous production diagnostic covered the stalled TLS handshake).
+Module destruction, real-server compatibility and physical hardware
+remain separate gates. The live-login restriction remains unchanged.
+No user server or credential was accessed.

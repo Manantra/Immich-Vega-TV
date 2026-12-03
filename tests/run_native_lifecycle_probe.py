@@ -72,7 +72,7 @@ def verify_fixture(path):
         raise ValueError("Unexpected handshake observations")
     print("PASS: one terminated TLS handshake; no synthetic key", flush=True)
 
-def verify_events(lines):
+def verify_events(lines, response=False):
     messages = []
     for line in lines:
         match = re.search(r"'IMMICH_LIFECYCLE_PROBE', '([^']*)'", line)
@@ -81,11 +81,13 @@ def verify_events(lines):
         messages.append(match[1])
     if messages[:1] == ["READY"]:
         messages = messages[1:]
-    if messages != ["REQUEST STARTED", "CLOSED background",
-                    "CANCELLED AND DISPOSED", "ALL PASS"]:
+    expected = (["REQUEST STARTED", "CANCEL ACCEPTED background", "PARTIAL DISCARDED", "ALL PASS"]
+                if response else ["REQUEST STARTED", "CLOSED background", "CANCELLED AND DISPOSED", "ALL PASS"])
+    if messages != expected:
         raise ValueError("Unexpected lifecycle event order")
 
-def run(output):
+def run(output, response=False):
+    port = "18786" if response else PORT
     attached = command("vega", "exec", "vda", "devices").splitlines()
     devices = [line.split() for line in attached if line.strip() and not line.startswith("List of devices")]
     if devices != [[SERIAL, "device"]]:
@@ -96,10 +98,15 @@ def run(output):
     installed = device("installed-apps").splitlines()
     if PROBE in installed or MAIN not in installed or LAUNCHER not in installed:
         raise RuntimeError("Unexpected installed application set")
-    if device("is-port-forwarded", "--port", PORT, "--forward", "false") != "false":
+    if device("is-port-forwarded", "--port", port, "--forward", "false") != "false":
         raise RuntimeError("Existing reverse mapping; refusing to replace it")
     main_pkg = ROOT / ".vega-local/ImmichVegaTV/build/aarch64-release/immichvegatv_aarch64.vpkg"
     probe_pkg = ROOT / ".vega-local/NetworkProbe/build/aarch64-release/immichnetworkprobe_aarch64.vpkg"
+    fixture_command = [sys.executable, "-u", str(ROOT / "tests/vega_cancel_fixture.py"), "serve", "--observe-start"]
+    if response:
+        probe_pkg = ROOT / ".vega-local/ResponseCancelProbe/build/aarch64-release/responsecancelprobe_aarch64.vpkg"
+        fixture_command = [sys.executable, "-u", str(ROOT / "tests/vega_response_cancel_fixture.py"),
+                           "serve", str(ROOT / ".vega-local/response-cancel-tls")]
     if not main_pkg.is_file() or not probe_pkg.is_file():
         raise RuntimeError("Required local release package missing")
     output.mkdir(parents=True, exist_ok=False)
@@ -109,10 +116,9 @@ def run(output):
     owns_mapping = install_attempted = False
     try:
         with fixture_log.open("w") as out:
-            server = subprocess.Popen([sys.executable, "-u", str(ROOT / "tests/vega_cancel_fixture.py"),
-                                       "serve", "--observe-start"], stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+            server = subprocess.Popen(fixture_command, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
         until(lambda: fixture_log.read_text().startswith("READY\n"), 5, "Fixture not ready")
-        device("start-port-forwarding", "--port", PORT, "--forward", "false")
+        device("start-port-forwarding", "--port", port, "--forward", "false")
         owns_mapping = True
         with log.open("w") as out:
             stream = subprocess.Popen(["vega", "exec", "vda", "shell",
@@ -136,10 +142,11 @@ def run(output):
             raise RuntimeError("Probe lost foreground before input")
         keypress = subprocess.Popen(["vega", "exec", "vda", "shell", "inputd-cli button_press KEY_ENTER"],
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        until(lambda: '"event": "start"' in fixture_log.read_text(), 8, "No TLS handshake observed")
+        until(lambda: '"event": "start"' in fixture_log.read_text(), 8, "No TLS fixture start observed")
         started = time.monotonic()
-        # The 3-second connection timeout is unchanged. Launch as soon as the
-        # independent fixture sees the handshake, rather than after UI polling.
+        # Start background transition at the independent fixture marker:
+        # TLS ClientHello, or first partial HTTP body write in response mode.
+        # Both native deadlines are unchanged.
         print(device("launch-app", "--appName", LAUNCHER), flush=True)
         print("Launcher command returned after", round(time.monotonic()-started,3), "s", flush=True)
         until(lambda: state() == (pid, "NOT_VISIBLE"), 10, "No same-PID background", .2)
@@ -152,8 +159,12 @@ def run(output):
               20, "No terminal probe result", .2)
         observed = events()
         print("\n".join(observed), flush=True)
-        verify_events(observed)
-        verify_fixture(fixture_log)
+        verify_events(observed, response)
+        if response:
+            from vega_response_cancel_fixture import verify
+            verify(fixture_log)
+        else:
+            verify_fixture(fixture_log)
         print("PASS: actual native lifecycle cancellation", flush=True)
     finally:
         # Cleanup operations must not be skipped if an earlier operation fails.
@@ -176,7 +187,7 @@ def run(output):
             cleanup("uninstall probe", uninstall_probe)
         cleanup("fixture", lambda: stop(server))
         if owns_mapping:
-            cleanup("reverse mapping", lambda: device("stop-port-forwarding", "--port", PORT, "--forward", "false"))
+            cleanup("reverse mapping", lambda: device("stop-port-forwarding", "--port", port, "--forward", "false"))
         if install_attempted:
             cleanup("restore main", lambda: print(command("vega", "run-app", str(main_pkg), MAIN, timeout=45), flush=True))
         if errors:
@@ -185,5 +196,6 @@ def run(output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--response", action="store_true")
     args = parser.parse_args()
-    run(args.output.resolve())
+    run(args.output.resolve(), args.response)

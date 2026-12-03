@@ -63,8 +63,8 @@ def verify(path):
         raise ValueError("Unexpected response fixture sequence")
     close = events[1]
     if close.get("event") != "closed" or close.get("closed") is not True or not 0 <= close["elapsed"] < 5:
-        raise ValueError("Peer did not close before request deadline")
-    print("PASS: incomplete TLS response closed before five-second timeout; subsequent HTTPS response succeeded", flush=True)
+        raise ValueError("Peer did not close within five-second observation bound")
+    print("PASS: incomplete TLS response closed within five-second observation bound; subsequent HTTPS response succeeded", flush=True)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from run_native_lifecycle_probe import verify_events, verify_fixture
+from run_native_lifecycle_probe import verify_events, verify_fixture, verify_identity
 
 MESSAGES = ["REQUEST STARTED", "CLOSED background", "CANCELLED AND DISPOSED", "ALL PASS"]
 EVENTS = [
@@ -24,6 +24,20 @@ class LifecycleVerifierTest(unittest.TestCase):
                          MESSAGES + ["FAIL unexpected"], MESSAGES + ["ALL PASS"]):
             with self.subTest(messages=messages), self.assertRaises(ValueError):
                 verify_events(logs(messages))
+
+    def test_diagnostic_identity_is_not_main(self):
+        manifest = """
+[package]
+id = "com.manantra.immichvegatv.netprobe"
+[[components.interactive]]
+id = "com.manantra.immichvegatv.netprobe.main"
+"""
+        verify_identity(manifest, "com.manantra.immichvegatv.netprobe.main")
+        with self.assertRaises(ValueError):
+            verify_identity(manifest, "com.manantra.immichvegatv.main")
+        with self.assertRaises(ValueError):
+            verify_identity(manifest + '\n[[components.interactive]]\nid="other"\n',
+                            "com.manantra.immichvegatv.netprobe.main")
 
     def test_fixture(self):
         with tempfile.TemporaryDirectory() as tmp:

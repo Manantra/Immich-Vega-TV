@@ -319,3 +319,79 @@ behavior during a trusted HTTP body transfer remains unverified
 Module destruction, real-server compatibility and physical hardware
 remain separate gates. The live-login restriction remains unchanged.
 No user server or credential was accessed.
+
+## Production session cancellation during a trusted response — verified December 3, 2026
+
+The separate SessionResponseProbe uses the exact production native
+module 0.0.2, the tracked session/client/adapter/queue code, and a
+synthetic key. The only trust difference is an isolated, temporary
+fixture certificate in the diagnostic package at the native module's
+fixed CA asset path. The normal main-app public CA asset and native
+module are unchanged. This diagnostic is not a distributable app.
+
+Create a new fixture directory and generated consumer (never overwrite
+or use the main app project). With the existing pinned production
+module archive, reproduce using the public Vega CLI:
+
+```bash
+python3 tests/vega_https_probe_server.py prepare .vega-local/session-response-tls
+vega project generate --template helloWorld --name SessionResponseProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/SessionResponseProbe
+(
+  cd .vega-local/SessionResponseProbe
+  mkdir -p assets immich-app/immich
+  # Diagnostic ONLY. Never copy this asset into the main project.
+  cp ../session-response-tls/server.pem assets/immich-public-ca.pem
+  cp ../../tests/NativeSessionResponseProbe.tsx NativeModuleCheck.tsx
+  cp ../../src/immich/{client,nativeTransport,nativeSession,requestQueue}.ts immich-app/immich/
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransport-0.0.2.tgz
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release
+)
+python3 tests/run_native_lifecycle_probe.py .vega-local/session-response-run-new --session-response
+```
+
+The preflight validates both packages for all three architectures
+with VPT, checks the extracted manifests against their distinct
+component/package IDs, rejects diagnostic probe libraries and extra
+certificate/key assets, verifies the pinned public CA in each main
+package, compares each diagnostic CA to the fixture certificate, and
+requires byte-identical native session libraries in each pair.
+All three architecture comparisons and the six VPT validations passed.
+No private key was included, no device trust store was modified, and
+neither CA verification nor hostname verification was disabled.
+Only the local test consumer uses the temporary fixture certificate.
+
+The independent server completes TLS, writes 1024 bytes of a declared
+65536-byte HTTP response, then waits for peer closure. The real
+component background callback closes the native session; the probe
+requires acceptance of close, exactly one dispatched request, the
+exact native error-only cancelled envelope, rejection of both the
+active and queued client requests, rejection of the disposed client
+and stale token, and a successful version request from a fresh session
+after a same-PID warm return. The production 12-second request
+deadline remains unchanged. The fixture uses a stricter five-second
+observation bound, not a modified native timeout.
+
+Observed PID 527658: REQUEST STARTED at 12:10:17.720045,
+CLOSED background at 12:10:18.620722, CANCELLED AND DISPOSED at
+12:10:18.797568, ALL PASS at 12:10:21.018579. The independent
+fixture recorded a single partial response, closure after
+1.046565 seconds from the partial write, and a subsequent version
+response; no cookies were observed. This is measured server-side
+elapsed time, not an instrumented native cancellation latency or
+client byte count. The harness exited zero. The normal main app
+was restored, the diagnostic uninstalled, the reverse mapping removed,
+and no fixture listener or scoped diagnostic log stream remained.
+The existing verifier tests plus the new identity-isolation case passed.
+
+The production session/queue cancellation gate during a trusted
+incomplete HTTP response is now demonstrated on the ARM64 VVD.
+The distinct trust asset means this is not a successful authenticated
+request against a real publicly trusted Immich installation. Native
+worker lifetime on module destruction, physical device behavior,
+and real-server compatibility remain separate release gates. The
+main app binary and live-login restriction remain unchanged.

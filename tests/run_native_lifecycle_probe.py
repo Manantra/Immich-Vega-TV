@@ -9,6 +9,8 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
+import tomllib
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -86,8 +88,50 @@ def verify_events(lines, response=False):
     if messages != expected:
         raise ValueError("Unexpected lifecycle event order")
 
-def run(output, response=False):
-    port = "18786" if response else PORT
+def verify_identity(data, component):
+    manifest = tomllib.loads(data)
+    if (manifest["package"]["id"] != component.removesuffix(".main")
+            or [item["id"] for item in manifest["components"]["interactive"]] != [component]):
+        raise ValueError("Unexpected package identity")
+
+def verify_session_packages(main_pkg, probe_pkg):
+    """Fail closed before install: real library bytes, isolated trust asset."""
+    fixture_ca = (ROOT / ".vega-local/session-response-tls/server.pem").read_bytes()
+    if (fixture_ca.count(b"-----BEGIN CERTIFICATE-----") != 1
+            or fixture_ca.count(b"-----END CERTIFICATE-----") != 1
+            or b"PRIVATE KEY" in fixture_ca):
+        raise ValueError("Unexpected fixture certificate")
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        for arch in ("aarch64", "armv7", "x86_64"):
+            main = main_pkg.parent.parent / f"{arch}-release/immichvegatv_{arch}.vpkg"
+            probe = probe_pkg.parent.parent / f"{arch}-release/sessionresponseprobe_{arch}.vpkg"
+            lib = f"lib/{arch}/libImmichTransport.so"
+            for package, label, component in ((main, "main", MAIN), (probe, "probe", PROBE)):
+                validation = command("vega", "exec", "vpt", "validate", str(package), timeout=45)
+                if "dlopen usage" in validation.lower():
+                    raise ValueError("Unexpected dlopen warning")
+                contents = command("vega", "exec", "vpt", "show-contents", str(package)).splitlines()
+                if lib not in contents or "assets/immich-public-ca.pem" not in contents:
+                    raise ValueError("Missing native session library or CA")
+                if any("ImmichTransportProbe" in line or line.lower().endswith((".key", ".p12", ".pfx"))
+                       for line in contents):
+                    raise ValueError("Unexpected diagnostic library or credential asset")
+                if [line for line in contents if line.lower().endswith((".pem", ".crt", ".cer"))] != ["assets/immich-public-ca.pem"]:
+                    raise ValueError("Unexpected certificate assets")
+                for member, suffix in (("manifest.toml","toml"), (lib,"so"), ("assets/immich-public-ca.pem","pem")):
+                    command("vega", "exec", "vpt", "dump", str(package), member,
+                            "--dest-path", str(root / f"{arch}-{label}.{suffix}"))
+                verify_identity((root / f"{arch}-{label}.toml").read_text(), component)
+            command(sys.executable, str(ROOT / "scripts/stage-public-ca.py"), str(root / f"{arch}-main.pem"))
+            if (root / f"{arch}-probe.pem").read_bytes() != fixture_ca:
+                raise ValueError("Fixture CA mismatch")
+            if (root / f"{arch}-main.so").read_bytes() != (root / f"{arch}-probe.so").read_bytes():
+                raise ValueError("Native module differs from main app")
+            print(f"PASS: {arch} package identities, identical session module and isolated CA assets", flush=True)
+
+def run(output, response=False, session_response=False):
+    port = "18786" if response or session_response else PORT
     attached = command("vega", "exec", "vda", "devices").splitlines()
     devices = [line.split() for line in attached if line.strip() and not line.startswith("List of devices")]
     if devices != [[SERIAL, "device"]]:
@@ -107,8 +151,14 @@ def run(output, response=False):
         probe_pkg = ROOT / ".vega-local/ResponseCancelProbe/build/aarch64-release/responsecancelprobe_aarch64.vpkg"
         fixture_command = [sys.executable, "-u", str(ROOT / "tests/vega_response_cancel_fixture.py"),
                            "serve", str(ROOT / ".vega-local/response-cancel-tls")]
+    if session_response:
+        probe_pkg = ROOT / ".vega-local/SessionResponseProbe/build/aarch64-release/sessionresponseprobe_aarch64.vpkg"
+        fixture_command = [sys.executable, "-u", str(ROOT / "tests/vega_response_cancel_fixture.py"),
+                           "serve", str(ROOT / ".vega-local/session-response-tls")]
     if not main_pkg.is_file() or not probe_pkg.is_file():
         raise RuntimeError("Required local release package missing")
+    if session_response:
+        verify_session_packages(main_pkg, probe_pkg)
     output.mkdir(parents=True, exist_ok=False)
     fixture_log = output / "fixture.log"
     log = output / "device.log"
@@ -160,7 +210,7 @@ def run(output, response=False):
         observed = events()
         print("\n".join(observed), flush=True)
         verify_events(observed, response)
-        if response:
+        if response or session_response:
             from vega_response_cancel_fixture import verify
             verify(fixture_log)
         else:
@@ -196,6 +246,8 @@ def run(output, response=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--response", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--response", action="store_true")
+    mode.add_argument("--session-response", action="store_true")
     args = parser.parse_args()
-    run(args.output.resolve(), args.response)
+    run(args.output.resolve(), args.response, args.session_response)

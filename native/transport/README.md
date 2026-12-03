@@ -4333,3 +4333,100 @@ and physical-device behavior remain unresolved; the common
 lock is not renderer cache control. No cache-specific test
 was repeated. No main app, credentials, permissions, server
 settings, or live-login flag changed.
+
+### Scoped native SDK bridge (built, not executed)
+
+The separate diagnostic module 0.0.23 exposes the host-tested
+ScopedImageSession through the official generated Vega TurboModule
+interface. It adds an explicit gallery/viewer scope argument and
+switchScope operation, retaining the existing poll, cancel, release
+and close methods. It is not compatible with the unmodified
+production session adapter and is not installed into the main app.
+The diagnostic fixes the private parent to
+/tmp/immich-scoped-probe-v1 and restricts both admission and
+worker requests to the synthetic loopback HTTPS origin, fixed
+test key, /api prefix, version endpoint, twelve generated
+thumbnail IDs and two preview IDs. It uses only the existing
+fixture CA. No real server/key or caller-chosen filesystem
+path is admitted. No image bytes cross the bridge as base64;
+only file metadata and small JSON version responses do.
+
+Reproduce from the previously validated 0.0.21 module:
+```bash
+python3 scripts/stage-vega-managed-scoped-probe.py
+(
+  cd .vega-local/CaresManagedScopedTransportProbe
+  npm ci --no-audit --no-fund
+  npm run kepler-codegen
+  cp ../../tests/cares-vega/ManagedScopedProbe.h kepler/turbo-modules/ImmichTransportProbe.h
+  cp ../../tests/cares-vega/ManagedScopedProbe.cpp kepler/turbo-modules/ImmichTransportProbe.cpp
+  cp ../../tests/cares-vega/{ScopedImageSession,GalleryPrivatePage,GalleryPageBudget}.h kepler/turbo-modules/
+  npm version 0.0.23 --no-git-tag-version
+  vega build -b Release \
+    --cmakeFlags="-DIMMICH_TRANSPORT_SOURCES=$(cd ../transport-upstream && pwd)" \
+    --cmakeFlags="-DIMMICH_CARES_ARCHIVE=$(cd ../cares-evaluation && pwd)/c-ares-1.34.9.tar.gz" \
+    --cmakeFlags=-DIMMICH_OPENSSL_NO_DSO=ON
+  npm run build:js
+  npm pack --ignore-scripts --pack-destination ../transport-module-package
+)
+vega project generate --template helloWorld --name CaresManagedScopedProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/CaresManagedScopedProbe
+(
+  cd .vega-local/CaresManagedScopedProbe
+  mkdir -p assets
+  cp ../cares-managed-formats-tls/server.pem assets/transport-probe-ca.pem
+  cp ../../tests/NativeManagedScopedProbe.tsx NativeModuleCheck.tsx
+  python3 ../../tests/vega_scoped_fixture.py constants ScopedFixtureExpected.ts
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  # Only in the disposable consumer, set metro.config.js's config to
+  # {resolver: {useWatchman: false}} as in earlier probes.
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransportprobe-0.0.23.tgz
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release -- --reset-cache
+)
+PYTHONPATH=tests python3 -c 'from run_native_lifecycle_probe import verify_managed_packages;verify_managed_packages(managed_formats=True,managed_scoped=True)'
+```
+
+All three native release builds, generated JS build, consumer
+SDK typecheck, three consumer release builds and VPT manifest,
+ABI, exact module and isolated CA checks passed. The ELF import
+check found no dynamic loading imports; SDK dladdr address
+introspection remains reported separately. All 160 TypeScript
+tests, 31 targeted Python tests and the scoped-session C++
+regression passed. One combined log-inspection command exited
+nonzero because the consumer build log did not yet exist;
+the test commands preceding it had passed, and the separate
+consumer build and validation subsequently completed normally.
+
+The new fixture contains twelve distinct 250x250 synthetic
+PNGs (187833 bytes each, total 2253996 bytes), and two existing
+720x720 preview patterns. The consumer checks the actual
+terminal byte counts, digests and generated paths, replay
+refusal, denial of active-worker switches, local gallery
+and viewer count exhaustion, metadata with a full gallery,
+gallery/viewer/gallery transitions, stale lease and token
+refusal, and clean close/reopen. The independent fixture must
+record exactly 17 ordered requests. This is a bridge contract
+test without a renderer; it does not yet test the aggregate
+cap over real HTTPS, full-page display, background recovery
+or process memory. Host fixture/verifier tests check image
+dimensions and CRCs, count and byte caps, exact request and
+marker sequence, and refusal to start without approval.
+The new Python tests are registered in CI; remote CI status
+has not been verified.
+
+The package is built but not installed or run on VVD.
+Because earlier diagnostic installation/uninstallation
+unexpectedly removed the main app, the new runner requires
+explicit approval for possible local preference loss before
+even preflight. It verifies the exact quality-enabled main
+package hash and restores that package after test teardown.
+After approval, the intended command is:
+```bash
+python3 tests/run_scoped_bridge_probe.py .vega-local/scoped-bridge-run --allow-main-reinstall
+```
+No device installation, real network fixture request,
+production code, live login, cache examination, trust
+policy or user data was changed in this build step.

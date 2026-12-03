@@ -37,6 +37,7 @@ jobs:
       - run: python3 tests/test_vega_managed_formats_fixture.py
       - run: python3 tests/test_managed_memory_controls.py
       - run: python3 tests/test_vega_managed_render_fixture.py
+      - run: python3 tests/test_vega_scoped_fixture.py
       - run: python3 tests/test_managed_recovery_probe.py
       - run: bash scripts/test-synthetic-bridge-envelope.sh
       - run: bash -n scripts/run-vvd-ui.sh

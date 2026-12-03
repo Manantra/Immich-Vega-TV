@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: GPL-3.0-only
+import hashlib,json,struct,tempfile,unittest,zlib
+from pathlib import Path
+from unittest.mock import patch
+from vega_scoped_fixture import IDS,thumbnail,image,route,expected,verify
+from run_scoped_bridge_probe import MESSAGES,run,verify_messages
+
+class ScopedFixtureTests(unittest.TestCase):
+    def test_images(self):
+        images=[thumbnail(i) for i in range(12)]
+        self.assertEqual(len(set(IDS)),12)
+        self.assertEqual(len({hashlib.sha256(data).hexdigest() for data in images}),12)
+        self.assertEqual(len(set(images)),12)
+        self.assertLessEqual(sum(map(len,images)),4*1024*1024)
+        for data in images:
+            self.assertLessEqual(len(data),512*1024)
+            self.assertEqual(struct.unpack(">II",data[16:24]),(250,250))
+            offset=8;raw=b""
+            while offset<len(data):
+                size=struct.unpack(">I",data[offset:offset+4])[0]
+                kind=data[offset+4:offset+8];body=data[offset+8:offset+8+size]
+                self.assertEqual(zlib.crc32(kind+body)&0xffffffff,struct.unpack(">I",data[offset+8+size:offset+12+size])[0])
+                if kind==b"IDAT":raw+=body
+                offset+=12+size
+            self.assertEqual(len(zlib.decompress(raw)),250*(1+3*250))
+        for i in range(2):
+            self.assertEqual(struct.unpack(">II",image(i,"preview")[16:24]),(720,720))
+        for i,q in [(-1,"thumbnail"),(12,"thumbnail"),(2,"preview"),(0,"original")]:
+            with self.assertRaises(ValueError):route(i,q)
+    def test_exact_events_and_markers(self):
+        events=expected();self.assertEqual(len(events),17)
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/"fixture.log"
+            def write(rows):p.write_text("READY\n"+"\n".join(map(json.dumps,rows))+"\n")
+            write(events);verify(p);verify_messages(MESSAGES,p)
+            for bad in (events[:-1],events+[events[-1]],events[:1]+events[2:3]+events[1:2]+events[3:]):
+                write(bad)
+                with self.assertRaises(ValueError):verify(p)
+            write(events)
+            with self.assertRaises(ValueError):verify_messages(MESSAGES[:-1],p)
+    def test_approval_before_preflight(self):
+        with patch("run_scoped_bridge_probe.preflight") as preflight:
+            with self.assertRaisesRegex(ValueError,"explicit approval"):run(Path("unused"))
+            preflight.assert_not_called()
+if __name__=="__main__":unittest.main()

@@ -8,7 +8,7 @@ from vega_managed_image_fixture import FIRST, route, fixture_event
 
 class MemoryControlsTest(unittest.TestCase):
     def test_exact_phases(self):
-        for mode in ("transport","encoded","encoded-long","split","asset","bridge-raw","js-raw","bridge-parse","bridge-uri"):
+        for mode in ("transport","encoded","encoded-long","split","split-long","asset","bridge-raw","js-raw","bridge-parse","bridge-uri"):
             messages=["START "+mode,*labels_for(mode),"ALL PASS"]
             verify_messages(messages,mode)
             for invalid in (messages[:-1],messages+["ALL PASS"],["START other",*messages[1:]],messages[:2]+messages[3:]):
@@ -24,9 +24,14 @@ class MemoryControlsTest(unittest.TestCase):
             for mode in ("bridge-raw","js-raw","bridge-parse","bridge-uri"):
                 with self.assertRaises(ValueError):verify_requests(path,mode)
             with self.assertRaises(ValueError):verify_requests(path,"encoded-long")
-            write([recovery]+[image]*6);verify_requests(path,"encoded-long")
+            with self.assertRaises(ValueError):verify_requests(path,"split-long")
+            write([recovery]+[image]*6);verify_requests(path,"encoded-long");verify_requests(path,"split-long")
             with self.assertRaises(ValueError):verify_requests(path,"encoded")
             with self.assertRaises(ValueError):verify_requests(path,"split")
+            write([recovery]+[image]*5)
+            with self.assertRaises(ValueError):verify_requests(path,"split-long")
+            write([recovery]+[image]*7)
+            with self.assertRaises(ValueError):verify_requests(path,"split-long")
             write([]);verify_requests(path,"asset")
             verify_requests(path,"bridge-raw");verify_requests(path,"js-raw");verify_requests(path,"bridge-parse");verify_requests(path,"bridge-uri")
             with self.assertRaises(ValueError):verify_requests(path,"transport")
@@ -36,7 +41,7 @@ class MemoryControlsTest(unittest.TestCase):
                 with self.assertRaises(ValueError):verify_requests(path,"split")
 
     def test_bridge_requires_explicit_profile(self):
-        for mode in ("bridge-raw","js-raw","bridge-parse","bridge-uri","split"):
+        for mode in ("bridge-raw","js-raw","bridge-parse","bridge-uri","split","split-long"):
             self.assertFalse(profile_for(mode,"pss",False))
             self.assertTrue(profile_for(mode,"heap",False))
             for profile,legacy in ((None,False),(None,True),("heap",True)):

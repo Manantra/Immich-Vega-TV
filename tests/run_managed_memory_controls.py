@@ -16,7 +16,7 @@ from vega_response_cancel_fixture import read_events
 LABELS=["baseline","held-1","cleared-1","held-2","cleared-2","idle"]
 LONG_LABELS=["baseline",*[label for i in range(1,7) for label in (f"held-{i}",f"cleared-{i}")],"idle-early","idle-late"]
 def labels_for(mode):
-    return LONG_LABELS if mode=="encoded-long" else LABELS
+    return LONG_LABELS if mode in ("encoded-long","split-long") else LABELS
 
 def check_memory_guard(baseline, measured):
     # Diagnostic stop threshold only, not a platform memory budget.
@@ -26,11 +26,12 @@ def check_memory_guard(baseline, measured):
 BRIDGE_MODES=("bridge-raw","js-raw","bridge-parse","bridge-uri")
 PROJECT="CaresManagedMemoryProbe"
 SPLIT_PROJECT="CaresManagedSplitMemoryProbe"
-NETWORK_MODES=("transport","encoded","encoded-long","split")
+SPLIT_MODES=("split","split-long")
+NETWORK_MODES=("transport","encoded","encoded-long",*SPLIT_MODES)
 PORT="18786"
 
 def profile_for(mode,profile,legacy_heap):
-    if mode in (*BRIDGE_MODES,"split"):
+    if mode in (*BRIDGE_MODES,*SPLIT_MODES):
         if profile not in ("pss","heap") or legacy_heap:
             raise ValueError("Bridge and split controls require an explicit pss or heap profile")
         return profile=="heap"
@@ -57,7 +58,7 @@ def verify_messages(messages,mode):
 def verify_requests(path,mode):
     events=read_events(path)
     expected=[{"event":"recovery","synthetic_key":True,"cookie_present":False},
-              *[fixture_event(route(FIRST,"preview")) for _ in range(6 if mode=="encoded-long" else 2)]] if mode in NETWORK_MODES else []
+              *[fixture_event(route(FIRST,"preview")) for _ in range(6 if mode in ("encoded-long","split-long") else 2)]] if mode in NETWORK_MODES else []
     if events!=expected:
         raise ValueError("Unexpected control fixture requests")
 
@@ -94,7 +95,7 @@ def run(output,mode,heap=False):
     fixture_log=output/"fixture.log"
     log=output/"device.log"
     main_pkg=ROOT/".vega-local/ImmichVegaTV/build/aarch64-release/immichvegatv_aarch64.vpkg"
-    project="CaresManagedBridgeProbe" if mode in BRIDGE_MODES else SPLIT_PROJECT if mode=="split" else PROJECT
+    project="CaresManagedBridgeProbe" if mode in BRIDGE_MODES else SPLIT_PROJECT if mode in SPLIT_MODES else PROJECT
     pkg=ROOT/".vega-local"/project/f"build/aarch64-release/{project.lower()}_aarch64.vpkg"
     if not main_pkg.is_file() or not pkg.is_file():raise RuntimeError("Missing package")
     server=stream=keypress=None
@@ -139,7 +140,7 @@ def run(output,mode,heap=False):
                 monitor.phase(label,5)
                 if messages()!=expected or monitor.phases[-1]["pid"]!=(None if heap else pid) or state()!=(pid,"VISIBLE"):
                     raise RuntimeError("Crossed phase or changed PID")
-                if (mode in ("encoded","encoded-long","split") or mode in BRIDGE_MODES) and not heap:
+                if (mode in ("encoded","encoded-long",*SPLIT_MODES) or mode in BRIDGE_MODES) and not heap:
                     check_memory_guard(monitor.phases[0]["TOTAL_Pss"],monitor.phases[-1]["TOTAL_Pss"])
             until(lambda:len(messages())>=len(labels)+2,20,"No control result",.2)
             verify_messages(messages(),mode)
@@ -175,7 +176,7 @@ if __name__=="__main__":
     except ValueError as e:parser.error(str(e))
     if args.mode in BRIDGE_MODES:
         verify_managed_packages(managed_formats=True,managed_bridge=True)
-    elif args.mode=="split":
+    elif args.mode in SPLIT_MODES:
         verify_managed_packages(managed_formats=True,managed_split_memory=True)
         verify_assets(SPLIT_PROJECT)
     else:

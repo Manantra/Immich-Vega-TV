@@ -2745,3 +2745,86 @@ The final regression rerun passed all 103 TypeScript tests,
 18 Python control/lifecycle/collector tests and the C++ split
 session test. No diagnostic app or scoped monitor remained;
 the main app was confirmed VISIBLE (PID 1343175).
+
+### Extended split delivery control
+
+The split-long mode extends the matched transport-only test to
+six sequential transfers of the same synthetic 3147060-byte
+PNG. It uses the previously verified 0.0.19 split module, the
+same image fingerprint and the same nine-second held/cleared
+phases as the earlier encoded-long control. Only the data URI
+is explicitly retained during each held phase. After the sixth
+cycle the managed session closes and two fifteen-second idle
+phases follow. The harness requires exactly one version and
+six authenticated preview requests and all 15 ordered phase
+markers. No renderer is mounted. PSS and Hermes profiles
+are selected explicitly and run in separate processes, with
+the second run conditional on the first passing the existing
+conservative phase-median guard. This guard is not a device
+memory budget or a continuous peak measurement.
+
+From the staged split memory consumer:
+```bash
+(
+  cd .vega-local/CaresManagedSplitMemoryProbe
+  cp ../../tests/NativeManagedMemoryProbe.tsx NativeModuleCheck.tsx
+  cp ../../src/immich/{client,nativeTransport,managedSession}.ts immich/
+  printf '%s\n' "export const controlMode = 'split-long' as const;" > ControlMode.ts
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release -- --reset-cache
+)
+python3 tests/run_managed_memory_controls.py .vega-local/cares-managed-split-long-pss-new split-long pss &&
+python3 tests/run_managed_memory_controls.py .vega-local/cares-managed-split-long-heap-new split-long heap
+```
+
+All 103 TypeScript regressions and 18 Python memory-control,
+lifecycle and collector tests passed. The verifier now covers
+the long split phase sequence, rejects too few or too many
+fixture requests, and requires explicit profile selection.
+This is a repeated transport control, not navigation among
+different images, a renderer stress test or real-server login.
+Production selection and the live-login gate are unchanged.
+
+Both ARM64 VVD runs completed with exit code zero. PSS PID
+1344847 supplied 215 phase samples, and the separately verified
+Hermes PID 1371389 supplied 71 phase samples. VPT validation
+and asset/module/CA byte identity passed for all three architectures
+before both runs. The independent fixture confirmed all seven
+requests in each run, and the memory guard never triggered.
+
+| Phase | Earlier encoded PSS | Split PSS | Split external bytes |
+| --- | ---: | ---: | ---: |
+| Baseline | 78219.5 | 78265 | 661 |
+| Cleared 1 | 104287.5 | 87905 | 8392182 |
+| Cleared 2 | 124011 | 103141 | 16784364 |
+| Cleared 3 | 144534 | 104432.5 | 25176546 |
+| Cleared 4 | 160151 | 112945 | 20980466 |
+| Cleared 5 | 151995 | 112973 | 12588284 |
+| Cleared 6 | 156141.5 | 113009 | 20980466 |
+| Idle early | 156162 | 113020 | 20980466 |
+| Idle late | 156159.5 | 113019.5 | 20980466 |
+
+The idle-late PSS delta is 34754.5 raw units (+44.4%),
+compared with 77940 (+99.6%) in the earlier encoded-long run,
+a 55.4% reduction in additional PSS. From cleared cycle four
+to cleared cycle six, PSS rose by only 64 raw units. This
+observed plateau does not establish a permanent bound. The
+separate split Hermes run reported approximately 20 MiB external
+bytes at idle versus 28 MiB in the earlier encoded run (28.6%
+less after subtracting the identical 661-byte baseline).
+External bytes fell from 24 MiB at cycle three to 12 MiB at
+cycle five, then rose to 20 MiB; the allocated JS bytes at idle
+were 1053016 after 20 GC events, versus 1030820 after 37 events
+in the earlier encoded run. These are separate process-level
+observations, not simultaneous allocator measurements or a
+proof of absence of a leak. The test deliberately reuses the
+same image, does not render it, and does not simulate browsing
+distinct assets.
+
+Next validate the split path against a bounded repeated rendering
+workload with distinct synthetic images and verify lifecycle,
+cache/release and memory behavior. The full-format comparison
+remains mixed. No production transport selection, trust policy
+or live-login gate has changed. The main app was restored and
+confirmed VISIBLE (PID 1397219); no diagnostic app or scoped
+Perf CLI monitor remained.

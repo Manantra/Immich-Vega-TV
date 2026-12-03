@@ -4430,3 +4430,45 @@ python3 tests/run_scoped_bridge_probe.py .vega-local/scoped-bridge-run --allow-m
 No device installation, real network fixture request,
 production code, live login, cache examination, trust
 policy or user data was changed in this build step.
+
+### Scoped native SDK bridge: Vega runtime result
+
+After explicit approval of possible local demo preference loss,
+the previously validated 0.0.23 scoped bridge diagnostic ran on
+the simulated ARM64 TV. All three VPT package checks passed again.
+The runner completed with exit code zero; the visible probe PID
+1635883 produced the exact markers:
+
+```text
+START scoped bridge
+PASS 12 gallery leases
+PASS 2 viewer leases
+ALL PASS scoped bridge
+```
+
+The independent HTTPS fixture recorded exactly 17 ordered
+requests: two version responses, twelve distinct thumbnails,
+two previews and one thumbnail after returning to gallery scope.
+The actual bridge consumer checked image length, SHA-256 metadata,
+generated path syntax, uniqueness, terminal replay refusal,
+active-worker scope switch/release refusal, gallery and viewer
+count exhaustion, stale lease refusal after scope changes, and
+clean close/reopen with stale token rejection. Both scope switches
+succeeded in the same process. This tests the real HTTPS path and
+generated SDK interface, not decoded pixels or renderer behavior.
+The 2253996-byte thumbnail workload fits the provisional aggregate
+budget; exhaustion of the aggregate limit over real HTTPS remains
+untested. No PSS measurements or background/recovery controls were
+performed in this run.
+
+The diagnostic was removed and the exact quality-enabled main
+package (SHA-256 d5a83a52e0c12d4fc6ff2c927abe91461b9c6900d85ff07d92eca7b89978f710)
+was restored with the official Vega CLI. Independent checks
+confirmed main component VISIBLE (PID 1636506), no installed
+diagnostic and no remaining reverse mapping. Local preference
+retention was not independently verified. No personal images,
+actual Immich server, production code, trust or live-login flag
+changed. The next development target is a separate scoped JS
+adapter with bounded page ownership, followed by full-gallery
+rendering and memory measurement. No previously blocked cache
+investigation was repeated.

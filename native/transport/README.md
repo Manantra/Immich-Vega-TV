@@ -3673,3 +3673,74 @@ development decision is to assess the documented preview-size
 tradeoff and the existing application image request policy,
 rather than force server settings or assume 720 pixels meets
 full-screen quality requirements.
+
+### Application-side lease ownership (host-tested candidate)
+
+The verified native recovery store allows two simultaneous
+image leases. The current gallery retains up to twelve thumbnail
+sources, and covers/person tiles have separate loaders. Therefore
+a direct replacement of the existing string-returning image API
+with file URIs is not safe: it would exceed the native capacity
+and lose explicit release ownership. The viewer's two-file
+replacement pattern is a separate, narrower integration target.
+No capacity increase or production connection change is made.
+
+The opt-in candidate src/immich/fileImageLeases.ts models
+ownership for the existing diagnostic native file store. It is
+not imported by the shipped app or managed session adapter.
+Before every native request, including metadata, the adapter
+must reserve the native slot with begin(id, limit); null denotes
+a metadata request. Image reservations accept the existing
+2 MiB thumbnail or 6 MiB preview limits. Request IDs are
+canonical, safe-integer and strictly increasing within an owner.
+When both leases are occupied, an image reservation returns false
+without advancing the ID or starting a request. The caller must
+wait or reject rather than attempting an uncertain native start.
+
+Only a known terminal result with the native worker joined may
+finish the reservation. A confirmed non-file result completes
+without transferring ownership. The file result is capped at
+512 characters and checked for the exact five expected fields,
+successful image status, supported MIME/extension, positive
+bounded byte length, digest syntax and exact request filename.
+The path must be in the diagnostic recovery root and one
+consistent native-generated session directory. Arbitrary paths
+are not accepted. The SHA-256 field is validated syntactically;
+the JS registry does not read or authenticate the file contents.
+Its returned frozen capability exposes the local URI and a
+release operation bound to that exact owner and request.
+
+Releasing during another active request marks the capability
+for deferred removal. After terminal completion, all pending
+releases run synchronously before another reservation can
+begin. Cancelled file completions are released without being
+delivered to the caller. Repeated release and stale owner
+callbacks cannot release a newer owner's lease. Native release
+failure closes the local owner and reports failure; subsequent
+requests are rejected. Close invalidates the local owner before
+attempting native cleanup, records the cleanup result and cannot
+reopen the instance. A failed native close does not prove files
+were removed. Callers must also remove visible renderer sources
+and stop their request queue on invalidation. Already returned
+URI strings cannot be revoked by JavaScript bookkeeping.
+
+The eleven new host tests exercise capacity, request order,
+deferred release during image and metadata work, cancellation,
+malformed terminal/path/MIME/size/status, stale ownership,
+supported extensions, and native release/close failure.
+All 118 TypeScript tests, the actual installed Vega SDK
+typecheck and four existing native file/recovery host tests
+passed. No native implementation, SDK dependencies, live
+login flag, gallery renderer or installed package changed.
+
+Next, integrate this ownership protocol into an isolated
+managed polling adapter, ensuring release is flushed before
+the queue starts another native job and checking the abort
+race between a terminal result and JS delivery. A viewer
+consumer must explicitly release an abandoned result and
+clear its rendered source when its session closes. Gallery
+ownership requires a separate bounded design; do not silently
+raise the two-file limit or fall back to unverified delivery.
+The outstanding renderer retention/privacy and physical-device
+release gates are unchanged. No cache-specific test is being
+retried by this work.

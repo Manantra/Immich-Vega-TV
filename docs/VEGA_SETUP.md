@@ -340,3 +340,82 @@ helper checks complete ordered phases, per-run PID consistency, distinct
 run PIDs, finite nonnegative measurements, and minimum sample counts.
 Five new unit tests passed. No application binary, network security policy
 or release gate changed.
+
+## Longer idle and Hermes heap measurements — 2026-12-03
+
+Two additional paused-video control runs used the unchanged application
+binary from revision 3475ae111b976776302fee158d5263218066e640. Both
+completed twelve open/paused/Back cycles and returned to the library.
+The optional extended-idle mode samples the video-list state in nominal
+five-second windows ending at 5, 15, 30 and 60 seconds, with small host/UI
+timing overhead. The optional heap mode invokes the official SDK Memory
+Monitor with --js-heap --js-heap-interval 1. Its phase windows are five
+seconds to accommodate the slower sample rate. The two profilers run
+sequentially, not concurrently. No forced GC, native/private profiling
+API, trust changes, or physical-device performance claims were made.
+
+```bash
+IMMICH_UI_SCENARIO=video-memory IMMICH_UI_NO_SCREENSHOTS=1 \
+  IMMICH_MEMORY_MODE=paused IMMICH_MEMORY_EXTENDED_IDLE=1 \
+  IMMICH_MEMORY_OUTPUT="$PWD/.vega-local/video-memory-long-idle-new" \
+  bash scripts/run-vvd-ui.sh
+
+IMMICH_UI_SCENARIO=video-memory IMMICH_UI_NO_SCREENSHOTS=1 \
+  IMMICH_MEMORY_MODE=paused IMMICH_MEMORY_EXTENDED_IDLE=1 \
+  IMMICH_MEMORY_HEAP=1 \
+  IMMICH_MEMORY_OUTPUT="$PWD/.vega-local/video-memory-js-heap-new" \
+  bash scripts/run-vvd-ui.sh
+```
+
+The PSS run collected 462 samples in one verified PID, with 185 samples
+in 20 phase medians. The Hermes run collected 184 samples, with 92 samples
+in 20 phase medians. The heap JSON does not expose a PID; the recorded
+PID is null rather than an invented identifier. Thus the heap series
+cannot independently verify PID continuity. The existing three-mode
+comparison helper expects the original PSS-only, non-extended phase
+sequence and is not intended for these extended or heap files.
+
+| Phase | PSS (monitor raw units) | JS allocated bytes (separate run) |
+| --- | ---: | ---: |
+| Baseline | 71623 | 2088552 |
+| Closed 1 | 109599 | 3240152 |
+| Closed 6 | 121590.5 | 2571800 |
+| Closed 12 | 130419.5 | 4138032 |
+| Idle 5 s | 130419.5 | 4141344 |
+| Idle 15 s | 130408 | 4147968 |
+| Idle 30 s | 130408 | 4158272 |
+| Idle 60 s | 130411 | 4178880 |
+
+The PSS increase of 58788 raw units (about 57.4 MiB if interpreted as
+KiB) remains after the observed minute. The separately measured allocated
+JS heap grows from about 1.99 to 3.99 MiB and drops repeatedly as the GC
+counter increases from one to four. The reported external bytes are
+113442 throughout the phase medians. These are aggregate measurements,
+not an allocation-level heap snapshot or evidence of specific retained
+objects; the separate-run numbers must not be subtracted as an exact
+memory accounting. The modest JS heap difference alone does not explain
+the much larger PSS difference. The remaining issue is unresolved.
+
+Exploratory breakdown of the prior navigation, paused, and play raw
+monitor streams (median of first eight and last eight samples, not the
+phase medians) showed the following differences:
+
+| Metric | Navigation | Paused | Play |
+| --- | ---: | ---: | ---: |
+| TOTAL_Anon | +6964 | +37532 | +39224 |
+| TOTAL_Libs | +161 | +17565.5 | +17723.5 |
+| TOTAL_NativeHeap | +3016 | +2992 | +3080 |
+| OTHER_NonCachedPss | +9980 | +41516 | +43296 |
+
+These counters are not necessarily mutually exclusive. The results point
+toward media/runtime initialization and retained anonymous memory rather
+than only the JS heap, but cannot distinguish native allocations, caches,
+mapping lifetime, or fragmentation. A focused diagnostic control separating
+player initialization, source loading, and view attachment is a reasonable
+next investigation, using only documented SDK interfaces.
+
+All ten measurement-analysis tests passed (including the new heap and
+invalid-value cases). Both UI scenarios passed. Raw files remain local
+in .vega-local/video-memory-long-idle/ and .vega-local/video-memory-js-heap/.
+The 300-second timeout applies only to memory scenarios. No app binary,
+release gate, network behavior, or license was changed.

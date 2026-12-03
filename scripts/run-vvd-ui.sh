@@ -43,7 +43,9 @@ if vega device running-apps | grep -Fx 'com.manantra.immichvegatv.main' >/dev/nu
   vega device terminate-app --appName com.manantra.immichvegatv.main
 fi
 vega exec vda shell "touch /tmp/automation-toolkit.enable"
-if ! timeout 180 "$scratch/python/bin/python" -u "$root/tests/vvd-offline-ui-v2.py"; then
+limit=180
+if [[ "${IMMICH_UI_SCENARIO:-}" == video-memory ]]; then limit=300; fi
+if ! timeout "$limit" "$scratch/python/bin/python" -u "$root/tests/vvd-offline-ui-v2.py"; then
   echo "Offline UI scenario failed; last Appium diagnostics:" >&2
   grep -Eiv 'authorization|bearer|password|api.?key|access.?token|refresh.?token|cookie|secret' "$scratch/appium.log" | tail -n 80 || true
   exit 1

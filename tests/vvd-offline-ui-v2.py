@@ -114,9 +114,13 @@ def run(driver):
             if mode not in ("play", "paused", "navigation"):
                 raise ValueError("Unknown memory control mode")
             print(f"Memory control mode: {mode}", flush=True)
-            with MemoryMonitor(os.environ["IMMICH_MEMORY_OUTPUT"]) as monitor:
+            heap = os.environ.get("IMMICH_MEMORY_HEAP") == "1"
+            extended_idle = os.environ.get("IMMICH_MEMORY_EXTENDED_IDLE") == "1"
+            # Separate profiler sessions avoid contention. Heap JSON has no PID.
+            with MemoryMonitor(os.environ["IMMICH_MEMORY_OUTPUT"], heap=heap) as monitor:
                 time.sleep(8)
-                monitor.phase("baseline")
+                window = 5 if heap else 3
+                monitor.phase("baseline", window)
                 for cycle in range(1, 13):
                     if mode == "navigation":
                         key(158)
@@ -137,12 +141,18 @@ def run(driver):
                             visible("video-position-0")
                             visible("video-state-paused")
                         if cycle in (1, 6, 12):
-                            monitor.phase(f"{'playing' if mode == 'play' else 'paused'}-{cycle}")
+                            monitor.phase(f"{'playing' if mode == 'play' else 'paused'}-{cycle}", window)
                         key(158)
                         visible("videos-heading")
                     time.sleep(1)
-                    monitor.phase(f"closed-{cycle}")
+                    monitor.phase(f"closed-{cycle}", window)
                 monitor.phase("final-idle", 5)
+                if extended_idle:
+                    # No navigation during these windows; same video-list state.
+                    for elapsed in (15, 30, 60):
+                        time.sleep(elapsed - (5 if elapsed == 15 else 15 if elapsed == 30 else 30) - 5)
+                        monitor.phase(f"idle-{elapsed}s", 5)
+                        visible("videos-heading")
             key(158)
             visible("library-heading")
             print(f"PASS: 12 measured {mode} cycles", flush=True)

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Collect scoped samples from the official Vega Memory Monitor CLI."""
 import json
+import math
 import os
 from pathlib import Path
 import pty
@@ -13,15 +14,24 @@ import time
 
 FIELDS = ("TOTAL_Pss", "OTHER_Uss", "OTHER_Rss", "TOTAL_NativeHeap")
 
-def summarize(rows):
+HEAP_FIELDS = ("allocated_bytes", "external_bytes", "num_gc_events", "yg_gc_cpu_time_ms", "og_gc_cpu_time_ms")
+
+def summarize(rows, fields=FIELDS):
     if len(rows) < 3 or len({r["pid"] for r in rows}) != 1:
         raise ValueError("Insufficient samples or changed process")
+    for row in rows:
+        for name in fields:
+            value = row[name]
+            if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+                raise ValueError("Invalid memory sample")
     return {"pid": rows[0]["pid"], "samples": len(rows),
-            **{name: statistics.median(r[name] for r in rows) for name in FIELDS}}
+            **{name: statistics.median(r[name] for r in rows) for name in fields}}
 
 class MemoryMonitor:
-    def __init__(self, output):
+    def __init__(self, output, heap=False):
         self.output = Path(output).resolve()
+        self.heap = heap
+        self.fields = HEAP_FIELDS if heap else FIELDS
         self.rows = []
         self.phases = []
         self.errors = []
@@ -34,7 +44,8 @@ class MemoryMonitor:
                 ["vega", "exec", "perf", "memory-monitor", "--app-name",
                  "com.manantra.immichvegatv.main", "--exact-component",
                  "--device-serial-number", "emulator-5554", "--disable-telemetry",
-                 "--output", "json", "--output-dir", str(self.output)],
+                 "--output", "json", "--output-dir", str(self.output)] +
+                (["--js-heap", "--js-heap-interval", "1"] if self.heap else []),
                 stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
         finally:
             os.close(slave)
@@ -64,13 +75,19 @@ class MemoryMonitor:
                         continue
                     try:
                         data = json.loads(line)
-                        processes = data["process"]
-                        if len(processes) != 1:
-                            raise ValueError("Expected one app process")
-                        p = processes[0]
-                        row = {"pid": p["pid"], "received": time.monotonic(),
-                               **{name: p["memory"][name] for name in FIELDS}}
-                        if any(not isinstance(row[name], (int, float)) or row[name] < 0 for name in FIELDS):
+                        if self.heap:
+                            # Official heap JSON lacks a PID. Do not invent one.
+                            row = {"pid": None, "received": time.monotonic(),
+                                   **{name: data["js_heap"][name] for name in self.fields}}
+                        else:
+                            processes = data["process"]
+                            if len(processes) != 1:
+                                raise ValueError("Expected one app process")
+                            p = processes[0]
+                            row = {"pid": p["pid"], "received": time.monotonic(),
+                                   **{name: p["memory"][name] for name in self.fields}}
+                        if any(type(row[name]) not in (int, float) or not math.isfinite(row[name]) or row[name] < 0
+                               for name in self.fields):
                             raise ValueError("Invalid memory sample")
                         with self.lock:
                             self.rows.append(row)
@@ -82,12 +99,12 @@ class MemoryMonitor:
         end = time.monotonic()
         with self.lock:
             rows = [r for r in self.rows if start <= r["received"] <= end]
-        summary = summarize(rows)
+        summary = summarize(rows, self.fields)
         summary["phase"] = label
         if self.phases and summary["pid"] != self.phases[0]["pid"]:
             raise ValueError("App process changed during measurement")
         self.phases.append(summary)
-        print("MEMORY", json.dumps(summary), flush=True)
+        print("HEAP" if self.heap else "MEMORY", json.dumps(summary), flush=True)
     def __exit__(self, typ, value, tb):
         if self.process.poll() is None:
             try: os.write(self.master, b"q\n")

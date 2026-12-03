@@ -37,17 +37,18 @@ VERSION={"event":"recovery","synthetic_key":True,"cookie_present":False}
 def expected():
     return [VERSION,*[event(i,"thumbnail") for i in range(12)],VERSION,
             event(0,"preview"),event(1,"preview"),event(0,"thumbnail")]
-def expected_render():
+def expected_render(*,rounds=1):
+    if type(rounds) is not int or rounds not in (1,6):raise ValueError("Invalid scoped render workload")
     gallery=[event(i,"thumbnail") for i in range(12)]
-    return [VERSION,*gallery,VERSION,event(0,"preview"),event(1,"preview"),*gallery]
+    return [VERSION,*gallery,VERSION,*([event(0,"preview"),event(1,"preview"),*gallery]*rounds)]
 def expected_navigation():
     first=list(range(12))
     returned=[2,*[i for i in first if i!=2]]
     return [event(i,"thumbnail") for i in [*first,1,0,1,2,*returned]]
 def verify_navigation(path):
     if read_events(path)!=expected_navigation():raise ValueError("Unexpected scoped navigation sequence")
-def verify_render(path):
-    if read_events(path)!=expected_render():raise ValueError("Unexpected scoped gallery rendering sequence")
+def verify_render(path,*,rounds=1):
+    if read_events(path)!=expected_render(rounds=rounds):raise ValueError("Unexpected scoped gallery rendering sequence")
 def verify(path):
     if read_events(path)!=expected():raise ValueError("Unexpected scoped fixture sequence")
 class ScopedHandler(Handler):

@@ -4792,3 +4792,96 @@ native library and actual Immich server remain unchanged.
 The next development target is a longer synthetic gallery/
 viewer rendering workload with the existing memory guard,
 before considering production integration.
+
+### Extended scoped gallery/viewer rendering (built, not executed)
+
+The extended scoped-gallery-long mode reuses the successful
+scoped-gallery-render consumer, with an explicit six-round
+entry point. The ordinary one-round workload remains the
+default. No production source, native module, dependency,
+endpoint whitelist, trust policy or byte budget is changed.
+The same twelve 250-square synthetic PNGs and two 720-square
+preview patterns are used throughout. The test begins with
+a version request and baseline, loads a full gallery and
+checks the version again, then repeats the following six times:
+switch to viewer, render both previews, switch back and render
+the full gallery. Focus changes within a loaded gallery must
+not trigger extra transfers. Each native file fingerprint,
+unique path and matching renderer callback must be checked
+by the existing consumer. Expected totals are seven gallery
+displays (84 thumbnails), twelve previews, 98 HTTPS requests
+including the two version requests, 96 unique image paths,
+96 individual file releases, twelve checked scope switches
+and one successful session close.
+
+The independent fixture verifier accepts only the fixed
+one-round or six-round sequence. The extended mode requires
+the exact 22 ordered phases: baseline, gallery-1, two viewer
+phases and the next gallery phase per round, cleared and
+idle-late. The official PSS monitor records samples through
+the run and measures the median in each phase. The existing
+guard aborts when a measured phase median exceeds baseline
+by more than 150000 raw units or exceeds three times baseline.
+This is a diagnostic phase-median threshold, not a continuous
+peak-memory limit or an Amazon production budget. The
+runner retains same-PID and visibility checks, exact request
+and marker checks, and existing cleanup behavior. No heap
+profile is admitted for this extended mode.
+
+The six rounds are a bounded engineering test choice, not
+a comprehensive long-term or real-library workload. Repeated
+synthetic pictures, normal foreground operation and short
+idle phases do not cover actual multi-page navigation,
+different real-world image sizes, background recovery or
+hours of slideshow use. A successful result would not by
+itself establish cache eviction or release readiness.
+
+Build from the previously validated 0.0.23 module:
+```bash
+vega project generate --template helloWorld --name CaresManagedScopedLongGalleryProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/CaresManagedScopedLongGalleryProbe
+(
+  cd .vega-local/CaresManagedScopedLongGalleryProbe
+  mkdir -p assets ui
+  cp ../cares-managed-formats-tls/server.pem assets/transport-probe-ca.pem
+  cp ../../tests/NativeManagedScopedGalleryProbe.tsx .
+  cp ../../tests/NativeManagedScopedLongGalleryProbe.tsx NativeModuleCheck.tsx
+  cp ../../src/ui/{PhotoViewer.tsx,viewerLifecycle.ts,strings.ts,gallery.ts,galleryThumbnailWindow.ts} ui/
+  cp -R ../../src/immich .
+  python3 ../../tests/vega_scoped_fixture.py constants ScopedFixtureExpected.ts
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  # Only in the disposable consumer, set metro.config.js's config to
+  # {resolver: {useWatchman: false}} as in earlier probes.
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransportprobe-0.0.23.tgz
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release -- --reset-cache
+)
+PYTHONPATH=tests python3 -c 'from run_native_lifecycle_probe import verify_managed_packages;verify_managed_packages(managed_formats=True,managed_scoped_long_gallery=True)'
+```
+
+All 184 TypeScript tests, 34 targeted Python tests, the scoped
+native host regression, installed SDK typecheck, three consumer
+release builds and VPT manifest/ABI/exact native module/isolated
+CA checks passed. The added verifier regression checks the
+long phase/event sequence, refusal of truncated, reordered
+and extra events, exact workload sizes and refusal to run
+without approval or with a heap profile.
+
+The extended package is prepared but has not been installed
+or run. The new mode requires separate approval of possible
+local main-app preference loss before execution, and verifies
+and restores the exact current quality-enabled main package.
+After approval the intended command is:
+```bash
+python3 tests/run_managed_memory_controls.py .vega-local/scoped-long-gallery-run scoped-gallery-long pss --allow-main-reinstall
+```
+
+No actual emulator memory measurements, personal images or
+real server requests were made in this step. The main app
+was confirmed still installed, with no diagnostic package
+or reverse mapping. A running main component was not observed
+at the final check. The production login gate remains closed.
+No previously blocked cache investigation was repeated.
+Remote CI completion was not checked.

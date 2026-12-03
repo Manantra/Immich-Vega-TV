@@ -57,6 +57,36 @@ class ScopedFixtureTests(unittest.TestCase):
                 write(bad)
                 with self.assertRaises(ValueError):verify_requests(p,mode)
         with self.assertRaises(RuntimeError):check_memory_guard(80000,230001)
+    def test_long_render_sequence_and_approval(self):
+        from run_managed_memory_controls import labels_for,profile_for,verify_messages,verify_requests,run,SCOPED_LONG
+        mode=SCOPED_LONG
+        labels=["baseline","gallery-1","viewer-1","viewer-2","gallery-2",
+                "viewer-3","viewer-4","gallery-3","viewer-5","viewer-6","gallery-4",
+                "viewer-7","viewer-8","gallery-5","viewer-9","viewer-10","gallery-6",
+                "viewer-11","viewer-12","gallery-7","cleared","idle-late"]
+        self.assertEqual(labels_for(mode),labels)
+        self.assertFalse(profile_for(mode,"pss",False))
+        for profile in (None,"heap"):
+            with self.assertRaises(ValueError):profile_for(mode,profile,False)
+        with patch("run_managed_memory_controls.preflight") as preflight:
+            with self.assertRaisesRegex(ValueError,"requires approval"):run(Path("unused"),mode)
+            with self.assertRaisesRegex(ValueError,"requires PSS"):run(Path("unused"),mode,True,allow_main_reinstall=True)
+            preflight.assert_not_called()
+        verify_messages(["START "+mode,*labels,"ALL PASS"],mode)
+        with self.assertRaises(ValueError):verify_messages(["START "+mode,*labels[:4],*labels[5:],"ALL PASS"],mode)
+        events=expected_render(rounds=6)
+        self.assertEqual(len(events),98)
+        self.assertEqual(sum(e["event"]=="image" and e["path"].endswith("size=thumbnail") for e in events),84)
+        self.assertEqual(sum(e["event"]=="image" and e["path"].endswith("size=preview") for e in events),12)
+        for rounds in (0,2,7,True):
+            with self.assertRaises(ValueError):expected_render(rounds=rounds)
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/"fixture.log"
+            def write(rows):p.write_text("READY\n"+"\n".join(map(json.dumps,rows))+"\n")
+            write(events);verify_requests(p,mode)
+            for bad in (expected_render(),events[:-1],events+[events[-1]],events[:14]+[events[15],events[14]]+events[16:]):
+                write(bad)
+                with self.assertRaises(ValueError):verify_requests(p,mode)
     def test_navigation_exact_sequence_and_same_pid_markers(self):
         from vega_scoped_fixture import expected_navigation,verify_navigation
         from run_scoped_bridge_probe import NAV_MARKERS,verify_navigation_result

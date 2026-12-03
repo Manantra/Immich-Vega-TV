@@ -18,8 +18,12 @@ LONG_LABELS=["baseline",*[label for i in range(1,7) for label in (f"held-{i}",f"
 RENDER_LABELS=["baseline","display-1","display-2","display-3","resumed","display-4","display-5","display-6","cleared","idle-late"]
 LONG_FILE_LABELS=["baseline","display-1","display-2","display-3","resumed",*[f"display-{i}" for i in range(4,13)],"cleared","idle-late"]
 SCOPED_RENDER="scoped-gallery-render"
+SCOPED_LONG="scoped-gallery-long"
+SCOPED_MODES=(SCOPED_RENDER,SCOPED_LONG)
 SCOPED_LABELS=["baseline","gallery-1","viewer-1","viewer-2","gallery-2","cleared","idle-late"]
+SCOPED_LONG_LABELS=["baseline","gallery-1",*[label for i in range(1,7) for label in (f"viewer-{2*i-1}",f"viewer-{2*i}",f"gallery-{i+1}")],"cleared","idle-late"]
 def labels_for(mode):
+    if mode==SCOPED_LONG:return SCOPED_LONG_LABELS
     if mode==SCOPED_RENDER:return SCOPED_LABELS
     if mode in ("file-render-long","file-render-720"):return LONG_FILE_LABELS
     if mode in RENDER_MODES:return RENDER_LABELS
@@ -35,11 +39,11 @@ PROJECT="CaresManagedMemoryProbe"
 SPLIT_PROJECT="CaresManagedSplitMemoryProbe"
 SPLIT_MODES=("split","split-long","split-render")
 RENDER_MODES=("split-render","asset-render","file-render","file-render-long","file-render-720","file-adapter-render","file-viewer-render")
-NETWORK_MODES=(SCOPED_RENDER,"transport","encoded","encoded-long",*SPLIT_MODES,"file-render","file-render-long","file-render-720","file-adapter-render","file-viewer-render")
+NETWORK_MODES=(*SCOPED_MODES,"transport","encoded","encoded-long",*SPLIT_MODES,"file-render","file-render-long","file-render-720","file-adapter-render","file-viewer-render")
 PORT="18786"
 
 def profile_for(mode,profile,legacy_heap):
-    if mode in (SCOPED_RENDER,"file-adapter-render","file-viewer-render"):
+    if mode in (*SCOPED_MODES,"file-adapter-render","file-viewer-render"):
         if profile!="pss" or legacy_heap:raise ValueError("Adapter rendering requires explicit pss")
         return False
     if mode in (*BRIDGE_MODES,*SPLIT_MODES,"asset-render","file-render","file-render-long","file-render-720"):
@@ -67,9 +71,9 @@ def verify_messages(messages,mode):
         raise ValueError("Unexpected control phase sequence")
 
 def verify_requests(path,mode):
-    if mode==SCOPED_RENDER:
+    if mode in SCOPED_MODES:
         from vega_scoped_fixture import verify_render
-        return verify_render(path)
+        return verify_render(path,rounds=6 if mode==SCOPED_LONG else 1)
     if mode=="file-adapter-render":
         from vega_managed_render_fixture import event
         recovery={"event":"recovery","synthetic_key":True,"cookie_present":False}
@@ -122,8 +126,9 @@ def preflight():
     if device("is-port-forwarded","--port",PORT,"--forward","false")!="false":raise RuntimeError("Existing mapping")
 
 def run(output,mode,heap=False,*,allow_main_reinstall=False):
-    if mode in (SCOPED_RENDER,"file-adapter-render","file-viewer-render") and not allow_main_reinstall:
+    if mode in (*SCOPED_MODES,"file-adapter-render","file-viewer-render") and not allow_main_reinstall:
         raise ValueError("Adapter test requires approval for possible main-app reinstall")
+    if mode==SCOPED_LONG and heap:raise ValueError("Long gallery requires PSS")
     labels=labels_for(mode)
     preflight()
     output.mkdir(parents=True,exist_ok=False)
@@ -132,13 +137,13 @@ def run(output,mode,heap=False,*,allow_main_reinstall=False):
     fixture_log=output/"fixture.log"
     log=output/"device.log"
     main_pkg=ROOT/".vega-local/ImmichVegaTV/build/aarch64-release/immichvegatv_aarch64.vpkg"
-    if mode in (SCOPED_RENDER,"file-adapter-render","file-viewer-render"):
+    if mode in (*SCOPED_MODES,"file-adapter-render","file-viewer-render"):
         # Preserve the latest authorized main build, not the older rollback.
         import hashlib
         main_pkg=ROOT/".vega-local/ImmichVegaTV-quality-8a76d6a/build/aarch64-release/immichvegatv_aarch64.vpkg"
         if hashlib.sha256(main_pkg.read_bytes()).hexdigest()!="d5a83a52e0c12d4fc6ff2c927abe91461b9c6900d85ff07d92eca7b89978f710":
             raise ValueError("Unexpected main restore package")
-    project="CaresManagedScopedGalleryProbe" if mode==SCOPED_RENDER else "CaresManagedFileViewerProbe" if mode=="file-viewer-render" else "CaresManagedFileAdapterProbe" if mode=="file-adapter-render" else "CaresManagedSmallFileProbe" if mode=="file-render-720" else "CaresManagedLongFileProbe" if mode=="file-render-long" else "CaresManagedFileProbe" if mode=="file-render" else "CaresManagedBridgeProbe" if mode in BRIDGE_MODES else SPLIT_PROJECT if mode in (*SPLIT_MODES,"asset-render") else PROJECT
+    project="CaresManagedScopedLongGalleryProbe" if mode==SCOPED_LONG else "CaresManagedScopedGalleryProbe" if mode==SCOPED_RENDER else "CaresManagedFileViewerProbe" if mode=="file-viewer-render" else "CaresManagedFileAdapterProbe" if mode=="file-adapter-render" else "CaresManagedSmallFileProbe" if mode=="file-render-720" else "CaresManagedLongFileProbe" if mode=="file-render-long" else "CaresManagedFileProbe" if mode=="file-render" else "CaresManagedBridgeProbe" if mode in BRIDGE_MODES else SPLIT_PROJECT if mode in (*SPLIT_MODES,"asset-render") else PROJECT
     pkg=ROOT/".vega-local"/project/f"build/aarch64-release/{project.lower()}_aarch64.vpkg"
     if not main_pkg.is_file() or not pkg.is_file():raise RuntimeError("Missing package")
     server=stream=keypress=None
@@ -147,7 +152,7 @@ def run(output,mode,heap=False,*,allow_main_reinstall=False):
         # Keep the independent fixture running in both modes. Asset mode
         # must issue no requests and deliberately has no reverse mapping.
         with fixture_log.open("w") as out:
-            server=subprocess.Popen([sys.executable,"-u",str(ROOT/"tests"/("vega_scoped_fixture.py" if mode==SCOPED_RENDER else "vega_managed_render_fixture.py" if mode in RENDER_MODES else "vega_managed_image_fixture.py")),"serve",
+            server=subprocess.Popen([sys.executable,"-u",str(ROOT/"tests"/("vega_scoped_fixture.py" if mode in SCOPED_MODES else "vega_managed_render_fixture.py" if mode in RENDER_MODES else "vega_managed_image_fixture.py")),"serve",
                 str(ROOT/".vega-local/cares-managed-formats-tls"),*(["--size","720"] if mode=="file-render-720" else [])],stdout=out,stderr=subprocess.STDOUT,start_new_session=True)
         until(lambda: fixture_log.read_text().startswith("READY\n"),5,"Fixture not ready")
         if mode in NETWORK_MODES:
@@ -186,7 +191,7 @@ def run(output,mode,heap=False,*,allow_main_reinstall=False):
                 monitor.phase(label,5)
                 if messages()!=expected or monitor.phases[-1]["pid"]!=(None if heap else pid) or state()!=(pid,"VISIBLE"):
                     raise RuntimeError("Crossed phase or changed PID")
-                if (mode in (SCOPED_RENDER,"encoded","encoded-long",*SPLIT_MODES,"asset-render","file-render","file-render-long","file-render-720","file-adapter-render","file-viewer-render") or mode in BRIDGE_MODES) and not heap:
+                if (mode in (*SCOPED_MODES,"encoded","encoded-long",*SPLIT_MODES,"asset-render","file-render","file-render-long","file-render-720","file-adapter-render","file-viewer-render") or mode in BRIDGE_MODES) and not heap:
                     check_memory_guard(monitor.phases[0]["TOTAL_Pss"],monitor.phases[-1]["TOTAL_Pss"])
                 if mode in RENDER_MODES and label=="display-3":
                     print(device("launch-app","--appName",LAUNCHER),flush=True)
@@ -233,11 +238,13 @@ if __name__=="__main__":
     parser.add_argument("--heap",action="store_true")
     parser.add_argument("--allow-main-reinstall",action="store_true",help="Explicit approval for possible local main-app preference loss")
     args=parser.parse_args()
-    if args.mode in (SCOPED_RENDER,"file-adapter-render","file-viewer-render") and not args.allow_main_reinstall:parser.error("Adapter test requires approval for possible main-app reinstall")
+    if args.mode in (*SCOPED_MODES,"file-adapter-render","file-viewer-render") and not args.allow_main_reinstall:parser.error("Adapter test requires approval for possible main-app reinstall")
     try:heap=profile_for(args.mode,args.profile,args.heap)
     except ValueError as e:parser.error(str(e))
     if args.mode in BRIDGE_MODES:
         verify_managed_packages(managed_formats=True,managed_bridge=True)
+    elif args.mode==SCOPED_LONG:
+        verify_managed_packages(managed_formats=True,managed_scoped_long_gallery=True)
     elif args.mode==SCOPED_RENDER:
         verify_managed_packages(managed_formats=True,managed_scoped_gallery=True)
     elif args.mode=="file-viewer-render":

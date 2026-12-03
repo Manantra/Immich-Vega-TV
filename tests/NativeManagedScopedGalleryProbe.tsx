@@ -16,7 +16,9 @@ type Session=ReturnType<typeof createScopedFileSession>;
 const origin='https://127.0.0.1:18786',key='immich-vega-synthetic-network-test';
 const delay=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
 const ids=images.map(v=>v.id);
-export default function App(){
+export default function App({extended=false}:{extended?:boolean}){
+  const rounds=extended?6:1;
+  const mode=extended?'scoped-gallery-long':'scoped-gallery-render';
   const manager=useKeplerAppStateManager();
   const foreground=useRef(manager.getCurrentState()==='active'),mounted=useRef(true),started=useRef(false),fault=useRef(false);
   const session=useRef<Session|null>(null),gallery=useRef<ReturnType<typeof createGalleryThumbnailPage>|null>(null);
@@ -60,7 +62,7 @@ export default function App(){
     if(started.current||!foreground.current)return;
     started.current=true;
     try{
-      report('START scoped-gallery-render');
+      report('START '+mode);
       const p=(require('@amazon-devices/immichtransportprobe') as {ImmichTransportProbe:Probe}).ImmichTransportProbe;
       if(p.resolverVersion()!=='curl 8.23.0 c-ares 1.34.9')throw Error('resolver');
       let nativeId='',nativePath='',scope:ImageScope='gallery',requests=0,terminals=0,releases=0,switches=0,closes=0;
@@ -137,15 +139,19 @@ export default function App(){
       };
       await version();await phase('baseline');
       await showPage();await version();await phase('gallery-1');
-      if(!await s.switchScope('viewer')||latest.current.some(t=>t.uri)||held.size!==0)throw Error('gallery switch');
-      gallery.current=null;publish([]);
-      await showViewer(0);await phase('viewer-1');
-      await showViewer(1);await phase('viewer-2');
-      serial.current++;setView(null);
-      if(!await s.switchScope('gallery')||held.size!==0)throw Error('viewer switch');
-      await showPage();await phase('gallery-2');
-      if(!close()||Number(requests)!==28||Number(terminals)!==28||
-        Number(releases)!==26||Number(switches)!==2||Number(closes)!==1)throw Error('cleanup');
+      for(let round=1;round<=rounds;round++){
+        if(!await s.switchScope('viewer')||latest.current.some(t=>t.uri)||held.size!==0)throw Error('gallery switch');
+        gallery.current=null;publish([]);
+        await showViewer(0);await phase('viewer-'+(2*round-1));
+        await showViewer(1);await phase('viewer-'+(2*round));
+        serial.current++;setView(null);
+        if(!await s.switchScope('gallery')||held.size!==0)throw Error('viewer switch');
+        await showPage();await phase('gallery-'+(round+1));
+      }
+      const expected=12*(rounds+1)+2*rounds;
+      if(!close()||Number(requests)!==expected+2||Number(terminals)!==expected+2||
+        Number(releases)!==expected||Number(switches)!==2*rounds||Number(closes)!==1||
+        seen.size!==expected)throw Error('cleanup');
       await phase('cleared',15000);await phase('idle-late',15000);
       report('ALL PASS');
     }catch{report('FAIL control');}

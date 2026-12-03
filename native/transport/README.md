@@ -827,3 +827,121 @@ alter the system resolver or direct real-user hostnames/credentials
 to a test server. Production adoption remains blocked on resolver
 compatibility and safe worker lifetime. No production dependency or
 live-login gate changed.
+
+## Actual c-ares TCP DNS background cancellation — December 3, 2026
+
+The public Vega development reverse socket mapping supports TCP, not
+UDP. Use the documented c-ares ARES_FLAG_USEVC mode in an isolated
+diagnostic instead of changing the device or host system resolver.
+The initial candidate port 18789 was occupied by an unrelated host
+service; it was not stopped or modified. Port 18790 was confirmed
+unused. The fixture accepts only two fixed synthetic names under
+.invalid, is bound to host loopback, and never forwards DNS queries.
+The c-ares channel sets its explicit loopback server before requesting
+either name. ARES_FLAG_NOSEARCH prevents search suffix expansion.
+No HTTP or real credential is involved.
+
+Public API references:
+- https://c-ares.org/docs/ares_init_options.html
+- https://c-ares.org/docs/ares_set_servers_csv.html
+- https://c-ares.org/docs/ares_process_fds.html
+- https://developer.amazon.com/docs/vega/2.0/cli-tools
+
+The native helper uses public socket state and processing callbacks,
+a 25 ms poll interval, one attempt, 12-second DNS timeout, and a
+10-second diagnostic watchdog. It does not enable the c-ares event
+thread. It requires exactly one cancellation callback with
+ARES_ECANCELLED, zero returned addresses and zero active queries,
+then destroys the channel and requires an empty socket registry.
+The recovery request uses a fresh channel, exactly one successful
+IPv4 loopback result and the same cleanup checks. The host fixture
+independently requires the stalled TCP connection to close within
+five seconds and a subsequent exact recovery query. Neither a DNS
+timeout nor the generic diagnostic worker's cancellation envelope
+can be mistaken for successful resolver cleanup.
+
+The exact helper can be exercised against the already built pinned
+host static archive (ensure no listener on port 18790):
+```bash
+bash scripts/test-cares-dns-tcp.sh "$PWD/.vega-local/cares-evaluation/host-prefix"
+```
+Both the initial smoke test and the tracked reproduction passed
+(peer EOF after 0.026 and 0.032 seconds respectively). These include
+host control and poll latency, not exclusive resolver cleanup time.
+
+Build a new disposable SDK module from the previously staged
+CaresTransportProbe 0.0.7 source/configuration. The staging script
+refuses an existing target and verifies the pinned c-ares archive.
+It retains the existing HTTP safety matrix project and package
+unmodified, and adds only two fixed diagnostic resolver scenarios to
+the new project. No production transport file is modified.
+
+```bash
+python3 scripts/stage-vega-dns-probe.py
+(
+  cd .vega-local/CaresDnsTransportProbe
+  npm ci --no-audit --no-fund
+  npm version 0.0.8 --no-git-tag-version
+  vega build -b Release \
+    --cmakeFlags="-DIMMICH_TRANSPORT_SOURCES=$(cd ../transport-upstream && pwd)" \
+    --cmakeFlags="-DIMMICH_CARES_ARCHIVE=$(cd ../cares-evaluation && pwd)/c-ares-1.34.9.tar.gz" \
+    --cmakeFlags=-DIMMICH_OPENSSL_NO_DSO=ON
+  npm run build:js
+  npm pack --ignore-scripts --pack-destination ../transport-module-package
+)
+vega project generate --template helloWorld --name CaresDnsProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/CaresDnsProbe
+(
+  cd .vega-local/CaresDnsProbe
+  cp ../../tests/NativeDnsCancelProbe.tsx NativeModuleCheck.tsx
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransportprobe-0.0.8.tgz
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release
+)
+python3 tests/run_cares_vega_probe.py .vega-local/cares-dns-background-new --dns
+```
+
+All three native builds, the strict dynamic-loader-import check,
+SDK typechecking, all three consumer builds and VPT preflight
+validations passed. Package extraction verified exact diagnostic
+identity, byte-identical embedded modules and no certificate or
+private-key assets. Four new verifier unit tests, 13 existing
+related Python verifier tests and all 66 TypeScript tests passed.
+The new verifier tests are included in CI.
+
+The runtime diagnostic requires the exact curl/c-ares version check
+first. The independent TCP DNS fixture observes the unanswered query,
+triggering the normal launcher transition. The harness requires the
+same LCM PID to become NOT_VISIBLE, the peer closure marker and
+continued invisibility before issuing the warm return route. The
+ordered JS log is checked without allowing a generic failure marker
+to satisfy the test. The actual ARM64 VVD run exited zero:
+PID 8634, VERSION PASS and DNS STARTED at 13:10:54.473,
+CANCEL ACCEPTED background at 13:10:55.317529,
+DNS CANCELLED AND DESTROYED at 13:10:55.366284,
+ALL PASS at 13:10:57.343770 (device log timestamps).
+The fixture recorded one stalled query, peer EOF after
+0.862167792 seconds from the query marker and one recovery lookup.
+The roughly 49 ms between JS cancellation acceptance and completion
+messages is app-side observation, not an instrumented native
+cancellation latency. The fixture EOF marker includes reverse relay
+and lifecycle latency. The normal main app was restored and confirmed
+VISIBLE (PID 9330). The diagnostic was removed; its mapping, fixture
+listener and log stream were absent.
+
+Limitations: this tests the actual c-ares channel directly in a
+diagnostic native worker, with DNS-over-TCP forced for the development
+fixture. It is not a test of libcurl's DNS cancellation through its
+own asynchronous resolver integration or default UDP DNS. The
+existing 48-case HTTPS matrix separately verifies the integrated
+candidate under normal network configuration. The diagnostic uses
+the existing detached worker/Promise mechanism, not the experimental
+owned-worker design, and does not demonstrate SDK module unload or
+global resolver cleanup. The empty socket-state registry is not an
+OS-wide descriptor/thread trace. Platform-specific resolver selection,
+mDNS and physical hardware remain unverified. Do not infer production
+readiness or use a fixed DNS override in the main app. No production
+dependency, system DNS, trust policy or live-login gate changed.

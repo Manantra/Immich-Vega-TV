@@ -90,8 +90,52 @@ def run(driver):
     print("PASS: opened offline library via remote select", flush=True)
     screenshot(driver, "02-library")
     scenario = os.environ.get("IMMICH_UI_SCENARIO", "full")
-    if scenario not in ("full", "slideshow"):
+    if scenario not in ("full", "slideshow", "video"):
         raise ValueError("Unknown offline UI scenario")
+    if scenario == "video":
+        def position_in(values):
+            def find(d):
+                for second in values:
+                    try:
+                        element = d.find_element("UiSelector", json.dumps({"args": {"test_id": f"video-position-{second}"}}))
+                    except WebDriverException as error:
+                        if "No element found using the selector UiSelector" in str(error):
+                            continue
+                        raise
+                    if element.is_displayed():
+                        return second + 1
+                return False
+            return wait.until(find, message=f"Expected native video position within {list(values)}") - 1
+        click("open-videos", (106, 106, 106))
+        visible("videos-heading")
+        click("video-card-0")
+        visible("video-state-paused")
+        visible("video-position-0")
+        click("video-play-pause", (105, 105))
+        visible("video-state-playing")
+        position_in(range(1, 5))
+        click("video-play-pause", (105, 106))
+        visible("video-state-paused")
+        paused_at = position_in(range(1, 7))
+        time.sleep(2)
+        visible(f"video-position-{paused_at}")
+        print("PASS: native clock advances during playback and stops on pause", flush=True)
+        click("video-seek-ahead", (106,))
+        position_in(range(paused_at + 9, paused_at + 12))
+        click("video-seek-back", (105, 105))
+        position_in(range(max(0, paused_at - 1), paused_at + 2))
+        print("PASS: native forward and backward seeks", flush=True)
+        key(158)
+        visible("videos-heading")
+        click("video-card-0")
+        visible("video-state-paused")
+        visible("video-position-0")
+        key(158)
+        visible("videos-heading")
+        key(158)
+        visible("library-heading")
+        print("PASS: reopen resets playback and remote Back returns to library", flush=True)
+        return
     if scenario == "full":
         # The timeline has preferred remote focus. Enter through the actual D-pad.
         click("open-timeline")

@@ -403,7 +403,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
         <Action testID="open-timeline" label={copy.timeline} first onPress={() => openGallery({kind: 'timeline'})} disabled={busy}/>
         <Action testID="open-favorites" label={copy.favorites} onPress={() => openGallery({kind: 'favorites'})} disabled={busy}/>
         <Action label={copy.people} onPress={() => openPeople()} disabled={busy}/>
-        <Action label={copy.videos} onPress={() => openVideos()} disabled={busy}/>
+        <Action testID="open-videos" label={copy.videos} onPress={() => openVideos()} disabled={busy}/>
       </View>
       <View style={styles.sectionBar}>
         <Text style={styles.heading}>{copy.albums}</Text>
@@ -427,11 +427,11 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       </View>
     </ScrollView>}
     {screen === 'videos' && <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
-      <Text style={styles.heading}>{copy.videos}</Text>
+      <Text testID="videos-heading" style={styles.heading}>{copy.videos}</Text>
       <Text style={styles.muted}>{copy.page} {videoPage}</Text>
       {videoBlocked && <Text accessibilityRole="alert" style={styles.error}>{copy.videoBlocked}</Text>}
       {!videos.length && <Text style={styles.body}>{copy.noVideos}</Text>}
-      <View style={styles.grid}>{videos.map((v,i)=><Action key={v.id} tile label={v.originalFileName}
+      <View style={styles.grid}>{videos.map((v,i)=><Action key={v.id} testID={`video-card-${i}`} tile label={v.originalFileName}
         onPress={()=>openVideo(v)} first={i===0} disabled={busy}>
         <View style={styles.thumbnail}><Text style={styles.hero}>▶</Text>
           <Text style={styles.muted}>{v.duration ?? '—'}</Text></View>

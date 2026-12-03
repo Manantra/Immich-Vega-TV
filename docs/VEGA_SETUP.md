@@ -150,3 +150,31 @@ The 56 TypeScript tests, SDK typecheck, and all three architecture builds and
 package checks passed. Live login remains gated; no hardware or real Immich
 server was tested. The earlier license/source draft describes the previous
 binary and must be refreshed before a release of this revision.
+
+## Local video controls — verified 2026-12-03
+
+The player uses the public component-specific Vega lifecycle manager. It
+allows playback and seek only in the active state, prevents overlapping
+play requests, attempts to pause on a non-active state or teardown, and
+displays the native position rather than optimistically setting it to a
+requested seek target. The bundled local synthetic MP4 remains the only
+permitted video source. No remote URLs or credentials are passed to W3C media.
+
+```bash
+IMMICH_UI_SCENARIO=video IMMICH_UI_NO_SCREENSHOTS=1 bash scripts/run-vvd-ui.sh
+IMMICH_UI_NO_SCREENSHOTS=1 bash scripts/run-vvd-ui.sh
+```
+
+The ARM64 VVD video scenario passed using the actual application: the local
+fixture opened initially paused at zero, playback advanced the native clock,
+pause held the position, forward/backward seeks changed the reported native
+position, reopening returned to zero and paused, and remote Back returned
+to the library. The full photo/slideshow regression passed afterward.
+The SDK typecheck, 56 core TypeScript tests, and all three architecture
+builds and package checks passed. This verifies local player controls and
+clock reporting, not visual frame quality or audible playback (the demo is
+silent). Background event delivery, native deinitialization under interrupted
+playback, end-of-video replay, real hardware, authenticated streaming and
+codec coverage still require testing. Screenshots were disabled because
+of the previously observed driver hang. The older source draft describes
+a previous binary and needs refreshing before release.

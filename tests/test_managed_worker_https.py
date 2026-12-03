@@ -13,6 +13,20 @@ import time
 
 from test_native_https import cert
 
+def observe_peer_end(connection):
+    """Classify only terminal peer/socket conditions, not arbitrary I/O errors.
+
+    OpenSSL can try to write a TLS record while reading. A broken pipe at
+    that point means the connection is unusable, not necessarily a clean EOF.
+    The independent client result and recovery assertions are still required.
+    """
+    try:
+        return connection.recv(1) == b""
+    except (ConnectionResetError, BrokenPipeError, ssl.SSLEOFError):
+        return True
+    except TimeoutError:
+        return False
+
 def run(executable):
     events = Queue()
 
@@ -42,13 +56,7 @@ def run(executable):
             started = time.monotonic()
             events.put(("partial", len(body)))
             self.connection.settimeout(6)
-            closed = False
-            try:
-                closed = self.connection.recv(1) == b""
-            except (ConnectionResetError, ssl.SSLEOFError):
-                closed = True
-            except TimeoutError:
-                pass
+            closed = observe_peer_end(self.connection)
             events.put(("closed", closed, time.monotonic()-started))
 
     with tempfile.TemporaryDirectory() as tmp:

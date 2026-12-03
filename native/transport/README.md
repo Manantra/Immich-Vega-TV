@@ -1201,3 +1201,24 @@ managed-worker lifecycle on Vega, runtime module unloading and
 platform DNS/mDNS compatibility remain open. No production transport
 or dependency, live-login gate, system resolver or trust policy was
 changed. The previous commit b85c568 had both CI workflows green.
+
+### Linux CI fixture regression
+
+Both GitHub Actions runs for 007779a passed the 46-case host
+HTTPS matrix but failed the subsequent managed-worker partial-response
+fixture on Python 3.14/Linux. The TLS read raised BrokenPipeError
+(errno EPIPE) rather than EOF, reset or SSLEOFError, so the handler
+did not publish its terminal-connection event and the verifier
+timed out waiting for it. This is a fixture portability problem;
+the original failed CI results remain part of the record.
+
+The shared fixture now classifies that specific terminal socket
+condition alongside the already handled EOF/reset cases. It does
+not accept arbitrary OSError or TLS protocol failures, unexpected
+bytes or timeouts. EPIPE is evidence that the connection is unusable,
+not proof of a clean TLS shutdown. Exact client cancellation and
+recovery assertions, event counts and the five-second observation
+bound are unchanged. Four new unit tests cover terminal and
+non-terminal/error outcomes. No production transport code or
+candidate transfer driver was changed. The Mac host regressions
+and pinned static-candidate regressions were repeated before pushing.

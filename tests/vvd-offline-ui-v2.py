@@ -90,9 +90,9 @@ def run(driver):
     print("PASS: opened offline library via remote select", flush=True)
     screenshot(driver, "02-library")
     scenario = os.environ.get("IMMICH_UI_SCENARIO", "full")
-    if scenario not in ("full", "slideshow", "video"):
+    if scenario not in ("full", "slideshow", "video", "video-memory"):
         raise ValueError("Unknown offline UI scenario")
-    if scenario == "video":
+    if scenario in ("video", "video-memory"):
         def position_in(values):
             def find(d):
                 for second in values:
@@ -108,6 +108,29 @@ def run(driver):
             return wait.until(find, message=f"Expected native video position within {list(values)}") - 1
         click("open-videos", (106, 106, 106))
         visible("videos-heading")
+        if scenario == "video-memory":
+            from vvd_memory_monitor import MemoryMonitor
+            with MemoryMonitor(os.environ["IMMICH_MEMORY_OUTPUT"]) as monitor:
+                time.sleep(8)
+                monitor.phase("baseline")
+                for cycle in range(1, 13):
+                    click("video-card-0")
+                    visible("video-state-paused")
+                    visible("video-position-0")
+                    click("video-play-pause", (105, 105))
+                    visible("video-state-playing")
+                    position_in(range(1, 5))
+                    if cycle in (1, 6, 12):
+                        monitor.phase(f"playing-{cycle}")
+                    key(158)
+                    visible("videos-heading")
+                    time.sleep(1)
+                    monitor.phase(f"closed-{cycle}")
+                monitor.phase("final-idle", 5)
+            key(158)
+            visible("library-heading")
+            print("PASS: 12 measured playback cycles", flush=True)
+            return
         click("video-card-0")
         visible("video-state-paused")
         visible("video-position-0")

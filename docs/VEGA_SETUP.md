@@ -228,3 +228,56 @@ cleanup failure. All 61 TypeScript tests, SDK typechecking, three release
 builds and three strict package checks passed. These checks do not prove
 absence of native memory leaks, hardware behavior or reliable background
 callbacks. No trust policy or live-login gate was changed.
+
+## Repeated local video memory measurements — 2026-12-03
+
+This performance finding concerns release revision
+3475ae111b976776302fee158d5263218066e640 on ARM64 VVD. The official SDK
+Perf CLI 2.0.0 Memory Monitor provides the scoped PSS, USS, RSS and native
+heap counters. The ordinary developer shell process listing only showed
+its own isolated processes. No root access, trust-policy changes, forced
+garbage collection or private system APIs were used. Telemetry was disabled
+for the performance command.
+
+The optional test uses a pseudo-terminal to send the documented quit
+command to the interactive Memory Monitor, not a redirected terminal input
+(which caused an unsupported socket operation in the initial exploratory
+run). The profiler's own diagnostics and raw samples stay local. Run on
+the disposable emulator-5554 only; select a fresh output directory:
+
+```bash
+IMMICH_UI_SCENARIO=video-memory IMMICH_UI_NO_SCREENSHOTS=1 \
+  IMMICH_MEMORY_OUTPUT="$PWD/.vega-local/video-memory-cycles-new" \
+  bash scripts/run-vvd-ui.sh
+```
+
+The measured test passed all twelve open/play/Back cycles and returned to
+the library. The monitor exited successfully; all 287 samples belonged to
+one app PID. Seventeen phase medians use 146 samples (8–14 per phase).
+After Back, the test waits one second then measures for three seconds;
+the final video-list idle phase lasts five seconds. Phase attribution is
+based on host receipt time. The following are raw monitor values:
+
+| Phase | TOTAL_Pss | OTHER_Uss | OTHER_Rss | TOTAL_NativeHeap |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline video list | 71632 | 47268 | 146448 | 3970 |
+| First playing | 109939.5 | 82070 | 189274 | 4278 |
+| Closed 1 | 110102 | 82236 | 189440 | 4526 |
+| Closed 6 | 122772 | 94900 | 202104 | 6598 |
+| Closed 12 | 131648 | 103776 | 210980 | 7050 |
+| Final idle | 131647.5 | 103776 | 210980 | 7050 |
+
+PSS increased by approximately 83.8% from the initial video list, and by
+approximately 19.6% relative to the first post-close phase. USS also
+increased substantially. This is an unresolved retained-memory finding,
+not a demonstrated native leak or a passing memory budget. First-use
+library/decoder loading may explain part of the jump; subsequent growth
+needs investigation. The monitor covers the app process, not all media
+service allocations. A longer idle interval, no-play/navigation control,
+and heap profiling are needed to distinguish caching, JS GC and native
+retention. The official tool warns that virtual-device KPIs cannot be
+treated as physical-device numbers. No release or live-login gate has
+been cleared. Raw data is kept in .vega-local/video-memory-cycles/;
+do not commit local recordings or device logs.
+
+Reference: https://developer.amazon.com/docs/vega/2.0/improve-performance-overview

@@ -277,7 +277,14 @@ export default function ImmichApp() {
     if (!s || !selected || nextPage === null) return;
     const result = await fetchGallery(s, selected, nextPage);
     if (!active()) return;
-    setPhotos(previous => [...new Map([...previous, ...result.photos].map(p => [p.id, p])).values()]);
+    const merged = [...new Map([...photos, ...result.photos].map(p => [p.id, p])).values()];
+    setPhotos(merged);
+    // The disappearing pagination control must not strand remote focus in the header.
+    // Prefer the first newly appended photo, including when it starts another page.
+    if (merged.length > photos.length) {
+      setIndex(photos.length);
+      setPage(galleryPage(photos.length, merged.length));
+    }
     setNextPage(result.nextPage);
   });
   const openPhoto = (i: number, auto = false) => {
@@ -302,7 +309,7 @@ export default function ImmichApp() {
       <View style={styles.controls}>
         {screen !== 'settings' && screen !== 'preview' && screen !== 'video' && <Action label={copy.settings} disabled={busy || !preferencesReady}
           onPress={() => {setSettingsFrom(screen); setScreen('settings');}}/>}
-        {screen !== 'setup' && <Action testID={screen === 'albums' ? 'disconnect' : 'back'} label={screen === 'albums' ? copy.disconnect : copy.back} onPress={back}/>}
+        {screen !== 'setup' && screen !== 'video' && <Action testID={screen === 'albums' ? 'disconnect' : 'back'} label={screen === 'albums' ? copy.disconnect : copy.back} onPress={back}/>}
       </View>
     </View>
     {busy && <ActivityIndicator accessibilityLabel={copy.loading} color="#93c5fd"/>}

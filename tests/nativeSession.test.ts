@@ -17,7 +17,7 @@ test('session adapter binds normalized origin and API prefix and sends no key in
     request:async(...args)=>{assert.equal(args.length,6);assert.deepEqual(args.slice(2),['/server/version','GET','',65536]);assert.equal(args[0],'session-1');return ok;},
   });
   const session=createNativeSession(server,key,module);
-  assert.equal(await new ImmichClient(server,key,session.transport).version(),3);
+  assert.equal(await session.client.version(),3);
   session.close();
 });
 test('session refuses unavailable native admission',()=>{

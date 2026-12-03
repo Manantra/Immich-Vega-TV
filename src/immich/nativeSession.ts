@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {ImmichError, normalizeServer, readUrl} from './client.ts';
+import {ImmichClient, ImmichError, normalizeServer, readUrl} from './client.ts';
 import {createNativeTransport} from './nativeTransport.ts';
 import type {ImmichTransport} from './client.ts';
 
@@ -10,7 +10,7 @@ export type SessionModule = {
   closeSession(session:string):boolean;
 };
 export function createNativeSession(server:string,key:string,module:SessionModule):{
-  transport:ImmichTransport; close:()=>void;
+  transport:ImmichTransport; client:ImmichClient; close:()=>void;
 }{
   const api=normalizeServer(server);
   const base=readUrl(api);
@@ -27,9 +27,13 @@ export function createNativeSession(server:string,key:string,module:SessionModul
     },
     cancel:id=>!!token&&module.cancel(token,id),
   });
-  return {transport,close:()=>{
+  // The actual key is passed only at native session creation. The existing
+  // client header contract uses an internal placeholder, never sent on the wire.
+  const client=new ImmichClient(server,'native-session',transport);
+  return {transport,client,close:()=>{
     const current=token;
     token='';
-    if(current)module.closeSession(current);
+    // Even if the native bridge is shutting down, never reuse the local token.
+    if(current) {try {module.closeSession(current);} catch {}}
   }};
 }

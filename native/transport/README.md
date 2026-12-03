@@ -99,3 +99,24 @@ Build with the same staged upstream sources and official Vega Release command as
 Observed: initial native configuration failed because OpenSSL.cmake still referenced the old diagnostic target; both shared dependency files now use the selected module target. All three native and consumer Release builds and official ABI validation passed; a clean consumer build contained only the new library and public CA in each architecture. The initial input produced no test log; repeating the selection produced SESSION ALL PASS 15 on the running ARM64 VVD. The loopback connection failure mapped to a network error, and invalid/closed sessions and disposed adapter were rejected. The native host session policy suite, 47 TypeScript tests (including four session adapter tests) and 46 host HTTPS tests passed. CI includes the new native session test.
 
 Remaining gates: positive authenticated HTTPS against a disposable actual Immich instance with a valid public certificate; active request cancellation and close on the new module in VVD; lifecycle teardown and detached worker/Promise delivery races; concurrency and large-image memory; review key copies in the old ImmichClient and use of native session disposal on disconnect. The previous diagnostic's 45-case matrix is not a runtime test of this new module. The new module has not been linked to the main app; live login, persistence of real keys and private video remain disabled. The dlopen warning remains unresolved. Public CA and upstream license review is still required.
+
+## Main-app integration with live login still gated — December 3, 2026
+
+The main React Native app now accepts an explicit native connection factory. The generated native-session entry uses the separate ImmichTransport module, but loads it lazily only for a live connection. LIVE_CONNECTIONS_ENABLED remains false, so no user server/key fields or network login are exposed. A ConnectionSlot owns pending and established connection handles; disconnect, cancelled/replaced connection attempts and component teardown invalidate the handle and close its native session. An AppState listener is prepared to disconnect live sessions on background/inactive and clear the key input. The existing offline demo remains independent.
+
+The factory constructs the existing ImmichClient with a non-secret internal placeholder; the real API key is passed to the native module at session creation, not retained as the client request key. The React input is cleared when starting a connection. JavaScript/runtime copies are not guaranteed erased, and closing an already shutting-down native bridge is best effort. No credential persistence has been added.
+
+To reproduce the integrated app build, generate the normal project with scripts/prepare-vega.sh, build the separate native module 0.0.1 as above, then before the first app build run:
+
+```bash
+bash scripts/stage-native-session-app.sh .vega-local/ImmichVegaTV .vega-local/transport-module-package/amazon-devices-immichtransport-0.0.1.tgz
+cd .vega-local/ImmichVegaTV
+./node_modules/.bin/tsc --noEmit --skipLibCheck
+npm run build:release
+cd ../..
+bash scripts/verify-native-session-app.sh .vega-local/ImmichVegaTV
+```
+
+The staging script refuses existing build output, copies the tracked sources and separate native entry, installs the explicitly supplied locally built module, and stages the pinned public CA. Preserve old build output elsewhere rather than packaging stale artifacts. The verifier uses official VPT ABI validation and checks that every architecture contains the native module, public CA and demo video without diagnostic libraries or certificate/key assets; it extracts and verifies the CA bytes against the pinned hash.
+
+Observed on the M4 Mac with SDK 2.0.15159: TypeScript passed; all three clean Release packages built and passed ABI validation. The ARM64 main app installed and launched. The actual Appium/Kepler offline UI smoke scenario completed successfully (library pagination, rendered photo, next/previous position, favorites, Back and disconnect). Six synthetic screenshots were saved locally, not committed. All 49 core TypeScript tests passed; the previous native module CI was green. No live session was opened through the main app. The AppState/teardown handling for an actual live session, large-image memory, scheduling when a thumbnail request overlaps navigation, and positive real-server compatibility are still unverified. Keep live login disabled until these are resolved; the existing dlopen warning and distribution/license review remain open.

@@ -3,9 +3,11 @@ import React, {useEffect, useRef, useState} from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {createPreferenceStore, DEFAULT_PREFERENCES} from './ui/preferences';
 import type {Preferences} from './ui/preferences';
-import {ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
+import {ActivityIndicator, AppState, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import {ImmichClient, ImmichError} from './immich/client';
 import type {Album, Photo, Person, ViewerImage, VideoAsset} from './immich/client';
+import {ConnectionSlot} from './immich/connectionSlot';
+import type {ConnectionHandle} from './immich/connectionSlot';
 import {demoFetch, DEMO_VIDEO_ID} from './immich/demo';
 import VideoScreen from './ui/VideoScreen';
 import {demoVideoSource} from './ui/video';
@@ -13,13 +15,14 @@ import {galleryPage, pageRange, stepPhoto, SLIDE_SECONDS} from './ui/gallery';
 import {strings} from './ui/strings';
 import type {Language} from './ui/strings';
 
-// Do not enable until native redirect and cookie isolation are verified.
+// Release gate: keep disabled until actual Immich and lifecycle tests pass.
 const LIVE_CONNECTIONS_ENABLED = false;
 type Screen = 'setup' | 'albums' | 'photos' | 'preview' | 'settings' | 'people' | 'videos' | 'video';
 const preferenceStore = createPreferenceStore(AsyncStorage);
 type Copy = typeof strings.en;
 type GallerySource = {kind: 'album'; album: Album} | {kind: 'person'; person: Person} | {kind: 'timeline' | 'favorites'};
 type Session = {client: ImmichClient; major: number; demo: boolean};
+export type OpenNativeConnection = (server: string, key: string) => {client: ImmichClient; close: () => void};
 
 function Action({label, onPress, disabled = false, first = false, children, tile = false, testID}: {
   label: string; onPress: () => void; disabled?: boolean; first?: boolean;
@@ -74,7 +77,8 @@ function Viewer({client, photo, copy, onReady, onFailed}: {
   </View>;
 }
 
-export default function ImmichApp() {
+export default function ImmichApp({openNative}: {openNative?: OpenNativeConnection} = {}) {
+  const liveEnabled = LIVE_CONNECTIONS_ENABLED && !!openNative;
   const [prefs, setPrefs] = useState<Preferences>(DEFAULT_PREFERENCES);
   const preferenceRef = useRef(prefs);
   const [preferencesReady, setPreferencesReady] = useState(false);
@@ -129,6 +133,7 @@ export default function ImmichApp() {
   const [error, setError] = useState<keyof Copy | null>(null);
   const [thumbs, setThumbs] = useState<Record<string, string | null>>({});
   const session = useRef<Session | null>(null);
+  const connections = useRef(new ConnectionSlot()).current;
   const generation = useRef(0);
   const range = pageRange(page, photos.length);
   const albumRange = pageRange(albumPage, albums.length);
@@ -209,6 +214,8 @@ export default function ImmichApp() {
   };
   const disconnect = () => {
     generation.current++; session.current = null;
+    connections.clear();
+    setCovers({}); setThumbs({});
     setKey(''); setAlbums([]); setPhotos([]); setSelected(null); setNextPage(null); setAlbumPage(0);
     setPeople([]); setPeoplePage(1); setPeopleNext(null); setPortraits({});
     setVideos([]); setVideoPage(1); setVideoNext(null); setVideoBlocked(false);
@@ -226,22 +233,52 @@ export default function ImmichApp() {
       setPhotos([]); setSelected(null); setNextPage(null); setPage(0); setScreen(selected?.kind === 'person' ? 'people' : 'albums');
     } else if (screen === 'people') {setPeople([]); setPeopleNext(null); setPeoplePage(1); setScreen('albums');}
     else if (screen === 'albums') disconnect();
-    else {setKey(''); return false;}
+    else {connections.clear(); setKey(''); return false;}
     return true;
   };
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', back);
     return () => subscription.remove();
   }, [screen, index, photos.length, settingsFrom, selected]);
-  useEffect(() => () => {generation.current++;}, []);
+  // Keep the latest disconnect callback without repeatedly registering listeners.
+  const disconnectRef = useRef(disconnect);
+  disconnectRef.current = disconnect;
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'background' || state === 'inactive') {
+        setKey('');
+        if (connections.hasLiveConnection) disconnectRef.current();
+      }
+    });
+    return () => {
+      subscription.remove();
+      generation.current++;
+      session.current = null;
+      connections.clear();
+    };
+  }, [connections]);
 
   const connect = (demo = false) => run(async active => {
-    if (!demo && !LIVE_CONNECTIONS_ENABLED) throw new ImmichError('unsupported');
-    const client = demo ? new ImmichClient('https://demo.invalid', 'demo-only', demoFetch) : new ImmichClient(server, key);
-    const major = await client.version();
-    const items = await client.albums();
-    if (!active()) return;
-    session.current = {client, major, demo}; setKey(''); setAlbums(items); setAlbumPage(0); setScreen('albums');
+    if (!demo && (!liveEnabled || !openNative)) throw new ImmichError('unsupported');
+    connections.clear();
+    setKey('');
+    const connection = demo
+      ? {client: new ImmichClient('https://demo.invalid', 'demo-only', demoFetch), close: () => {}}
+      : openNative!(server, key);
+    const handle: ConnectionHandle = {demo, close: connection.close};
+    connections.replace(handle);
+    let established = false;
+    try {
+      const major = await connection.client.version();
+      if (!active() || !connections.owns(handle)) return;
+      const items = await connection.client.albums();
+      if (!active() || !connections.owns(handle)) return;
+      session.current = {client: connection.client, major, demo};
+      setAlbums(items); setAlbumPage(0); setScreen('albums');
+      established = true;
+    } finally {
+      if (!established) connections.clearIfOwned(handle);
+    }
   });
   const openVideos = (page = 1) => run(async active => {
     const s = session.current;
@@ -332,8 +369,8 @@ export default function ImmichApp() {
       <Text style={styles.hero}>{copy.welcome}</Text>
       <Text style={styles.body}>{copy.intro}</Text>
       <Action testID="open-demo" label={copy.demo} first onPress={() => connect(true)} disabled={busy}/>
-      {!LIVE_CONNECTIONS_ENABLED && <Text style={styles.muted}>{copy.disabled}</Text>}
-      {LIVE_CONNECTIONS_ENABLED && <>
+      {!liveEnabled && <Text style={styles.muted}>{copy.disabled}</Text>}
+      {liveEnabled && <>
         <Text style={styles.body}>{copy.https}</Text>
         <TextInput accessibilityLabel={copy.server} autoCapitalize="none" autoCorrect={false}
           keyboardType="url" placeholder="https://photos.example.com" placeholderTextColor="#a0a9ba"

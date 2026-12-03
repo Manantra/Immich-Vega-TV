@@ -9,7 +9,15 @@ trap 'rm -rf "$scratch"' EXIT
 for arch in aarch64 armv7 x86_64; do
   pkg="$target/build/$arch-release/immichvegatv_$arch.vpkg"
   [[ -s "$pkg" ]] || { echo "Missing $arch package" >&2; exit 1; }
-  vega exec vpt validate "$pkg"
+  if ! vega exec vpt validate "$pkg" > "$scratch/validation" 2>&1; then
+    cat "$scratch/validation"
+    exit 1
+  fi
+  cat "$scratch/validation"
+  if [[ "${IMMICH_REQUIRE_NO_DSO:-0}" == 1 ]] && grep -Ei 'dlopen usage' "$scratch/validation"; then
+    echo "$arch: unexpected SDK dlopen warning" >&2
+    exit 1
+  fi
   vega exec vpt show-contents "$pkg" > "$scratch/contents"
   grep -Fx "lib/$arch/libImmichTransport.so" "$scratch/contents"
   grep -Fx 'assets/immich-public-ca.pem' "$scratch/contents"

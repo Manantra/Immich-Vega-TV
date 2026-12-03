@@ -23,6 +23,7 @@ jobs:
       - run: python3 tests/test_transport_license_evidence.py
       - run: python3 tests/test_vega_bundle_inventory.py
       - run: python3 tests/test_vega_native_inventory.py
+      - run: python3 tests/test_vega_resolver_audit.py
       - run: python3 tests/test_vega_mit_notices.py
       - run: python3 tests/test_source_draft.py
       - run: python3 tests/test_ca_source.py

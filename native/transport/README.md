@@ -512,3 +512,79 @@ joining cannot stall runtime shutdown (including resolution of DNS
 and native I/O cancellation). Do not replace the detached worker
 in production solely on these host results. No app, credential,
 device trust, native module or release gate changed.
+
+## Resolver and worker teardown audit — December 3, 2026
+
+Before moving the managed worker prototype into the Vega runtime,
+audit the actual production native build. No new resolver dependency,
+device DNS setting, module or main application change is needed for
+this read-only check.
+
+```bash
+nm="$HOME/vega/sdk/vega-sdk/main/2.0.15159/workspace/App/NativeRuntime/build/private/toolchain/aarch64/mac/bin/llvm-nm"
+python3 scripts/audit-vega-resolver.py .vega-local/ImmichTransport "$nm" \
+  > .vega-local/license-review/resolver-audit.json
+```
+
+The audit requires exactly one build and libcurl link input per
+architecture. It cross-checks the actual CMake cache and generated
+curl_config.h and requires threaded-resolver archive symbols when
+that backend is selected. It records file digests and selected ELF
+imports, not source contents or local paths. The selected SDK LLVM
+tool supports all three target ELF formats. Five verifier unit tests
+passed; CI now includes them.
+
+All three current native builds have ENABLE_THREADED_RESOLVER=ON,
+ENABLE_ARES=OFF, USE_RESOLV_THREADED defined and USE_RESOLV_ARES
+undefined. Each actual linked libcurl archive defines
+Curl_async_thrdd_multi_destroy and Curl_thrdpool_destroy. Each
+native module imports getaddrinfo, freeaddrinfo, pthread_create,
+pthread_join and pthread_detach. The final modules are stripped;
+these imports alone do not identify their callers or establish
+runtime activity. Independent VPT extraction and byte comparison
+confirmed that all three audited native libraries are identical
+to the corresponding main-app package members.
+
+Read-only review of the exact pinned curl 8.23.0 archive (SHA-256
+8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5,
+matching Curl.cmake) adds an important distinction. In lib/url.c
+Curl_init_userdefined initializes quick_exit to zero. lib/easy.c
+copies that setting to its owned multi handle. lib/multi.c calls
+Curl_async_thrdd_multi_destroy with !multi->quick_exit during multi
+cleanup; lib/vdns/asyn-thrdd.c passes the join flag through the thread
+queue to Curl_thrdpool_destroy in lib/thrdpool.c. With joining enabled,
+the latter waits for active slots to drain. HttpsTransport.cpp uses
+curl_easy_cleanup via its unique_ptr and does not enable QUICK_EXIT.
+Thus the pinned default requests resolver joining, rather than
+intentionally detaching remaining resolver threads. This is source
+inspection, not a measured DNS stall on the VVD. The request deadline
+alone does not establish a bound on the subsequent cleanup wait.
+
+Upstream public API guidance:
+- https://curl.se/libcurl/c/curl_global_cleanup.html
+- https://curl.se/libcurl/c/CURLOPT_QUICK_EXIT.html
+- https://curl.se/libcurl/c/threadsafe.html
+- https://curl.se/docs/todo.html
+
+Do not enable QUICK_EXIT to make module shutdown appear fast:
+it can leave resolver work behind. Do not disable the threaded
+resolver without providing a suitable alternative: a synchronous
+resolver with NOSIGNAL enabled cannot enforce DNS lookup timeouts
+through libcurl. A c-ares backend is a candidate for bounded
+asynchronous resolution, not yet an approved dependency or a
+guarantee of compatibility with the Vega network environment,
+local DNS/search domains or dynamic module unloading. Verify the
+public SDK networking contract, dependency source/license,
+cross-architecture builds, cancellation and address-resolution
+semantics before selecting it. Do not substitute public DNS servers
+for the user's configured resolver or modify system trust.
+
+The host managed-worker results remain valid for cooperative
+cancellation but do not cover the resolver cleanup wait. The
+production managed-worker migration is blocked on this teardown
+constraint and the SDK runtime/module lifetime contract. No new
+Vega worker prototype was installed, no DNS failure was induced
+on the device, and no production code, credential, trust or live
+login gate changed. The previous managed-worker commit's two
+GitHub CI workflows completed successfully; the main app remained
+running on the emulator.

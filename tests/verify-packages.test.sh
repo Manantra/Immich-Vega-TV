@@ -18,6 +18,7 @@ set -euo pipefail
 [[ "$1 $2" == 'exec vpt' ]]
 case "$3" in
   info|show-contents) exit 0;;
+  validate) [[ "${TEST_BAD_ABI:-0}" == 0 ]]; exit $?;;
   unpack)
     [[ "$5" == '--dest-path' ]]
     dest="$6"
@@ -42,5 +43,8 @@ if TEST_MISSING=1 bash "$root/scripts/verify-packages.sh" "$project"; then
 fi
 if TEST_BAD_TITLE=1 bash "$root/scripts/verify-packages.sh" "$project"; then
   echo 'Expected incorrect package title to fail' >&2; exit 1
+fi
+if TEST_BAD_ABI=1 bash "$root/scripts/verify-packages.sh" "$project"; then
+  echo "Expected strict ABI validation failure to stop verification" >&2; exit 1
 fi
 echo "Package verification stub checks passed (not actual VPKG inspection)."

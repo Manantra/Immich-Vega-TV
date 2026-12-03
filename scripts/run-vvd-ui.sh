@@ -20,7 +20,7 @@ appium --version
 appium driver install --source=npm @amazon-devices/appium-kepler-driver@3.30.0
 appium driver list --installed
 python3 -m venv "$scratch/python"
-"$scratch/python/bin/pip" install --disable-pip-version-check Appium-Python-Client
+"$scratch/python/bin/pip" install --disable-pip-version-check Appium-Python-Client==6.7.0 selenium==4.54.0
 "$scratch/python/bin/pip" show Appium-Python-Client
 vega exec vda devices
 appium --address 127.0.0.1 --port 4723 > "$scratch/appium.log" 2>&1 &
@@ -36,7 +36,7 @@ for attempt in {1..30}; do
 done
 [[ "$ready" == 1 ]] || { echo "Appium server did not become ready" >&2; tail -n 40 "$scratch/appium.log"; exit 1; }
 vega exec vda shell "touch /tmp/automation-toolkit.enable"
-if ! timeout 180 "$scratch/python/bin/python" -u "$root/tests/vvd-offline-ui.py"; then
+if ! timeout 180 "$scratch/python/bin/python" -u "$root/tests/vvd-offline-ui-v2.py"; then
   echo "Offline UI scenario failed; last Appium diagnostics:" >&2
   grep -Eiv 'authorization|bearer|password|api.?key|access.?token|refresh.?token|cookie|secret' "$scratch/appium.log" | tail -n 80 || true
   exit 1

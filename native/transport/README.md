@@ -5104,3 +5104,84 @@ but is not equivalent to unique downloaded files. Any new
 runtime diagnostic retains simulator identity and reinstall
 approval requirements. No physical hardware test or live login
 has been performed; remote CI has not been checked.
+
+### Renderer-only scoped packaged asset controls (built, not run)
+
+The two new modes, scoped-assets-repeated and
+scoped-assets-distinct, render the same sequence of seven
+12-tile galleries and twelve single preview views with
+the same 22 phase labels and dwell times as the earlier
+scoped-gallery-long test. Both packages contain 96 named
+PNG assets, generated from the same 14 byte patterns
+(twelve 250-square thumbnails and two 720-square previews).
+The repeated variant references the same 14 named assets
+throughout; the distinct variant references 96 different
+named assets with matching bytes in the same display order.
+These are distinct packaged names, not proof of distinct
+internal renderer cache keys or allocations. Each display
+requires matching generation-specific onLoad callbacks,
+size checks and an exact total of 96 ready images. Neither
+variant imports the native transport module or opens an
+Immich session. No fixture reverse mapping is created, and
+the independent fixture must receive zero requests. The
+existing PSS guard, explicit verified-device routing,
+same-PID checks and exact main-app restoration are retained.
+
+The comparison isolates packaged image rendering from
+download and lease operations, but does not reproduce
+the unique downloaded file URI behavior, the gallery owner
+or PhotoViewer component. The simplified view tree and
+different loading times are limitations. It does not test
+cache eviction or establish a production memory budget.
+
+Reproduce using the official Vega project generator:
+```bash
+for project in ScopedRepeatedAssetsProbe ScopedDistinctAssetsProbe; do
+  vega project generate --template helloWorld --name "$project" \
+    --packageId com.manantra.immichvegatv.netprobe \
+    --outputDir ".vega-local/$project"
+  (
+    cd ".vega-local/$project"
+    cp ../../tests/NativeScopedAssetRenderProbe.tsx .
+    python3 ../../tests/scoped_render_assets.py .
+    if [ "$project" = ScopedDistinctAssetsProbe ]; then
+      printf '%s\n' "import React from 'react'; import Probe from '../NativeScopedAssetRenderProbe'; export function App(){return <Probe distinct/>;} export default App;" > src/App.tsx
+    else
+      printf '%s\n' "export {default, default as App} from '../NativeScopedAssetRenderProbe';" > src/App.tsx
+    fi
+    vega project update-manifest --os-min 2.0 --os-version 2.0
+    cp ../CaresManagedScopedOwnershipProbe/metro.config.js metro.config.js
+    npm install --no-audit --no-fund
+    ./node_modules/.bin/tsc --noEmit --skipLibCheck
+    npm run build:release -- --reset-cache
+  ) || exit
+done
+```
+
+All 184 TypeScript tests and 15 targeted Python tests
+passed. The asset generator test checks every named image,
+the 14 byte patterns and refusal to overwrite. Runner
+tests check matching phases, zero fixture requests and
+approval/profile admission. Both SDK typechecks and both
+release builds passed after correcting the distinct entry
+point's named App export. The official VPT checks passed
+on all six packages: zero manifest errors, correct identity,
+all 96 PNGs individually byte-verified, no packaged native
+libraries or certificates. A native ABI success marker is
+not required for these packages because they have no
+native libraries. The VPT unpack output is inspected under
+the package-stem directory. The read-only serial-bound
+emulator preflight passed with both emulators connected.
+
+The packages have not been installed or executed. Each
+runtime requires approval of possible local preference
+loss during restoration of the main app. Intended commands
+(run sequentially, not concurrently):
+```bash
+python3 tests/run_managed_memory_controls.py .vega-local/scoped-asset-render-run scoped-assets-repeated pss --allow-main-reinstall
+python3 tests/run_managed_memory_controls.py .vega-local/scoped-asset-render-run scoped-assets-distinct pss --allow-main-reinstall
+```
+
+No new PSS results yet; production wiring, server settings,
+native library and login gate remain unchanged. No remote
+CI or physical hardware testing has been performed.

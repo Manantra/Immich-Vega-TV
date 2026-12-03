@@ -3,8 +3,10 @@ export type Language = 'en' | 'de';
 const en = {
   videos: 'Videos', noVideos: 'No videos found.', play: 'Play', pauseVideo: 'Pause', seekBack: '−10 sec', seekAhead: '+10 sec', videoError: 'Video could not be played.', videoLoading: 'Preparing video…', videoBlocked: 'Private video streaming is disabled until secure playback is verified.', videoDemo: 'Local test video', videoPaused: 'Paused', videoPlaying: 'Playing', videoEnded: 'Video finished', replay: 'Replay',
   people: 'People', noPeople: 'No visible people found.', unnamed: 'Unnamed person', largerPreview: 'Server preview', lowPreview: 'Small preview',
+  viewerQuality: 'Photo and slideshow quality', qualityPreview: 'Server preview (default)', qualityThumbnail: 'Economy (thumbnail)',
+  qualityHelp: 'Economy uses small server thumbnails, which may look blurred on a TV. Server preview uses the larger generated preview, not the original. Actual resolution depends on the server.',
   library: 'Library', timeline: 'Photos by date', favorites: 'Favorites', dateUnknown: 'Unknown date', returnGallery: 'Return to gallery',
-  settings: 'Settings', language: 'Language', reset: 'Reset preferences', storageError: 'Preferences could not be saved or loaded on this device.', privacy: 'Only language and slideshow duration are stored locally. No credentials or photos are saved by the preference store.',
+  settings: 'Settings', language: 'Language', reset: 'Reset preferences', storageError: 'Preferences could not be saved or loaded on this device.', privacy: 'Only language, slideshow duration and image quality preference are stored locally. No credentials or photos are saved by the preference store.',
   welcome: 'Your photos. On the big screen.',
   intro: 'Explore the offline demo with synthetic images. No account or network required.',
   demo: 'Open offline demo', offline: 'Offline demo',
@@ -33,8 +35,10 @@ const en = {
 const de: Record<keyof typeof en, string> = {
   videos: 'Videos', noVideos: 'Keine Videos gefunden.', play: 'Abspielen', pauseVideo: 'Pause', seekBack: '−10 Sek.', seekAhead: '+10 Sek.', videoError: 'Video konnte nicht abgespielt werden.', videoLoading: 'Video wird vorbereitet…', videoBlocked: 'Private Videostreams bleiben bis zur Sicherheitsprüfung deaktiviert.', videoDemo: 'Lokales Testvideo', videoPaused: 'Pausiert', videoPlaying: 'Wiedergabe läuft', videoEnded: 'Video beendet', replay: 'Erneut abspielen',
   people: 'Personen', noPeople: 'Keine sichtbaren Personen gefunden.', unnamed: 'Unbenannte Person', largerPreview: 'Server-Vorschau', lowPreview: 'Kleine Vorschau',
+  viewerQuality: 'Bildqualität für Fotos und Diashow', qualityPreview: 'Server-Vorschau (Standard)', qualityThumbnail: 'Sparsam (Thumbnail)',
+  qualityHelp: 'Sparsam nutzt kleine Server-Thumbnails, die am Fernseher unscharf sein können. Die Server-Vorschau nutzt die größere erzeugte Vorschau, nicht das Original. Die Auflösung hängt vom Server ab.',
   library: 'Mediathek', timeline: 'Fotos nach Datum', favorites: 'Favoriten', dateUnknown: 'Unbekanntes Datum', returnGallery: 'Zurück zur Galerie',
-  settings: 'Einstellungen', language: 'Sprache', reset: 'Einstellungen zurücksetzen', storageError: 'Einstellungen konnten nicht gespeichert oder geladen werden.', privacy: 'Nur Sprache und Diashow-Dauer werden lokal gespeichert. Keine Zugangsdaten oder Fotos im Einstellungsspeicher.',
+  settings: 'Einstellungen', language: 'Sprache', reset: 'Einstellungen zurücksetzen', storageError: 'Einstellungen konnten nicht gespeichert oder geladen werden.', privacy: 'Nur Sprache, Diashow-Dauer und die Bildqualitätseinstellung werden lokal gespeichert. Keine Zugangsdaten oder Fotos im Einstellungsspeicher.',
   welcome: 'Deine Fotos. Auf dem großen Bildschirm.',
   intro: 'Entdecke die Offline-Demo mit künstlichen Bildern. Kein Konto oder Netzwerk nötig.',
   demo: 'Offline-Demo öffnen', offline: 'Offline-Demo',

@@ -87,3 +87,63 @@ test('incomplete platform URL implementation fails closed', () => {
     assert.throws(() => normalizeServer('https://example.test'), {message: 'config'});
   } finally { globalThis.URL = original; }
 });
+
+// The new preference changes only the already-allowlisted generated size.
+test('viewer quality defaults to server preview, economy requests only thumbnail', async () => {
+  const paths:string[]=[];
+  const fetcher: typeof fetch = async (input,init) => {
+    paths.push(String(input));
+    assert.equal(init?.method,'GET');
+    assert.equal(init?.redirect,'error');
+    assert.equal(init?.credentials,'omit');
+    assert.equal(new Headers(init?.headers).get('x-api-key'),'dummy-key');
+    return new Response(new Uint8Array([255,216,255]),{headers:{'Content-Type':'image/jpeg'}});
+  };
+  const client=new ImmichClient('https://example.test','dummy-key',fetcher);
+  const base='https://example.test/api/assets/'+id+'/thumbnail?size=';
+  assert.deepEqual(await client.viewerImage(id),{uri:'data:image/jpeg;base64,/9j/',quality:'preview'});
+  assert.deepEqual(await client.viewerImage(id,undefined,'thumbnail'),{uri:'data:image/jpeg;base64,/9j/',quality:'thumbnail'});
+  assert.deepEqual(paths,[base+'preview',base+'thumbnail']);
+});
+
+test('preview may fall back on response/server failure, economy never upgrades',async()=>{
+  for(const status of [200,404,500]){
+    const paths:string[]=[];
+    const client=new ImmichClient('https://example.test','dummy-key',async input=>{
+      const path=String(input);paths.push(path);
+      if(path.endsWith('size=preview'))return new Response('bad',{status,headers:{'Content-Type':'text/plain'}});
+      return new Response(new Uint8Array([1]),{headers:{'Content-Type':'image/png'}});
+    });
+    assert.equal((await client.viewerImage(id)).quality,'thumbnail');
+    assert.deepEqual(paths.map(p=>p.split('size=')[1]),['preview','thumbnail']);
+    paths.length=0;
+    const economy=new ImmichClient('https://example.test','dummy-key',async input=>{
+      paths.push(String(input));return new Response('bad',{status,headers:{'Content-Type':'text/plain'}});
+    });
+    await assert.rejects(economy.viewerImage(id,undefined,'thumbnail'),{message:status===200?'response':'server'});
+    assert.deepEqual(paths.map(p=>p.split('size=')[1]),['thumbnail']);
+  }
+});
+
+test('both viewer modes preserve authentication, permission and network failures without retries',async()=>{
+  for(const quality of ['preview','thumbnail'] as const){
+    for(const [status,kind] of [[401,'auth'],[403,'permission'],[0,'network']] as const){
+      let calls=0;
+      const client=new ImmichClient('https://example.test','dummy-key',async()=>{
+        calls++;if(status===0)throw Error('offline');return new Response(null,{status});
+      });
+      await assert.rejects(client.viewerImage(id,undefined,quality),{message:kind});
+      assert.equal(calls,1);
+    }
+  }
+});
+
+test('invalid quality or cancelled viewer is rejected before transport',async()=>{
+  let calls=0;
+  const client=new ImmichClient('https://example.test','dummy-key',async()=>{calls++;throw Error('unexpected');});
+  await assert.rejects(client.viewerImage(id,undefined,'fullsize' as never),{message:'config'});
+  const controller=new AbortController();controller.abort();
+  for(const quality of ['preview','thumbnail'] as const)
+    await assert.rejects(client.viewerImage(id,controller.signal,quality),{message:'network'});
+  assert.equal(calls,0);
+});

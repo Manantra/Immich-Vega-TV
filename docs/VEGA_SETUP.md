@@ -658,3 +658,85 @@ The reported times are app-side timestamps, not hardware performance
 guarantees. Screenshot capture remained disabled. The retained-memory
 finding, physical hardware tests, positive real-server validation and
 release licensing work remain open. No trust or live-login gate changed.
+
+### Photo quality preference (offline-validated)
+
+The gallery, album covers and person tiles retain their existing
+small thumbnail requests. The Settings screen now offers a
+separate viewer/slideshow quality choice: **Server preview
+(default)** or **Economy (thumbnail)**. English and German
+labels describe the actual generated server size, not a
+guaranteed output resolution. The choice is persisted with
+language and slideshow duration using the existing preference
+key. Older preference objects without the new field retain
+their language/duration and default to preview. Reset restores
+the default; invalid values are rejected by the client or
+normalized to the default by the preference decoder. Only the
+three allowlisted preference fields are stored.
+
+The default uses the existing GET
+/assets/{id}/thumbnail?size=preview endpoint and 6 MiB response
+limit, with the existing thumbnail fallback on server/response
+errors. Economy exclusively requests size=thumbnail and its
+2 MiB limit; failure does not upgrade the request. Authentication,
+permission, cancellation and network errors do not trigger a
+fallback. No full-size/original download, arbitrary resolution
+query parameter, new permission or admin API call is introduced.
+The setting does not guarantee a 720p or 4K source: Immich's
+generated preview dimensions depend on server configuration
+(https://docs.immich.app/administration/system-settings/).
+The earlier matched 720/1024 synthetic PSS comparison does not
+measure the savings of this thumbnail mode on real libraries.
+Compressed-byte caps alone do not bound decoded image memory.
+
+The SDK 2.0.15159 typecheck and all 107 TypeScript tests passed.
+Four new client tests verify exact generated-size paths,
+security options, the limited fallback, failure handling and
+pre-abort/invalid-mode behavior. The preference tests cover
+migration, sanitization, persistence and reset. The privacy
+draft has been updated.
+
+An isolated offline consumer, ImmichQualityProbe, was generated
+with the official helloWorld template and diagnostic package ID
+com.manantra.immichvegatv.netprobe. It contained the current
+src tree, the existing synthetic demo video, and only the
+already-used official Vega React Native, storage and media
+dependencies. It did not include the native Immich transport
+or certificate/key assets. The three release packages and
+VPT manifest validation/identity checks passed. The first
+validation script incorrectly expected an ABI marker for a
+package without bundled native libraries; the tool itself
+reported zero manifest errors. The follow-up required that
+manifest result and absence of bundled libraries/credentials.
+No additional privileges were added to address informational
+manifest warnings.
+
+Using the established Appium runner with
+IMMICH_UI_SCENARIO=quality-probe, the remote D-pad selected
+Economy in Settings, opened the offline favorites viewer and
+verified its ready/thumbnail labels. It then returned to
+Settings, selected Server preview and verified the ready/preview
+labels. Both viewer modes and the UI smoke scenario passed.
+The test did not verify physical remote hardware, visual quality
+at TV resolutions, a persistent preference after process restart,
+or real-server image content. The demo images are identical in
+the two modes. The previous native file delivery evaluation is
+not integrated into this consumer.
+
+After the diagnostic package was removed, launching the previous
+main app failed because its component was no longer installed
+on the simulated device. The reason for that unexpected absence
+was not established. The exact existing main VPKG identity was
+verified before reinstalling it, and the original main component
+was confirmed VISIBLE (PID 1550928). We cannot establish whether
+the previous emulator preferences survived that event. The
+quality setting is validated in the isolated test package and
+is now part of the repository source, but the restored main
+binary remains the previous build. Future tests must account
+for this unexpected package lifecycle behavior before assuming
+that isolation preserves installed main app data.
+
+Live connections remain disabled. The prior blocked cache-specific
+test was not executed, renderer retention and physical hardware
+remain release risks, and no server or trust configuration was
+changed.

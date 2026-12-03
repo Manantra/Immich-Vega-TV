@@ -8,6 +8,8 @@ export type VideoPage = {videos:VideoAsset[]; nextPage:number|null};
 export type Person = {id: string; name: string};
 export type PersonPage = {people: Person[]; nextPage: number | null};
 export type ViewerImage = {uri: string; quality: 'preview' | 'thumbnail'};
+// Select only the server-generated sizes supported by our existing API policy.
+export type ViewerQuality = 'preview' | 'thumbnail';
 // Required security options describe our transport contract, not a guarantee
 // that the platform's global fetch implements them. Never use global fetch implicitly.
 export type SecureRequestInit = RequestInit & {redirect: 'error'; credentials: 'omit'};
@@ -223,8 +225,11 @@ export class ImmichClient {
   async preview(photoId: string, signal?: AbortSignal): Promise<string> {
     return this.image('/assets/' + id(photoId) + '/thumbnail?size=thumbnail', 2 * 1024 * 1024, signal);
   }
-  async viewerImage(photoId: string, signal?: AbortSignal): Promise<ViewerImage> {
+  async viewerImage(photoId: string, signal?: AbortSignal, quality: ViewerQuality = 'preview'): Promise<ViewerImage> {
     const safeId = id(photoId);
+    if (quality !== 'preview' && quality !== 'thumbnail') throw new ImmichError('config');
+    // Explicit economy mode never upgrades to a larger image, even on failure.
+    if (quality === 'thumbnail') return {uri: await this.preview(safeId, signal), quality:'thumbnail'};
     try {
       return {uri: await this.image('/assets/' + safeId + '/thumbnail?size=preview', 6 * 1024 * 1024, signal), quality:'preview'};
     } catch (e) {

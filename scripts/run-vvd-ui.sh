@@ -39,6 +39,8 @@ done
 component=com.manantra.immichvegatv.main
 if [[ "${IMMICH_UI_SCENARIO:-}" == media-probe ]]; then
   component=com.manantra.immichvegatv.mediaprobe.main
+elif [[ "${IMMICH_UI_SCENARIO:-}" == quality-probe ]]; then
+  component=com.manantra.immichvegatv.netprobe.main
 fi
 vega device info | jq -e '.simulated == true and .profile == "tv"' >/dev/null
 vega device installed-apps | grep -Fx "$component" >/dev/null

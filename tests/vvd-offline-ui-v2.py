@@ -16,6 +16,8 @@ from selenium.common.exceptions import NoSuchElementException, StaleElementRefer
 
 COMPONENT = ("com.manantra.immichvegatv.mediaprobe.main"
              if os.environ.get("IMMICH_UI_SCENARIO") == "media-probe"
+             else "com.manantra.immichvegatv.netprobe.main"
+             if os.environ.get("IMMICH_UI_SCENARIO") == "quality-probe"
              else "com.manantra.immichvegatv.main")
 SCREENSHOTS = Path(os.environ.get("IMMICH_UI_SCREENSHOTS", "ui-screenshots"))
 
@@ -148,6 +150,38 @@ def run(driver):
                 monitor.phase(f"closed-{cycle}")
             monitor.phase("final-idle", 5)
         print(f"PASS: six {mode} native media cycles", flush=True)
+        return
+
+    if os.environ.get("IMMICH_UI_SCENARIO") == "quality-probe":
+        # Separate package identity; never alter the main app's preferences.
+        def open_settings(quality):
+            visible("open-demo", enabled=True)
+            click("open-settings", (103,))
+            visible("quality-preview", enabled=True)
+            visible("quality-thumbnail", enabled=True)
+            click("quality-"+quality, (108, 108, 106) if quality=="thumbnail" else (108, 108, 105))
+            key(158)
+            visible("open-demo", enabled=True)
+        def view(quality):
+            click("open-demo", (108,))
+            visible("library-heading")
+            click("open-favorites", (106,))
+            visible("gallery-heading")
+            click("photo-card-0", (108, 108))
+            visible("viewer-image-ready")
+            visible("viewer-quality-"+quality)
+            print("PASS offline viewer mode", quality, flush=True)
+            key(158)
+            visible("gallery-heading")
+            key(158)
+            visible("library-heading")
+            key(158)
+            visible("open-demo")
+        open_settings("thumbnail")
+        view("thumbnail")
+        open_settings("preview")
+        view("preview")
+        print("PASS remote quality selection and viewer labels", flush=True)
         return
 
     # Fresh installation; the demo button has preferred TV focus.

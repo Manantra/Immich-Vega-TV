@@ -6,7 +6,7 @@ import type {Preferences} from './ui/preferences';
 import {useKeplerAppStateManager} from '@amazon-devices/react-native-kepler';
 import {ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import {ImmichClient, ImmichError} from './immich/client';
-import type {Album, Photo, Person, ViewerImage, VideoAsset} from './immich/client';
+import type {Album, Photo, Person, ViewerImage, ViewerQuality, VideoAsset} from './immich/client';
 import {ConnectionSlot} from './immich/connectionSlot';
 import type {ConnectionHandle} from './immich/connectionSlot';
 import {demoFetch, DEMO_VIDEO_ID} from './immich/demo';
@@ -51,8 +51,8 @@ function PhotoCard({photo, uri, label, first, onPress, date, disabled, testID}: 
   </Action>;
 }
 
-function Viewer({client, photo, copy, onReady, onFailed}: {
-  client: ImmichClient; photo: Photo; copy: Copy; onReady: () => void; onFailed: () => void;
+function Viewer({client, photo, copy, quality, onReady, onFailed}: {
+  client: ImmichClient; photo: Photo; copy: Copy; quality: ViewerQuality; onReady: () => void; onFailed: () => void;
 }) {
   const [result, setResult] = useState<ViewerImage | null>(null);
   const uri = result?.uri;
@@ -62,20 +62,20 @@ function Viewer({client, photo, copy, onReady, onFailed}: {
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
-    client.viewerImage(photo.id, controller.signal).then(value => {
+    client.viewerImage(photo.id, controller.signal, quality).then(value => {
       if (active) setResult(value);
     }).catch(() => {
       if (active) {setFailed(true); callbacks.current.onFailed();}
     });
     return () => {active = false; controller.abort();};
-  }, [client, photo.id]);
+  }, [client, photo.id, quality]);
   return <View style={styles.viewerImage}>
     {failed ? <Text style={styles.error}>{copy.unavailable}</Text> : uri ?
       <Image accessibilityLabel={copy.preview} source={{uri}} resizeMode="contain" style={styles.image}
         onLoad={() => callbacks.current.onReady()}
         onError={() => {setFailed(true); callbacks.current.onFailed();}}/> :
       <ActivityIndicator accessibilityLabel={copy.loading} color="#93c5fd"/>}
-    {!!result && !failed && <Text style={styles.muted}>{result.quality === 'preview' ? copy.largerPreview : copy.lowPreview}</Text>}
+    {!!result && !failed && <Text testID={"viewer-quality-"+result.quality} style={styles.muted}>{result.quality === 'preview' ? copy.largerPreview : copy.lowPreview}</Text>}
   </View>;
 }
 
@@ -86,7 +86,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   const [preferencesReady, setPreferencesReady] = useState(false);
   const [storageError, setStorageError] = useState(false);
   const writeGeneration = useRef(0);
-  const {language, seconds} = prefs;
+  const {language, seconds, viewerQuality} = prefs;
   const copy = strings[language];
   useEffect(() => {
     let active = true;
@@ -360,7 +360,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
         {session.current?.demo && <Text style={styles.muted}>{copy.offline}</Text>}
       </View>
       <View style={styles.controls}>
-        {screen !== 'settings' && screen !== 'preview' && screen !== 'video' && <Action label={copy.settings} disabled={busy || !preferencesReady}
+        {screen !== 'settings' && screen !== 'preview' && screen !== 'video' && <Action testID="open-settings" label={copy.settings} disabled={busy || !preferencesReady}
           onPress={() => {setSettingsFrom(screen); setScreen('settings');}}/>}
         {screen !== 'setup' && screen !== 'video' && <Action testID={screen === 'albums' ? 'disconnect' : 'back'} label={screen === 'albums' ? copy.disconnect : copy.back} onPress={back}/>}
       </View>
@@ -378,6 +378,14 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       <Text style={styles.body}>{copy.interval}</Text>
       <View style={styles.controls}>{SLIDE_SECONDS.map(s => <Action key={s} label={(seconds === s ? '✓ ' : '') + s + ' ' + copy.seconds}
         onPress={() => persist({...preferenceRef.current, seconds: s})}/>)}</View>
+      <Text style={styles.body}>{copy.viewerQuality}</Text>
+      <View style={styles.controls}>
+        <Action testID="quality-preview" label={(viewerQuality === 'preview' ? '✓ ' : '') + copy.qualityPreview}
+          onPress={() => persist({...preferenceRef.current, viewerQuality:'preview'})}/>
+        <Action testID="quality-thumbnail" label={(viewerQuality === 'thumbnail' ? '✓ ' : '') + copy.qualityThumbnail}
+          onPress={() => persist({...preferenceRef.current, viewerQuality:'thumbnail'})}/>
+      </View>
+      <Text style={styles.muted}>{copy.qualityHelp}</Text>
       <Text style={styles.muted}>{copy.privacy}</Text>
       <Action label={copy.reset} onPress={() => persist({...DEFAULT_PREFERENCES}, true)}/>
     </ScrollView>}
@@ -483,7 +491,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       </View>
     </ScrollView>}
     {screen === 'preview' && photo && session.current && <View testID={ready ? "viewer-image-ready" : "viewer-image-pending"} style={styles.viewer}>
-      <Viewer key={photo.id} client={session.current.client} photo={photo} copy={copy}
+      <Viewer key={photo.id+":"+viewerQuality} client={session.current.client} photo={photo} copy={copy} quality={viewerQuality}
         onReady={() => setReady(true)} onFailed={() => {setReady(false); setPlaying(false);}}/>
       <Text testID={`viewer-position-${index+1}`} style={styles.body} numberOfLines={1}>{copy.photoPosition} {index + 1}/{photos.length} · {photo.originalFileName} · {copy.preview}</Text>
       <Text testID={playing ? "slideshow-playing" : "slideshow-paused"} style={styles.muted}>

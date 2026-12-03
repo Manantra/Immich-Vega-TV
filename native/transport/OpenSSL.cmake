@@ -33,6 +33,9 @@ ExternalProject_Add(immich_openssl
     --prefix=<INSTALL_DIR> --libdir=lib --openssldir=/pkg/assets/openssl
   BUILD_COMMAND ${IMMICH_MAKE} -j4 build_libs
   INSTALL_COMMAND ${IMMICH_MAKE} install_sw
+  INSTALL_BYPRODUCTS
+    "${IMMICH_OPENSSL_PREFIX}/lib/libssl.a"
+    "${IMMICH_OPENSSL_PREFIX}/lib/libcrypto.a"
   LOG_CONFIGURE ON LOG_BUILD ON LOG_INSTALL ON
 )
 add_dependencies(ImmichTransportProbe immich_openssl)

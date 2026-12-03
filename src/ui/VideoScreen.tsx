@@ -5,9 +5,11 @@ import {useKeplerAppStateManager} from '@amazon-devices/react-native-kepler';
 import {VideoPlayer,KeplerVideoView} from '@amazon-devices/react-native-w3cmedia';
 import {DEMO_VIDEO_URI,formatTime,seekTarget} from './video';
 import {strings} from './strings';
+import {createPlayerLifecycleQueue} from './playerLifecycle';
 
 type Copy = typeof strings.en;
-let cleanupTail: Promise<void> = Promise.resolve();
+const players = createPlayerLifecycleQueue();
+let nextPlayerId = 0;
 function Control({label,disabled,onPress,first=false,testID}:{label:string;disabled?:boolean;onPress:()=>void;first?:boolean;testID?:string}) {
   const [focus,setFocus] = useState(false);
   return <Pressable testID={testID} accessibilityRole="button" disabled={disabled} hasTVPreferredFocus={first && !disabled}
@@ -59,12 +61,16 @@ function VideoInstance({copy,onBack,replayRequested,onReplay}:{
     let initialized = false;
     let positionTimer: ReturnType<typeof setInterval> | undefined;
     const handlers: Array<[string,()=>void]> = [];
-    const start = cleanupTail.then(async()=>{
+    const id = ++nextPlayerId;
+    const report = (event:string) => console.info('IMMICH_VIDEO_LIFECYCLE', id, event);
+    const lease = players.acquire(async()=>{
       if (!active) return;
       const p = new VideoPlayer();
       native = p;
+      report('INITIALIZE');
       await p.initialize();
       initialized = true;
+      report('INITIALIZED');
       if (!active) return;
       const update = () => {if(active){setDuration(p.duration);setPosition(p.currentTime);}};
       const onReady = () => {
@@ -93,7 +99,17 @@ function VideoInstance({copy,onBack,replayRequested,onReplay}:{
         }
       }, 500);
       // User explicitly starts playback. No autoplay.
-    }).catch(()=>{if(active)setStatus('error');});
+    }, async()=>{
+      if(!native)return;
+      if(initialized){
+        handlers.forEach(([event,handler])=>{try{native?.removeEventListener(event,handler);}catch{}});
+        try{native.pause();}catch{}
+      }
+      report('DEINITIALIZE');
+      await native.deinitialize();
+      report('DEINITIALIZED');
+    });
+    void lease.ready.catch(()=>{if(active)setStatus('error');});
     const updateLifecycle = (state: unknown) => {
       foreground.current = state === 'active';
       setIsForeground(foreground.current);
@@ -110,14 +126,7 @@ function VideoInstance({copy,onBack,replayRequested,onReplay}:{
       if(initialized){try{native?.pause();}catch{}}
       sub.remove();clearTimeout(watchdog);
       if (positionTimer !== undefined) clearInterval(positionTimer);
-      cleanupTail = start.then(async()=>{
-        if(!native)return;
-        if(initialized){
-          handlers.forEach(([event,handler])=>{try{native?.removeEventListener(event,handler);}catch{}});
-          try{native.pause();}catch{}
-        }
-        try{await native.deinitialize();}catch{}
-      }).catch(()=>{});
+      void lease.close().then(released=>{if(!released)report('CLEANUP_FAILED');});
     };
   },[]);
   const toggle = async()=>{

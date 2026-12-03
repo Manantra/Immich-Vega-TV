@@ -148,6 +148,22 @@ def run(driver):
         key(158)
         visible("library-heading")
         print("PASS: reopen resets playback and remote Back returns to library", flush=True)
+        # Repeatedly leave active playback. The separate device-log verifier
+        # must also confirm serialized native initialization/deinitialization.
+        click("open-videos", (106, 106, 106))
+        visible("videos-heading")
+        for cycle in range(3):
+            click("video-card-0")
+            visible("video-state-paused")
+            visible("video-position-0")
+            click("video-play-pause", (105, 105))
+            visible("video-state-playing")
+            position_in(range(1, 5))
+            key(158)
+            visible("videos-heading")
+            print(f"PASS: active playback close cycle {cycle + 1}", flush=True)
+        key(158)
+        visible("library-heading")
         return
     if scenario == "full":
         # The timeline has preferred remote focus. Enter through the actual D-pad.

@@ -202,3 +202,29 @@ that every native resource was released or that every lifecycle race is
 resolved. Background callback delivery, actual rendering quality, audible
 playback, authenticated streams and physical hardware remain unverified.
 No security or trust policy was changed.
+
+## Serialized player resource ownership — 2026-12-03
+
+The player lifecycle queue reserves an exclusive slot from construction
+through asynchronous deinitialization. A second instance cannot initialize
+until the prior cleanup resolves successfully. Closing a queued lease skips
+initialization; closing during initialization waits for it to settle before
+cleanup. Close is idempotent. Cleanup rejection blocks further player
+initialization for the life of the application process rather than risking
+overlapping native resource ownership. Five new host unit tests cover these
+paths including partial initialization failure.
+
+The extended video scenario adds three repeated open/play/Back cycles.
+Two complete ARM64 VVD runs passed (including existing pause, seek, EOS,
+replay and reopen checks). A post-run log query did not retain the lifecycle
+events, so the second run captured the filtered IMMICH_VIDEO_LIFECYCLE
+messages live through loggingctl log -f. The single process logged six
+successful initializations and five explicit successful deinitializations,
+including the final instance. Instance 3's two deinitialization log
+messages were absent; instance 4 could initialize only after the
+application's cleanup queue resolved successfully. This is indirect
+evidence for instance 3, not a complete native trace. There was no observed
+cleanup failure. All 61 TypeScript tests, SDK typechecking, three release
+builds and three strict package checks passed. These checks do not prove
+absence of native memory leaks, hardware behavior or reliable background
+callbacks. No trust policy or live-login gate was changed.

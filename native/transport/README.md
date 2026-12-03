@@ -3744,3 +3744,43 @@ raise the two-file limit or fall back to unverified delivery.
 The outstanding renderer retention/privacy and physical-device
 release gates are unchanged. No cache-specific test is being
 retried by this work.
+
+### Managed file session adapter (host-tested candidate)
+
+The separate createManagedFileSession evaluation adapter connects
+the existing bounded RequestQueue to FileImageLeases and the
+0.0.21 native control interface. Metadata uses the existing
+validated native transport inside the same outer queue as explicit
+viewer image requests. All native requests are assigned one
+monotonic sequence and reserve the owner before native admission.
+A metadata request remains available with two held file leases;
+a third image request is rejected locally without native admission.
+No implicit fetch, original-size download or legacy image body
+fallback is introduced. Ordinary client thumbnail methods are
+intentionally unavailable in this evaluation adapter.
+
+The adapter opens a single origin-bound session and sends only
+the existing relative paths to the native module. Viewer IDs
+are canonical UUIDs, quality is limited to preview or thumbnail,
+and the existing byte limits and error-dependent fallback are
+preserved. The native session independently enforces the policy.
+Each image attempt has a 15-second cancellation deadline,
+including queue wait; polling has a separate time/count watchdog.
+A terminal result finishes the owner reservation and flushes
+deferred releases before the next queued native start. Abort
+after terminal consumption, during JS delivery or at the next
+queue start abandons the capability without cancelling a successor.
+An uncertain native result, start, cancellation or release closes
+the adapter and rejects queued work. Native close success is
+reported separately. File URI capabilities are not revocable
+once copied, so the renderer consumer must still clear them.
+
+Fifteen new deterministic mock-native tests exercise the shared
+queue, capacity, metadata admission, exact paths, quality fallback,
+cancellation before and after terminal delivery, deferred release,
+invalid envelopes, watchdog and cleanup failure. All 133 TypeScript
+tests, the installed Vega SDK typecheck, and four native file and
+recovery host tests passed. The adapter is not used by the installed
+main app. This is not yet a real native/JS integration test.
+No new cache investigation, server configuration, live login,
+native dependencies or permission changes were made.

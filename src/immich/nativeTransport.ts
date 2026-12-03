@@ -2,6 +2,7 @@
 // Adapter for an explicitly supplied native bridge; no global fetch fallback.
 import {ImmichError, normalizeServer, readUrl} from './client.ts';
 import type {ImmichTransport} from './client.ts';
+import {RequestQueue} from './requestQueue.ts';
 
 export type NativeRequest = {
   id: string; origin: string; path: string; method: 'GET' | 'POST';
@@ -45,11 +46,11 @@ function decode(value: unknown, limit: number): Uint8Array {
 }
 // Bind to a single API root. The bridge must independently enforce its own
 // origin, credential and endpoint policy. Only one request per adapter at once.
-export function createNativeTransport(server: string, bridge: NativeBridge): ImmichTransport {
+export function createNativeTransport(server: string, bridge: NativeBridge): ImmichTransport & {closeQueue:()=>void} {
   const api=normalizeServer(server);
   const base=readUrl(api);
-  let busy=false;
-  return async (input, init) => {
+  const queue=new RequestQueue();
+  const transport:ImmichTransport = async (input, init) => {
     if (init.redirect!=='error' || init.credentials!=='omit' || !input.startsWith(api+'/'))
       throw new ImmichError('config');
     const url=readUrl(input);
@@ -69,35 +70,36 @@ export function createNativeTransport(server: string, bridge: NativeBridge): Imm
           init.body.length>16384) throw new ImmichError('config');
       body=init.body;
     } else if (init.body!=null) throw new ImmichError('config');
-    if (busy || init.signal?.aborted) throw new ImmichError('network');
-    const id='immich-'+String(++sequence);
-    const cancel=()=>{try {bridge.cancel(id);} catch {}};
-    busy=true;
-    try {
-      init.signal?.addEventListener('abort',cancel);
-      if (init.signal?.aborted) throw new ImmichError('network');
-      const raw=await bridge.request({id,origin:base.origin,path:url.pathname+url.search,method,key,body,maxBytes});
-      if (init.signal?.aborted) throw new ImmichError('network');
-      if (typeof raw!=='string' || raw.length>Math.ceil(maxBytes/3)*4+1024) throw new ImmichError('response');
-      const envelope=JSON.parse(raw);
-      if (!envelope || typeof envelope!=='object') throw new ImmichError('response');
-      if (envelope.error==='limit') throw new ImmichError('response');
-      if (envelope.error!=='none') throw new ImmichError('network');
-      const status=envelope.status;
-      if (!Number.isInteger(status) || status<200 || status>599 || (status>=300 && status<400))
-        throw new ImmichError('response');
-      if (status>=400) return new Response(null,{status});
-      const mime=envelope.mime;
-      if (!['application/json','image/jpeg','image/png','image/webp'].includes(mime))
-        throw new ImmichError('response');
-      const bytes=decode(envelope.body,maxBytes);
-      return new Response(bytes,{status,headers:{'Content-Type':mime,'Content-Length':String(bytes.length)}});
-    } catch (error) {
-      if (error instanceof ImmichError) throw error;
-      throw new ImmichError('network');
-    } finally {
-      init.signal?.removeEventListener('abort',cancel);
-      busy=false;
-    }
+    const foreground=!(/\/thumbnail$/.test(relative)||relative.endsWith('?size=thumbnail'));
+    return queue.run(foreground,init.signal,async()=>{
+      const id='immich-'+String(++sequence);
+      const cancel=()=>{try {bridge.cancel(id);} catch {}};
+      try {
+        init.signal?.addEventListener('abort',cancel);
+        if (init.signal?.aborted) throw new ImmichError('network');
+        const raw=await bridge.request({id,origin:base.origin,path:url.pathname+url.search,method,key,body,maxBytes});
+        if (init.signal?.aborted) throw new ImmichError('network');
+        if (typeof raw!=='string' || raw.length>Math.ceil(maxBytes/3)*4+1024) throw new ImmichError('response');
+        const envelope=JSON.parse(raw);
+        if (!envelope || typeof envelope!=='object') throw new ImmichError('response');
+        if (envelope.error==='limit') throw new ImmichError('response');
+        if (envelope.error!=='none') throw new ImmichError('network');
+        const status=envelope.status;
+        if (!Number.isInteger(status) || status<200 || status>599 || (status>=300 && status<400))
+          throw new ImmichError('response');
+        if (status>=400) return new Response(null,{status});
+        const mime=envelope.mime;
+        if (!['application/json','image/jpeg','image/png','image/webp'].includes(mime))
+          throw new ImmichError('response');
+        const bytes=decode(envelope.body,maxBytes);
+        return new Response(bytes,{status,headers:{'Content-Type':mime,'Content-Length':String(bytes.length)}});
+      } catch (error) {
+        if (error instanceof ImmichError) throw error;
+        throw new ImmichError('network');
+      } finally {
+        init.signal?.removeEventListener('abort',cancel);
+      }
+    });
   };
+  return Object.assign(transport,{closeQueue:()=>queue.close()});
 }

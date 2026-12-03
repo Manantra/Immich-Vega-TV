@@ -48,7 +48,7 @@ test('native adapter maps HTTP and native errors without exposing response conte
     await assert.rejects(client.version(),{message:kind});
   }
 });
-test('native adapter forwards abort by ID and rejects simultaneous work',async()=>{
+test('native adapter forwards abort by ID and serializes simultaneous work',async()=>{
   let finish:(s:string)=>void=()=>{};
   let active='';
   const cancelled:string[]=[];
@@ -58,12 +58,54 @@ test('native adapter forwards abort by ID and rejects simultaneous work',async()
   });
   const controller=new AbortController();
   const pending=transport(origin+'/api/albums',{...init,signal:controller.signal});
-  await assert.rejects(transport(origin+'/api/albums',init),{message:'network'});
+  const next=transport(origin+'/api/albums',init);
+  const firstId=active;
   controller.abort();
-  assert.deepEqual(cancelled,[active]);
+  assert.deepEqual(cancelled,[firstId]);
+  assert.equal(active,firstId);
   finish(envelope('[]'));
   await assert.rejects(pending,{message:'network'});
-  const next=transport(origin+'/api/albums',init);
+  assert.notEqual(active,firstId);
   finish(envelope('[]'));
   assert.equal((await next).status,200);
+});
+test('metadata and full-size preview overtake queued thumbnail downloads',async()=>{
+  const paths:string[]=[];
+  let finish:(s:string)=>void=()=>{};
+  const transport=createNativeTransport(origin,bridge(r=>{
+    paths.push(r.path);
+    return new Promise(resolve=>{finish=resolve;});
+  }));
+  const thumb=origin+'/api/assets/'+photo+'/thumbnail?size=thumbnail';
+  const full=origin+'/api/assets/'+photo+'/thumbnail?size=preview';
+  const active=transport(thumb,init);
+  const queued=transport(thumb,init);
+  const foreground=transport(full,init);
+  const albums=transport(origin+'/api/albums',init);
+  const image=envelope(Uint8Array.from([255,216,255]),'image/jpeg');
+  finish(image);await active;
+  assert.equal(paths[1],'/api/assets/'+photo+'/thumbnail?size=preview');
+  finish(image);await foreground;
+  assert.equal(paths[2],'/api/albums');
+  finish(envelope('[]'));await albums;
+  assert.equal(paths[3],'/api/assets/'+photo+'/thumbnail?size=thumbnail');
+  finish(image);await queued;
+});
+test('client viewer cancellation reaches native request and prevents thumbnail fallback',async()=>{
+  let finish:(s:string)=>void=()=>{};
+  let calls=0;
+  let requestId='';
+  const cancelled:string[]=[];
+  const transport=createNativeTransport(origin,{
+    request:r=>{calls++;requestId=r.id;return new Promise(resolve=>{finish=resolve;});},
+    cancel:id=>{cancelled.push(id);return true;},
+  });
+  const client=new ImmichClient(origin,key,transport);
+  const controller=new AbortController();
+  const pending=client.viewerImage(photo,controller.signal);
+  controller.abort();
+  finish(JSON.stringify({error:'limit'}));
+  await assert.rejects(pending,{message:'network'});
+  assert.deepEqual(cancelled,[requestId]);
+  assert.equal(calls,1);
 });

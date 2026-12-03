@@ -104,17 +104,22 @@ export class ImmichClient {
   }
 
   private async request<T>(path: string, decode: (r: Response) => Promise<T>,
-      body?: object): Promise<T> {
+      body?: object, signal?: AbortSignal): Promise<T> {
     if (!this.transport) throw new ImmichError('unsupported');
     const controller = new AbortController();
+    const abort = () => controller.abort();
+    signal?.addEventListener('abort', abort);
+    if (signal?.aborted) abort();
     const timeout = setTimeout(() => controller.abort(), 15000);
     try {
+      if (controller.signal.aborted) throw new ImmichError('network');
       const response = await this.transport(this.api + path, {
         method: body ? 'POST' : 'GET',
         headers: {'x-api-key': this.key, ...(body ? {'Content-Type': 'application/json'} : {})},
         redirect: 'error', credentials: 'omit', signal: controller.signal,
         ...(body ? {body: JSON.stringify(body)} : {}),
       });
+      if (controller.signal.aborted) throw new ImmichError('network');
       if (response.redirected) throw new ImmichError('network');
       if (response.status === 401) throw new ImmichError('auth');
       if (response.status === 403) throw new ImmichError('permission');
@@ -126,7 +131,7 @@ export class ImmichClient {
     } catch (e) {
       if (e instanceof ImmichError) throw e;
       throw new ImmichError('network');
-    } finally { clearTimeout(timeout); }
+    } finally { clearTimeout(timeout); signal?.removeEventListener('abort', abort); }
   }
   private json(path: string, body?: object): Promise<unknown> {
     return this.request(path, r => r.json(), body);
@@ -167,8 +172,8 @@ export class ImmichClient {
   async personPhotos(personId: string, page = 1): Promise<PhotoPage> {
     return this.searchPhotos({personIds: [id(personId)], visibility: 'timeline'}, page);
   }
-  async personThumbnail(personId: string): Promise<string> {
-    return this.image('/people/' + id(personId) + '/thumbnail', 2 * 1024 * 1024);
+  async personThumbnail(personId: string, signal?: AbortSignal): Promise<string> {
+    return this.image('/people/' + id(personId) + '/thumbnail', 2 * 1024 * 1024, signal);
   }
   async libraryVideos(page = 1): Promise<VideoPage> {
     if (!Number.isSafeInteger(page) || page < 1) throw new ImmichError('config');
@@ -199,20 +204,20 @@ export class ImmichClient {
       throw new ImmichError('response');
     return {photos: photos(assets.items), nextPage};
   }
-  async preview(photoId: string): Promise<string> {
-    return this.image('/assets/' + id(photoId) + '/thumbnail?size=thumbnail', 2 * 1024 * 1024);
+  async preview(photoId: string, signal?: AbortSignal): Promise<string> {
+    return this.image('/assets/' + id(photoId) + '/thumbnail?size=thumbnail', 2 * 1024 * 1024, signal);
   }
-  async viewerImage(photoId: string): Promise<ViewerImage> {
+  async viewerImage(photoId: string, signal?: AbortSignal): Promise<ViewerImage> {
     const safeId = id(photoId);
     try {
-      return {uri: await this.image('/assets/' + safeId + '/thumbnail?size=preview', 6 * 1024 * 1024), quality:'preview'};
+      return {uri: await this.image('/assets/' + safeId + '/thumbnail?size=preview', 6 * 1024 * 1024, signal), quality:'preview'};
     } catch (e) {
       // Do not retry on authentication, permission or transport failures.
       if (!(e instanceof ImmichError) || (e.kind !== 'server' && e.kind !== 'response')) throw e;
-      return {uri: await this.preview(safeId), quality:'thumbnail'};
+      return {uri: await this.preview(safeId, signal), quality:'thumbnail'};
     }
   }
-  private image(path: string, limit: number): Promise<string> {
+  private image(path: string, limit: number, signal?: AbortSignal): Promise<string> {
     return this.request(path, async r => {
       const mime = r.headers.get('content-type')?.split(';')[0].trim();
       if (mime !== 'image/jpeg' && mime !== 'image/png' && mime !== 'image/webp')
@@ -221,6 +226,6 @@ export class ImmichClient {
       const bytes = new Uint8Array(await r.arrayBuffer());
       if (!bytes.length || bytes.length > limit) throw new ImmichError('response');
       return 'data:' + mime + ';base64,' + base64(bytes);
-    });
+    }, undefined, signal);
   }
 }

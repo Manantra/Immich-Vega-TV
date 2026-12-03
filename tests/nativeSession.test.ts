@@ -58,3 +58,18 @@ test('session forwards cancellation using session and request IDs',async()=>{
   assert.deepEqual(cancelled,[['session-1',id]]);
   session.close();
 });
+test('session close discards queued requests before reaching native module',async()=>{
+  let finish:(value:string)=>void=()=>{};
+  let calls=0;
+  const session=createNativeSession(server,key,mock({
+    request:()=>{calls++;return new Promise(resolve=>{finish=resolve;});},
+  }));
+  const active=session.client.version();
+  const queued=session.client.albums();
+  const rejected=assert.rejects(queued,{message:'network'});
+  session.close();
+  await rejected;
+  assert.equal(calls,1);
+  finish(ok);
+  await assert.rejects(active,{message:'network'});
+});

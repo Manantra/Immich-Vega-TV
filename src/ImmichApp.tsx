@@ -60,12 +60,13 @@ function Viewer({client, photo, copy, onReady, onFailed}: {
   callbacks.current = {onReady, onFailed};
   useEffect(() => {
     let active = true;
-    client.viewerImage(photo.id).then(value => {
+    const controller = new AbortController();
+    client.viewerImage(photo.id, controller.signal).then(value => {
       if (active) setResult(value);
     }).catch(() => {
       if (active) {setFailed(true); callbacks.current.onFailed();}
     });
-    return () => {active = false;};
+    return () => {active = false; controller.abort();};
   }, [client, photo.id]);
   return <View style={styles.viewerImage}>
     {failed ? <Text style={styles.error}>{copy.unavailable}</Text> : uri ?
@@ -144,16 +145,17 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     setPortraits({});
     if (screen !== 'people' || !s) return;
     let active = true;
+    const controller = new AbortController();
     const load = async () => {
       for (const person of people) {
         if (!active) return;
         let uri: string | null = null;
-        try {uri = await s.client.personThumbnail(person.id);} catch {}
+        try {uri = await s.client.personThumbnail(person.id, controller.signal);} catch {}
         if (active) setPortraits(previous => ({...previous, [person.id]: uri}));
       }
     };
     void load();
-    return () => {active = false;};
+    return () => {active = false; controller.abort();};
   }, [screen, people]);
 
   // Covers are optional; missing or failed covers use the count tile.
@@ -162,18 +164,19 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     setCovers({});
     if (screen !== 'albums' || !s) return;
     let active = true;
+    const controller = new AbortController();
     const load = async () => {
       for (const album of albums.slice(albumRange.start, albumRange.end)) {
         if (!active) return;
         let uri: string | null = null;
         if (album.coverId) {
-          try {uri = await s.client.preview(album.coverId);} catch {}
+          try {uri = await s.client.preview(album.coverId, controller.signal);} catch {}
         }
         if (active) setCovers(previous => ({...previous, [album.id]: uri}));
       }
     };
     void load();
-    return () => {active = false;};
+    return () => {active = false; controller.abort();};
   }, [screen, albums, albumRange.start, albumRange.end]);
 
   // Load at most one visible page, sequentially. No unbounded thumbnail cache.
@@ -182,16 +185,17 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     setThumbs({});
     if (screen !== 'photos' || !s) return;
     let active = true;
+    const controller = new AbortController();
     const load = async () => {
       for (const p of photos.slice(range.start, range.end)) {
         if (!active) return;
         let uri: string | null = null;
-        try {uri = await s.client.preview(p.id);} catch {}
+        try {uri = await s.client.preview(p.id, controller.signal);} catch {}
         if (active) setThumbs(previous => ({...previous, [p.id]: uri}));
       }
     };
     void load();
-    return () => {active = false;};
+    return () => {active = false; controller.abort();};
   }, [screen, photos, range.start, range.end]);
 
   useEffect(() => {

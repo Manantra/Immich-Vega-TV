@@ -33,6 +33,7 @@ export function createNativeSession(server:string,key:string,module:SessionModul
   return {transport,client,close:()=>{
     const current=token;
     token='';
+    transport.closeQueue();
     // Even if the native bridge is shutting down, never reuse the local token.
     if(current) {try {module.closeSession(current);} catch {}}
   }};

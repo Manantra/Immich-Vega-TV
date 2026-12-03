@@ -5210,3 +5210,83 @@ python3 tests/compare_scoped_renderer_memory.py \
 
 The comparison utility is offline and does not change the
 currently running diagnostics or emulator state.
+
+### Renderer-only scoped packaged assets: Vega runtime results
+
+Both explicitly approved controls ran sequentially on the
+verified ARM64 Vega simulated TV. The combined runner
+completed with exit code zero (609.02 seconds including
+validation, setup and teardown). All six packages were
+validated again. Repeated assets PID 1806544 and distinct
+assets PID 1859233 each completed 22 ordered phases and
+the terminal ALL PASS marker, including 96 generation-
+checked ready images per run. Both independent fixtures
+received zero requests. The offline comparison utility
+reverified all four completed scoped runs. The repeated
+and distinct controls contributed 317 and 314 phase
+samples, respectively.
+
+| Phase | Repeated PSS | Distinct PSS |
+| --- | ---: | ---: |
+| Baseline | 83879 | 70553 |
+| Gallery 1 | 92427 | 80128 |
+| Viewer 1 | 96251 | 83929 |
+| Viewer 2 | 99921 | 90277 |
+| Gallery 2 | 100402.5 | 92729 |
+| Viewer 3 | 100591 | 95911 |
+| Viewer 4 | 100721 | 98080 |
+| Gallery 3 | 101178 | 99528 |
+| Viewer 5 | 101337 | 103214 |
+| Viewer 6 | 101473 | 106353 |
+| Gallery 4 | 101935 | 107549 |
+| Viewer 7 | 102075 | 111221 |
+| Viewer 8 | 102216.5 | 113877 |
+| Gallery 5 | 102666.5 | 116053 |
+| Viewer 9 | 102819 | 118976.5 |
+| Viewer 10 | 103027 | 121433 |
+| Gallery 6 | 103486.5 | 123367.5 |
+| Viewer 11 | 103629 | 127060 |
+| Viewer 12 | 103767 | 129965 |
+| Gallery 7 | 104230 | 129169 |
+| Cleared | 104290 | 129233 |
+| Idle late | 104351 | 129285 |
+
+All values are raw monitor units. Idle-late growth is
+20472 (+24.4%) with reused names and 58732 (+83.2%)
+with distinct names. Baseline-adjusted delta difference
+is 38260; distinct-name growth is 2.87 times repeated-name
+growth. Repeated-name growth after gallery 2 is 3948.5,
+versus 36556 with distinct names. Native heap growth is
+580 versus 652. OTHER_Uss growth is 20436 versus 58296;
+OTHER_Rss growth is 20796 versus 59496. Neither PSS guard
+triggered. Both runs retain memory after views are cleared.
+
+The starting PSS differs by 13326 raw units despite
+similar starting RSS (142552 versus 142528). The run order,
+separate processes and different sharing conditions are
+confounds; the baseline-adjusted absolute change is more
+informative than the percentages alone. These single-run
+observations support a source-identity-related rendering
+retention hypothesis without transport, but establish
+neither cache keys, cache eviction behavior, a leak, nor
+a safe long-term plateau. Distinct asset names are not
+equivalent to downloaded file paths. No persistent image
+cache, source path reuse, weaker privacy policy or
+production integration is justified by these data alone.
+
+The main app was restored after both runs. Independent
+checks confirmed main component VISIBLE (PID 1913424),
+no installed diagnostic, no fixture reverse mapping or
+running memory monitor, and both original emulators
+still connected. Demo preference retention was not
+independently verified. The login gate remains closed.
+
+Next evaluate a bounded source-lifetime design against the
+existing privacy, invalidation and ownership requirements
+before any implementation or new runtime experiment.
+Do not retry the blocked cache-specific test, reuse a
+path for changed content, or assume renderer eviction
+from file deletion. Physical hardware and live-server
+behavior remain untested. The full machine-readable
+offline comparison is in the ignored local artifact
+.vega-local/scoped-all-memory-comparison.json.

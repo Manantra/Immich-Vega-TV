@@ -38,4 +38,4 @@ ExternalProject_Add(immich_openssl
     "${IMMICH_OPENSSL_PREFIX}/lib/libcrypto.a"
   LOG_CONFIGURE ON LOG_BUILD ON LOG_INSTALL ON
 )
-add_dependencies(ImmichTransportProbe immich_openssl)
+add_dependencies(${IMMICH_TRANSPORT_TARGET} immich_openssl)

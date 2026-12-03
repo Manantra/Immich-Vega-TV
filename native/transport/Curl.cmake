@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# Diagnostic-only build; not linked into the production Immich app.
+# Shared pinned transport dependencies, linked into explicitly selected SDK modules.
+if(NOT DEFINED IMMICH_TRANSPORT_TARGET)
+  set(IMMICH_TRANSPORT_TARGET ImmichTransportProbe)
+endif()
 include("${CMAKE_CURRENT_LIST_DIR}/OpenSSL.cmake")
 set(IMMICH_CURL_PREFIX "${CMAKE_CURRENT_BINARY_DIR}/immich-curl")
 set(IMMICH_CURL_ARCHIVE "${IMMICH_TRANSPORT_SOURCES}/curl-8.23.0.tar.xz")
@@ -50,17 +53,16 @@ ExternalProject_Add(immich_curl
   INSTALL_BYPRODUCTS "${IMMICH_CURL_PREFIX}/lib/libcurl.a"
   LOG_CONFIGURE ON LOG_BUILD ON LOG_INSTALL ON
 )
-add_dependencies(ImmichTransportProbe immich_curl)
-target_include_directories(ImmichTransportProbe PRIVATE
+add_dependencies(${IMMICH_TRANSPORT_TARGET} immich_curl)
+target_include_directories(${IMMICH_TRANSPORT_TARGET} PRIVATE
   "${IMMICH_CURL_PREFIX}/include" "${IMMICH_OPENSSL_PREFIX}/include")
-target_link_libraries(ImmichTransportProbe PRIVATE
+target_link_libraries(${IMMICH_TRANSPORT_TARGET} PRIVATE
   "${IMMICH_CURL_PREFIX}/lib/libcurl.a"
   "${IMMICH_OPENSSL_PREFIX}/lib/libssl.a"
   "${IMMICH_OPENSSL_PREFIX}/lib/libcrypto.a" pthread dl)
 
-# Compile the worker-only HTTPS primitive in the SDK diagnostic module.
-# The production application does not link this module.
-target_sources(ImmichTransportProbe PRIVATE "${CMAKE_CURRENT_LIST_DIR}/HttpsTransport.cpp")
-target_compile_definitions(ImmichTransportProbe PRIVATE IMMICH_TRANSPORT_NO_PROXY_NETRC=1)
+# Compile the worker-only HTTPS primitive in the selected SDK module.
+target_sources(${IMMICH_TRANSPORT_TARGET} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/HttpsTransport.cpp")
+target_compile_definitions(${IMMICH_TRANSPORT_TARGET} PRIVATE IMMICH_TRANSPORT_NO_PROXY_NETRC=1)
 
-target_include_directories(ImmichTransportProbe PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
+target_include_directories(${IMMICH_TRANSPORT_TARGET} PRIVATE "${CMAKE_CURRENT_LIST_DIR}")

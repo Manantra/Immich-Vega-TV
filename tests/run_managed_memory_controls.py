@@ -15,17 +15,26 @@ from vega_managed_image_fixture import FIRST, route, fixture_event, png
 from vega_response_cancel_fixture import read_events
 
 LABELS=["baseline","held-1","cleared-1","held-2","cleared-2","idle"]
+LONG_LABELS=["baseline",*[label for i in range(1,7) for label in (f"held-{i}",f"cleared-{i}")],"idle-early","idle-late"]
+def labels_for(mode):
+    return LONG_LABELS if mode=="encoded-long" else LABELS
+
+def check_memory_guard(baseline, measured):
+    # Diagnostic stop threshold only, not a platform memory budget.
+    if measured-baseline>150000 or measured>3*baseline:
+        raise RuntimeError("Long control exceeded conservative PSS guard")
+
 PROJECT="CaresManagedMemoryProbe"
 PORT="18786"
 
 def verify_messages(messages,mode):
-    if messages!=["START "+mode,*LABELS,"ALL PASS"]:
+    if messages!=["START "+mode,*labels_for(mode),"ALL PASS"]:
         raise ValueError("Unexpected control phase sequence")
 
 def verify_requests(path,mode):
     events=read_events(path)
     expected=[{"event":"recovery","synthetic_key":True,"cookie_present":False},
-              *[fixture_event(route(FIRST,"preview")) for _ in range(2)]] if mode in ("transport","encoded") else []
+              *[fixture_event(route(FIRST,"preview")) for _ in range(6 if mode=="encoded-long" else 2)]] if mode in ("transport","encoded","encoded-long") else []
     if events!=expected:
         raise ValueError("Unexpected control fixture requests")
 
@@ -51,7 +60,8 @@ def preflight():
     if PROBE in installed or MAIN not in installed or LAUNCHER not in installed:raise RuntimeError("Unexpected app set")
     if device("is-port-forwarded","--port",PORT,"--forward","false")!="false":raise RuntimeError("Existing mapping")
 
-def run(output,mode):
+def run(output,mode,heap=False):
+    labels=labels_for(mode)
     preflight()
     output.mkdir(parents=True,exist_ok=False)
     fixture_log=output/"fixture.log"
@@ -68,7 +78,7 @@ def run(output,mode):
             server=subprocess.Popen([sys.executable,"-u",str(ROOT/"tests/vega_managed_image_fixture.py"),"serve",
                 str(ROOT/".vega-local/cares-managed-formats-tls")],stdout=out,stderr=subprocess.STDOUT,start_new_session=True)
         until(lambda: fixture_log.read_text().startswith("READY\n"),5,"Fixture not ready")
-        if mode in ("transport","encoded"):
+        if mode in ("transport","encoded","encoded-long"):
             device("start-port-forwarding","--port",PORT,"--forward","false")
             owns_mapping=True
         with log.open("w") as out:
@@ -81,9 +91,9 @@ def run(output,mode):
         def messages():
             return [m.group(1) for line in log.read_text(errors="replace").splitlines()
                     if f"com.manantra.immichvegatv.netprobe[{pid}]" in line and (m:=re.search(r"'IMMICH_MEMORY_CONTROL', '([^']*)'",line))]
-        with MemoryMonitor(output/"memory",component=PROBE) as monitor:
+        with MemoryMonitor(output/"memory",heap=heap,component=PROBE) as monitor:
             def ready():
-                with monitor.lock:return sum(r["pid"]==pid for r in monitor.rows)>=3
+                with monitor.lock:return sum(r["pid"]==(None if heap else pid) for r in monitor.rows)>=3
             until(ready,35,"No monitor samples",.2)
             time.sleep(3)
             if state()!=(pid,"VISIBLE"):raise RuntimeError("Lost foreground")
@@ -94,17 +104,19 @@ def run(output,mode):
                 if any(m.startswith("FAIL") for m in current):raise RuntimeError("Control reported failure")
                 if current and current[0]!="START "+mode:raise RuntimeError("Wrong control selected")
                 return len(current)>i+1
-            for i,label in enumerate(LABELS):
+            for i,label in enumerate(labels):
                 until(lambda:next_label(i),25,"Missing control phase "+label,.1)
-                expected=["START "+mode,*LABELS[:i+1]]
+                expected=["START "+mode,*labels[:i+1]]
                 if messages()!=expected or state()!=(pid,"VISIBLE"):raise RuntimeError("Phase/PID mismatch")
                 monitor.phase(label,5)
-                if messages()!=expected or monitor.phases[-1]["pid"]!=pid or state()!=(pid,"VISIBLE"):
+                if messages()!=expected or monitor.phases[-1]["pid"]!=(None if heap else pid) or state()!=(pid,"VISIBLE"):
                     raise RuntimeError("Crossed phase or changed PID")
-            until(lambda:len(messages())>=len(LABELS)+2,20,"No control result",.2)
+                if mode=="encoded-long" and not heap:
+                    check_memory_guard(monitor.phases[0]["TOTAL_Pss"],monitor.phases[-1]["TOTAL_Pss"])
+            until(lambda:len(messages())>=len(labels)+2,20,"No control result",.2)
             verify_messages(messages(),mode)
         verify_requests(fixture_log,mode)
-        print("PASS",mode,"same-PID samples and exact independent fixture events",flush=True)
+        print("PASS",mode,"externally verified PID and exact independent fixture events" if heap else "same-PID samples and exact independent fixture events",flush=True)
     finally:
         errors=[]
         def cleanup(name,action):
@@ -127,8 +139,10 @@ def run(output,mode):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output",type=Path)
-    parser.add_argument("mode",choices=("transport","encoded","asset"))
+    parser.add_argument("mode",choices=("transport","encoded","encoded-long","asset"))
+    parser.add_argument("--heap",action="store_true")
     args=parser.parse_args()
+    if args.heap and args.mode!="encoded-long":parser.error("--heap requires encoded-long")
     verify_managed_packages(managed_formats=True,managed_memory=True)
     verify_assets()
-    run(args.output.resolve()/args.mode,args.mode)
+    run(args.output.resolve()/args.mode,args.mode,args.heap)

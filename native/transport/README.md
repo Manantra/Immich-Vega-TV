@@ -2154,3 +2154,87 @@ to 3294, but the reason for this timing is not established.
 The remaining process-memory increase warrants longer repeated
 cycles and JS heap profiling before enabling the production path.
 No physical-device result or guaranteed memory budget is inferred.
+
+### Extended encoded transport and Hermes heap controls
+
+The encoded-long memory control reuses the same 0.0.17 native
+module and the opt-in validated encoded-image path. Six sequential
+transfers of the identical synthetic 3147060-byte PNG are checked
+against the existing fingerprint and then discarded without
+mounting an Image. The independent fixture must see exactly one
+version request and six authenticated preview requests, without
+cookies. After the last cycle, the adapter closes and the app
+remains idle for two fifteen-second phases. Phase medians use
+five-second sample windows near the beginning of each phase,
+not the last instant of the full 30-second idle period.
+
+Run process memory and the official Hermes JS heap monitor in
+separate processes, never simultaneously:
+```bash
+(
+  cd .vega-local/CaresManagedMemoryProbe
+  cp ../../tests/NativeManagedMemoryProbe.tsx NativeModuleCheck.tsx
+  cp ../../src/immich/{client,nativeTransport,managedSession}.ts immich/
+  printf '%s\n' "export const controlMode = 'encoded-long' as const;" > ControlMode.ts
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release -- --reset-cache
+)
+python3 tests/run_managed_memory_controls.py .vega-local/cares-managed-memory-long-pss-new encoded-long
+python3 tests/run_managed_memory_controls.py .vega-local/cares-managed-memory-long-heap-new encoded-long --heap
+```
+
+The PSS harness stops if a phase median exceeds the baseline
+by more than 150000 raw units or exceeds three times baseline.
+This is a chosen diagnostic guard, not an Amazon hardware budget
+or a continuous peak monitor. The separate heap run followed only
+after the PSS run completed below that guard. The official SDK
+Perf CLI supplies allocated bytes, external bytes and GC counts.
+Its heap records have no PID; the harness independently checks
+the actual component PID and visibility before and after each
+window, without inventing a PID for the heap samples. No forced
+GC or undocumented profiling mechanism is used.
+
+The SDK typecheck, release packages for all three architectures
+and VPT package/module/CA/asset identity checks passed. All 89
+TypeScript tests and the nine control/collector unit tests passed.
+Both ARM64 VVD runs completed with exit code zero; the PSS
+control PID was 511954 (433 total samples, 208 in 15 phase
+medians); the separate heap control PID was 583341 (145 total
+samples, 72 in 15 phase medians). Each fixture verified all
+seven requests. The diagnostic was removed and the main app
+was restored and confirmed VISIBLE (PID 649405).
+
+| Phase | PSS raw units | JS allocated bytes | JS external bytes | GC events |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline | 78219.5 | 1429504 | 661 | 0 |
+| Cleared 1 | 104287.5 | 999952 | 25176645 | 5 |
+| Cleared 2 | 124011 | 955952 | 29372706 | 12 |
+| Cleared 3 | 144534 | 959072 | 33568849 | 18 |
+| Cleared 4 | 160151 | 961328 | 29372706 | 25 |
+| Cleared 5 | 151995 | 962684 | 29372706 | 31 |
+| Cleared 6 | 156141.5 | 964152 | 29372706 | 37 |
+| Idle early | 156162 | 997240 | 29372706 | 37 |
+| Idle late | 156159.5 | 1030820 | 29372706 | 37 |
+
+The PSS increase at the late idle window is 77940 raw units
+(+99.6%); the highest phase median was 160151 (+104.7%). Native
+heap medians rose only from 2894 to 3062. In the separate
+Hermes run, allocated JS bytes decreased below baseline while
+reported external bytes remained about 28.0 MiB after 37 GC
+events. The external count decreased from about 32.0 MiB at
+cycle 3 to about 28.0 MiB at cycle 4 and remained there through
+idle. This suggests external runtime storage deserves targeted
+investigation; it does not identify a particular object or
+allocator, and the independent PSS and heap runs cannot be
+subtracted for exact attribution. A plateau over the observed
+cycles is not proof of bounded long-term memory or absence of
+a leak. The test repeatedly transfers one identical PNG, not
+navigation among different personal images. No renderer,
+production authentication, hardware or peak-memory validation
+was part of this control.
+
+The remaining retained process memory is a release risk. Keep
+the production transport and live-login gate unchanged. Next
+isolate the large native-to-JS string/envelope delivery from
+network transfer and the URI construction using bounded
+synthetic controls and documented SDK interfaces.

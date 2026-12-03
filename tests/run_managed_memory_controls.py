@@ -16,7 +16,9 @@ from vega_response_cancel_fixture import read_events
 LABELS=["baseline","held-1","cleared-1","held-2","cleared-2","idle"]
 LONG_LABELS=["baseline",*[label for i in range(1,7) for label in (f"held-{i}",f"cleared-{i}")],"idle-early","idle-late"]
 RENDER_LABELS=["baseline","display-1","display-2","display-3","resumed","display-4","display-5","display-6","cleared","idle-late"]
+LONG_FILE_LABELS=["baseline","display-1","display-2","display-3","resumed",*[f"display-{i}" for i in range(4,13)],"cleared","idle-late"]
 def labels_for(mode):
+    if mode=="file-render-long":return LONG_FILE_LABELS
     if mode in RENDER_MODES:return RENDER_LABELS
     return LONG_LABELS if mode in ("encoded-long","split-long") else LABELS
 
@@ -29,12 +31,12 @@ BRIDGE_MODES=("bridge-raw","js-raw","bridge-parse","bridge-uri")
 PROJECT="CaresManagedMemoryProbe"
 SPLIT_PROJECT="CaresManagedSplitMemoryProbe"
 SPLIT_MODES=("split","split-long","split-render")
-RENDER_MODES=("split-render","asset-render","file-render")
-NETWORK_MODES=("transport","encoded","encoded-long",*SPLIT_MODES,"file-render")
+RENDER_MODES=("split-render","asset-render","file-render","file-render-long")
+NETWORK_MODES=("transport","encoded","encoded-long",*SPLIT_MODES,"file-render","file-render-long")
 PORT="18786"
 
 def profile_for(mode,profile,legacy_heap):
-    if mode in (*BRIDGE_MODES,*SPLIT_MODES,"asset-render","file-render"):
+    if mode in (*BRIDGE_MODES,*SPLIT_MODES,"asset-render","file-render","file-render-long"):
         if profile not in ("pss","heap") or legacy_heap:
             raise ValueError("Bridge, split and asset-render controls require an explicit pss or heap profile")
         return profile=="heap"
@@ -59,9 +61,9 @@ def verify_messages(messages,mode):
         raise ValueError("Unexpected control phase sequence")
 
 def verify_requests(path,mode):
-    if mode in ("split-render","file-render"):
+    if mode in ("split-render","file-render","file-render-long"):
         from vega_managed_render_fixture import verify
-        return verify(path)
+        return verify(path,cycles=12 if mode=="file-render-long" else 6)
     events=read_events(path)
     expected=[{"event":"recovery","synthetic_key":True,"cookie_present":False},
               *[fixture_event(route(FIRST,"preview")) for _ in range(6 if mode in ("encoded-long","split-long") else 2)]] if mode in NETWORK_MODES else []
@@ -113,7 +115,7 @@ def run(output,mode,heap=False):
     fixture_log=output/"fixture.log"
     log=output/"device.log"
     main_pkg=ROOT/".vega-local/ImmichVegaTV/build/aarch64-release/immichvegatv_aarch64.vpkg"
-    project="CaresManagedFileProbe" if mode=="file-render" else "CaresManagedBridgeProbe" if mode in BRIDGE_MODES else SPLIT_PROJECT if mode in (*SPLIT_MODES,"asset-render") else PROJECT
+    project="CaresManagedLongFileProbe" if mode=="file-render-long" else "CaresManagedFileProbe" if mode=="file-render" else "CaresManagedBridgeProbe" if mode in BRIDGE_MODES else SPLIT_PROJECT if mode in (*SPLIT_MODES,"asset-render") else PROJECT
     pkg=ROOT/".vega-local"/project/f"build/aarch64-release/{project.lower()}_aarch64.vpkg"
     if not main_pkg.is_file() or not pkg.is_file():raise RuntimeError("Missing package")
     server=stream=keypress=None
@@ -161,7 +163,7 @@ def run(output,mode,heap=False):
                 monitor.phase(label,5)
                 if messages()!=expected or monitor.phases[-1]["pid"]!=(None if heap else pid) or state()!=(pid,"VISIBLE"):
                     raise RuntimeError("Crossed phase or changed PID")
-                if (mode in ("encoded","encoded-long",*SPLIT_MODES,"asset-render","file-render") or mode in BRIDGE_MODES) and not heap:
+                if (mode in ("encoded","encoded-long",*SPLIT_MODES,"asset-render","file-render","file-render-long") or mode in BRIDGE_MODES) and not heap:
                     check_memory_guard(monitor.phases[0]["TOTAL_Pss"],monitor.phases[-1]["TOTAL_Pss"])
                 if mode in RENDER_MODES and label=="display-3":
                     print(device("launch-app","--appName",LAUNCHER),flush=True)
@@ -211,6 +213,8 @@ if __name__=="__main__":
     except ValueError as e:parser.error(str(e))
     if args.mode in BRIDGE_MODES:
         verify_managed_packages(managed_formats=True,managed_bridge=True)
+    elif args.mode=="file-render-long":
+        verify_managed_packages(managed_formats=True,managed_long_file=True)
     elif args.mode=="file-render":
         verify_managed_packages(managed_formats=True,managed_file=True)
     elif args.mode=="asset-render":

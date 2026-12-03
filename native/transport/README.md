@@ -3460,3 +3460,116 @@ gate remains closed. The next controlled step is to investigate
 the documented image-cache behavior and repeated file-source
 rendering using synthetic data, keeping the existing memory
 guard and recovery store.
+
+### Extended rendering with the recoverable private-file store
+
+This independent control extends the validated six-display
+private-file test to twelve ordinary image replacements. It
+does not investigate the renderer cache API, reload deleted
+files, or use the 0.0.22 fixture module. The unchanged native
+0.0.21 recovery module is used with the same three synthetic
+1024x1024 PNGs, 3147060 bytes each, in order A/B/C repeated
+four times. Each transfer has a fresh native request ID and
+file lease. SHA-256, byte length, generated path and onLoad
+dimensions must match; previous leases are released only after
+the new image has loaded. The maximum of two native files and
+the endpoint limit are unchanged.
+
+The actual background transition remains after display 3 to
+match the earlier six-display comparison. The app closes the
+session and removes its file leases, then opens a fresh session
+on warm return in the same process. Both opens must report zero
+stale files recovered. The independent fixture must see two
+version requests and twelve previews in the exact expected
+order. Success requires ten individual releases, both session
+closures, and all sixteen ordered memory phases including the
+two final fifteen-second idle windows. The official PSS
+monitor applies the same guard (baseline + 150000 raw units
+or three times baseline), checked at every phase median.
+No increase in guard, size/count limit or native dependency
+was made. Production code is unchanged.
+
+Reproduce from the previously validated 0.0.21 module:
+```bash
+vega project generate --template helloWorld --name CaresManagedLongFileProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/CaresManagedLongFileProbe
+(
+  cd .vega-local/CaresManagedLongFileProbe
+  mkdir -p assets
+  cp ../cares-managed-formats-tls/server.pem assets/transport-probe-ca.pem
+  cp ../../tests/NativeManagedFileRenderProbe.tsx .
+  cp ../../tests/NativeManagedLongFileRenderProbe.tsx NativeModuleCheck.tsx
+  cp ../../tests/managedFormatDimensions.ts .
+  python3 ../../tests/vega_managed_render_fixture.py file-constants FileFixtureExpected.ts
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  # Only in the disposable consumer, set metro.config.js's config to
+  # {resolver: {useWatchman: false}} as in earlier probes.
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransportprobe-0.0.21.tgz
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release -- --reset-cache
+)
+python3 tests/run_managed_memory_controls.py .vega-local/cares-managed-long-file-pss-new file-render-long pss
+```
+
+All 103 TypeScript, 25 targeted Python tests and four native
+host tests passed. The verifier rejects missing/extra fixture
+requests and missing phases. The SDK typecheck, release packages
+for all three architectures and VPT native module/CA/manifest
+identity checks passed. This is a finite repeated synthetic
+image workload with ordinary rendering; it does not establish
+a long-term memory bound or cache deletion of personal data.
+
+The ARM64 VVD run completed with exit code zero (PID 1477058,
+224 phase samples). All twelve Image load callbacks, expected
+response SHA-256/size, ten individual releases, both session
+closures, actual same-PID background/warm return and exact
+fourteen independent fixture requests passed. The closure
+marker was 0 ms at Date.now resolution. The diagnostic PSS
+guard never triggered.
+
+| Phase | PSS raw units | Native heap raw units |
+| --- | ---: | ---: |
+| Baseline | 78169 | 2890 |
+| Display 1 | 94655 | 2926 |
+| Display 2 | 110116 | 2942 |
+| Display 3 | 114412 | 2962 |
+| Resumed | 114663.5 | 2986 |
+| Display 4 | 118950 | 3022 |
+| Display 5 | 123212 | 3046 |
+| Display 6 | 127472 | 3066 |
+| Display 7 | 131702 | 3070 |
+| Display 8 | 135952 | 3082 |
+| Display 9 | 147556 | 3090 |
+| Display 10 | 151804 | 3098 |
+| Display 11 | 156047 | 3102 |
+| Display 12 | 156183.5 | 3114 |
+| Cleared | 156252 | 3126 |
+| Idle late | 156312 | 3130 |
+
+The sixth-display delta of 49303 raw PSS units (+63.1%)
+is close to the prior private-file control's 49226. The
+idle-late delta is 78143 (+99.97%), while the native heap
+median rises only from 2890 to 3130. Between displays 11
+and 12, PSS grows only 136.5 raw units, but earlier phases
+still showed repeated increases; the final short observation
+window cannot establish a lasting plateau. The guard was
+228169 raw units (the lower of its two thresholds). Neither
+that guard nor these phase medians are physical-device memory
+limits or continuous peak measurements. Three unique image
+contents were reused, with new file leases on every transfer.
+These observations do not identify a cache or allocator as
+the cause and do not establish that renderer-owned image
+copies have been purged. No additional Hermes or cache
+inspection was performed in this run.
+
+The diagnostic was removed and no scoped monitor or reverse
+mapping remained. The main app was confirmed VISIBLE (PID
+1510662). The previous cache-specific investigation remains
+blocked and was not executed or replaced by this independent
+ordinary rendering workload. The continuing retained-memory
+increase and unverified renderer cache behavior remain release
+risks. Production integration and live login remain gated.
+No real photos, credentials, native module implementation
+or trust policy were changed.

@@ -31,9 +31,11 @@ def event(index):
     return {"event":"render","path":route(IDS[index],"preview"),"bytes":len(picture(index)),
             "synthetic_key":True,"cookie_present":False}
 
-def verify(path):
+def verify(path,cycles=6):
+    if cycles not in (6,12):raise ValueError("Unexpected cycle count")
+    order=ORDER*(cycles//6)
     recovery={"event":"recovery","synthetic_key":True,"cookie_present":False}
-    expected=[recovery,*[event(i) for i in ORDER[:3]],recovery,*[event(i) for i in ORDER[3:]]]
+    expected=[recovery,*[event(i) for i in order[:3]],recovery,*[event(i) for i in order[3:]]]
     if read_events(path)!=expected:raise ValueError("Unexpected rendering fixture sequence")
 
 class RenderHandler(Handler):

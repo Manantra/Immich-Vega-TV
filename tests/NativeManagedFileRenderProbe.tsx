@@ -5,11 +5,11 @@ import {Image,Pressable,Text,View} from 'react-native';
 import {useKeplerAppStateManager} from '@amazon-devices/react-native-kepler';
 import {validDisplaySize} from './managedFormatDimensions';
 import {images} from './FileFixtureExpected';
-type Probe=typeof import('@amazon-devices/immichtransportprobe').ImmichTransportProbe;
+type Probe=typeof import('@amazon-devices/immichtransportprobe').ImmichTransportProbe & {recoveredCount?:()=>number};
 type Session={p:Probe,token:string};
 const delay=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
 const origin='https://127.0.0.1:18786',key='immich-vega-synthetic-network-test';
-export default function App(){
+export default function App({extended=false}:{extended?:boolean}={}){
   const manager=useKeplerAppStateManager();
   const foreground=useRef(manager.getCurrentState()==='active'),mounted=useRef(true),started=useRef(false);
   const session=useRef<Session|null>(null),allowBackground=useRef(false),background=useRef(false),fault=useRef(false);
@@ -45,7 +45,7 @@ export default function App(){
     if(started.current||!foreground.current)return;
     started.current=true;
     try{
-      report('START file-render');
+      report(extended?'START file-render-long':'START file-render');
       const p=(require('@amazon-devices/immichtransportprobe') as {ImmichTransportProbe:Probe}).ImmichTransportProbe;
       if(p.resolverVersion()!=='curl 8.23.0 c-ares 1.34.9')throw Error('resolver');
       let number=0,previous='',oldToken='',oldId='',requests=0,releases=0;
@@ -53,6 +53,7 @@ export default function App(){
         const token=p.openSession(origin,'/api',key);
         if(!token||token===oldToken)throw Error('open');
         session.current={p,token};
+        if(extended&&p.recoveredCount?.()!==0)throw Error('unexpected residue');
       };
       // Test harness, not a production client. The native Session still
       // enforces endpoint, origin, credential and byte-limit admission.
@@ -81,13 +82,14 @@ export default function App(){
       };
       open();await version();
       await phase('baseline');
-      for(let cycle=1;cycle<=6;cycle++){
+      const cycles=extended?12:6;
+      for(let cycle=1;cycle<=cycles;cycle++){
         const expected=images[(cycle-1)%3];
         const {id,raw}=await request('/assets/'+expected.id+'/thumbnail?size=preview',6*1024*1024);
         if(!raw.startsWith('file:'))throw Error('file tag');
         const file=JSON.parse(raw.slice(5));
         if(file.status!==200||file.mime!=='image/png'||file.byteLength!==expected.bytes||file.sha256!==expected.sha256||
-           typeof file.path!=='string'||!/^\/tmp\/immich-probe-[A-Za-z0-9]{6}\/immich-[1-9][0-9]*\.png$/.test(file.path)||
+           typeof file.path!=='string'||!(extended?/^\/tmp\/immich-probe-store-v1\/immich-probe-[A-Za-z0-9]{6}\/immich-[1-9][0-9]*\.png$/:/^\/tmp\/immich-probe-[A-Za-z0-9]{6}\/immich-[1-9][0-9]*\.png$/).test(file.path)||
            !file.path.endsWith('/'+id+'.png'))throw Error('file metadata');
         const n=++serial.current;displayed.current=false;
         setImage({uri:'file://'+file.path,id:n});
@@ -115,7 +117,7 @@ export default function App(){
         }else await phase('display-'+cycle);
       }
       clear();
-      if(!close()||requests!==8||releases!==4)throw Error('cleanup');
+      if(!close()||requests!==cycles+2||releases!==cycles-2)throw Error('cleanup');
       await phase('cleared',15000);
       await phase('idle-late',15000);
       report('ALL PASS');

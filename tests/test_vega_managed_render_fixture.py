@@ -43,6 +43,26 @@ class RenderFixtureTest(unittest.TestCase):
                 write(bad)
                 with self.assertRaises(ValueError):verify(p)
 
+    def test_extended_file_render_requires_twelve_exact_cycles(self):
+        mode="file-render-long"
+        labels=["baseline","display-1","display-2","display-3","resumed",*[f"display-{i}" for i in range(4,13)],"cleared","idle-late"]
+        self.assertEqual(labels_for(mode),labels)
+        verify_messages(["START "+mode,*labels,"ALL PASS"],mode)
+        with self.assertRaises(ValueError):verify_messages(["START "+mode,*labels[:-1],"ALL PASS"],mode)
+        self.assertFalse(profile_for(mode,"pss",False))
+        with self.assertRaises(ValueError):profile_for(mode,None,False)
+        recovery={"event":"recovery","synthetic_key":True,"cookie_present":False}
+        order=ORDER*2
+        events=[recovery,*[event(i) for i in order[:3]],recovery,*[event(i) for i in order[3:]]]
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/"fixture.log"
+            def write(items):p.write_text("READY\n"+"\n".join(map(json.dumps,items))+"\n")
+            write(events);verify_requests(p,mode)
+            with self.assertRaises(ValueError):verify_requests(p,"file-render")
+            for bad in (events[:-1],events+[event(0)],events[:4]+events[5:]):
+                write(bad)
+                with self.assertRaises(ValueError):verify_requests(p,mode)
+
     def test_exact_profile_and_phases(self):
         for mode in ("split-render","asset-render","file-render"):
             self.assertEqual(labels_for(mode),["baseline","display-1","display-2","display-3","resumed","display-4","display-5","display-6","cleared","idle-late"])

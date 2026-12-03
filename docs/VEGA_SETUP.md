@@ -740,3 +740,72 @@ Live connections remain disabled. The prior blocked cache-specific
 test was not executed, renderer retention and physical hardware
 remain release risks, and no server or trust configuration was
 changed.
+
+### Updated main-app quality build (not installed)
+
+The main application was rebuilt from source commit
+8a76d6ad0eb1a41cb95cc28381c69d64fcd22572 with Vega SDK
+2.0.15159 (CLI 1.4.10, Node 24.22.1, npm 12.0.2).
+The original SDK-generated project and all its packages remain
+unchanged in .vega-local/ImmichVegaTV. The new output is in
+.vega-local/ImmichVegaTV-quality-8a76d6a.
+
+The separate staging tree reuses the already-generated project
+configuration, package.json, package-lock.json and template
+src directory, but contains the current repository src tree
+as immich-app and the unchanged native-session entrypoint.
+Only the pinned public CA and existing synthetic MP4 were
+copied into assets. No previous build output, node_modules,
+runtime state or user data was copied. The 0.0.2 native
+module archive's SHA-512 matched the existing lockfile.
+The disposable Metro configuration uses the earlier documented
+useWatchman=false adjustment. npm ci preserved the lockfile;
+npm's existing install-script restrictions were not relaxed.
+
+Build commands in the staged project:
+
+```bash
+cd .vega-local/ImmichVegaTV-quality-8a76d6a
+npm ci --no-audit --no-fund
+./node_modules/.bin/tsc --noEmit --skipLibCheck
+npm run build:release -- --reset-cache
+cd ../..
+bash scripts/verify-native-session-app.sh .vega-local/ImmichVegaTV-quality-8a76d6a
+```
+
+All 107 TypeScript tests, SDK typecheck, three Release builds,
+official manifest and ABI validation and the existing CA/asset
+checks passed. The old/new packaged manifest, native transport
+library, public CA and demo video were compared byte-for-byte
+for each architecture and were identical. The previous
+packages' SHA-256 values were checked before and after the
+build. Missing icon and optional network manager informational
+messages remain; no new permissions were requested.
+
+| Package | SHA-256 |
+| --- | --- |
+| immichvegatv_aarch64.vpkg | d5a83a52e0c12d4fc6ff2c927abe91461b9c6900d85ff07d92eca7b89978f710 |
+| immichvegatv_armv7.vpkg | 9f70d65a5d2d995293e11b61fcf6941a949db7fa0e7792cc37e3167ffdaeeda6 |
+| immichvegatv_x86_64.vpkg | c1ee9b580375f74f2c0453e2e15d6d3a8bd61de6202e4ff98b5bc26d0743d3a7 |
+
+Local build-provenance.json records old/new hashes and sizes.
+The new packages are development artifacts only, not a store
+submission or a runtime verification of the updated main app.
+The previous binary remained VISIBLE with the same PID 1550928;
+no diagnostic package was installed and no application was
+terminated or uninstalled in this step.
+
+Amazon documents install-app and launch-app separately and
+run-app as their combination:
+https://developer.amazon.com/docs/vega/2.0/cli-tools
+https://developer.amazon.com/docs/vega/2.0/run-apps
+The documentation describes updating packages, but the
+unexpected disappearance of the main component during the
+previous diagnostic lifecycle has not been explained.
+Do not infer that package replacement preserves local data
+from these build checks. The new main binary is not installed
+until the possible loss of local demo preferences is accepted.
+The old VPKG is a binary rollback, not a backup of preferences.
+No physical device or actual Immich server was contacted.
+Live login remains disabled; the recoverable file transport
+is still an isolated evaluation candidate, not integrated.

@@ -138,6 +138,14 @@ Response perform(const Request& r, const std::atomic_bool& cancelled) {
     if (curl_easy_getinfo(easy.get(), CURLINFO_RESPONSE_CODE, &status) != CURLE_OK ||
         status < 100 || status > 599) return {};
     if (status >= 300 && status < 400) return {Error::redirect, status, {}};
-    return {Error::none, status, std::move(buffer.data)};
+    char* contentType = nullptr;
+    std::string mime;
+    if (curl_easy_getinfo(easy.get(), CURLINFO_CONTENT_TYPE, &contentType) == CURLE_OK && contentType) {
+        const std::string raw(contentType);
+        const auto token = raw.substr(0, raw.find(';'));
+        if (token == "application/json" || token == "image/jpeg" ||
+            token == "image/png" || token == "image/webp") mime = token;
+    }
+    return {Error::none, status, std::move(buffer.data), std::move(mime)};
 }
 }

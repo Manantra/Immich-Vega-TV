@@ -5,6 +5,8 @@
 #include <mutex>
 #include <thread>
 #include <utility>
+#include <openssl/evp.h>
+#include <regex>
 
 namespace ImmichTransportProbeTurboModule {
 using com::amazon::kepler::turbomodule::Promise;
@@ -83,34 +85,88 @@ Promise ImmichTransportProbe::runProbe(std::string id, std::string scenario) {
             }
         }
         if (!recognized) { promise->resolve(std::string("invalid_input 0 0")); return; }
-        if (id.empty() || id.size() > 64) { promise->resolve(std::string("invalid_input 0 0")); return; }
-        auto job = std::make_shared<State::Job>(id);
-        {
-            std::lock_guard<std::mutex> lock(state->mutex);
-            if (state->closed || state->active) { promise->resolve(std::string("busy 0 0")); return; }
-            state->active = job;
+        startRequest(state, id, std::move(request), false, promise);
+    });
+}
+
+Promise ImmichTransportProbe::requestFixture(std::string id, std::string origin,
+    std::string path, std::string method, std::string key, std::string body, double maxBytes) {
+    // This is NOT a production bridge. Reject everything outside one disposable
+    // loopback fixture, including all real credentials and caller-supplied CA paths.
+    return Promise([state = state_, id = std::move(id), origin = std::move(origin),
+                    path = std::move(path), method = std::move(method), key = std::move(key),
+                    body = std::move(body), maxBytes](const std::shared_ptr<Promise>& promise) {
+        static const std::regex image("^/api/assets/12345678-1234-4234-8234-123456789002/thumbnail[?]size=(thumbnail|preview)$");
+        const bool post = method == "POST" && path == "/api/search/metadata" && body.size() <= 16384;
+        const bool get = method == "GET" && body.empty() &&
+            (path == "/api/server/version" || path == "/api/albums" || std::regex_match(path, image));
+        if (origin != "https://127.0.0.1:18786" ||
+            key != "immich-vega-synthetic-network-test" || (!get && !post) ||
+            !(maxBytes >= 1 && maxBytes <= 6 * 1024 * 1024) ||
+            maxBytes != static_cast<std::size_t>(maxBytes)) {
+            promise->resolve(std::string("{\"error\":\"invalid_input\"}"));
+            return;
         }
-        try {
-            std::thread([state, job, request = std::move(request), promise] {
-                http::Response response;
-                try { response = http::perform(request, job->cancelled); }
-                catch (...) { response = {}; }
-                {
-                    std::lock_guard<std::mutex> lock(state->mutex);
-                    if (job->cancelled) response = {http::Error::cancelled, 0, {}};
-                    state->active.reset();
-                }
-                // The diagnostic deliberately returns only status and length.
-                promise->resolve(std::string(http::errorName(response.error)) + " " +
-                    std::to_string(response.status) + " " + std::to_string(response.body.size()));
-            }).detach();
-        } catch (...) {
+        http::Request request{origin, path, key, "/pkg/assets/transport-probe-ca.pem",
+            post, body, static_cast<std::size_t>(maxBytes), 5000};
+        startRequest(state, id, std::move(request), true, promise);
+    });
+}
+
+namespace {
+std::string resultString(const http::Response& response, bool envelope) {
+    if (!envelope) return std::string(http::errorName(response.error)) + " " +
+        std::to_string(response.status) + " " + std::to_string(response.body.size());
+    std::string encoded;
+    if (response.error == http::Error::none && response.status < 400 && !response.body.empty()) {
+        encoded.resize(4 * ((response.body.size() + 2) / 3) + 1);
+        const auto size = EVP_EncodeBlock(reinterpret_cast<unsigned char*>(encoded.data()),
+            reinterpret_cast<const unsigned char*>(response.body.data()), static_cast<int>(response.body.size()));
+        if (size < 0) return "{\"error\":\"setup\"}";
+        encoded.resize(static_cast<std::size_t>(size));
+    }
+    // error, mime and base64 use controlled alphabets; no raw server strings.
+    return std::string("{\"error\":\"") + http::errorName(response.error) +
+        "\",\"status\":" + std::to_string(response.status) + ",\"mime\":\"" +
+        response.mime + "\",\"body\":\"" + encoded + "\"}";
+}
+}
+
+void ImmichTransportProbe::startRequest(const std::shared_ptr<State>& state,
+    const std::string& id, http::Request request, bool envelope,
+    const std::shared_ptr<Promise>& promise) {
+    const auto fail = [&](const char* error) {
+        promise->resolve(envelope ? std::string("{\"error\":\"") + error + "\"}" :
+            std::string(error) + " 0 0");
+    };
+    if (id.empty() || id.size() > 64) { fail("invalid_input"); return; }
+    auto job = std::make_shared<State::Job>(id);
+    {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        if (state->closed || state->active) { fail("busy"); return; }
+        state->active = job;
+    }
+    try {
+        std::thread([state, job, request = std::move(request), envelope, promise] {
+            http::Response response;
+            std::string result;
+            try {
+                response = http::perform(request, job->cancelled);
+                result = resultString(response, envelope);
+            } catch (...) { result = resultString({}, envelope); }
             {
                 std::lock_guard<std::mutex> lock(state->mutex);
+                if (job->cancelled) result = resultString({http::Error::cancelled, 0, {}}, envelope);
                 state->active.reset();
             }
-            promise->resolve(std::string("setup 0 0"));
+            promise->resolve(result);
+        }).detach();
+    } catch (...) {
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->active.reset();
         }
-    });
+        fail("setup");
+    }
 }
 }

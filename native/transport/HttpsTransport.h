@@ -21,6 +21,7 @@ struct Response {
     Error error = Error::setup;
     long status = 0;
     std::string body;
+    std::string mime{};
 };
 // Blocking primitive: call on a dedicated worker only, not the JS/UI thread.
 Response perform(const Request& request, const std::atomic_bool& cancelled);

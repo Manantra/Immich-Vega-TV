@@ -4749,3 +4749,46 @@ login or cache-specific investigation changed. The previous
 main component was confirmed still VISIBLE (PID 1664180)
 with no diagnostic or reverse mapping. Remote CI completion
 was not checked.
+
+### Scoped application navigation: Vega runtime result
+
+After explicit approval of possible local demo preference loss,
+the previously validated navigation package ran on the ARM64
+simulated TV using the unchanged native 0.0.23 module. All
+three VPT package checks passed again. The runner completed
+with exit code zero. The actual Appium remote input and focus
+checks produced all five expected UI markers in PID 1670834:
+
+- Full twelve-photo gallery rendered.
+- Photo selection and previous-photo navigation succeeded.
+- Slideshow advanced, paused beyond the ten-second interval,
+  resumed and advanced again.
+- Remote Back restored gallery focus to photo 3.
+- Remote Back closed the session in the same process.
+
+The independent HTTPS fixture recorded exactly 28 ordered
+thumbnail requests (12 initial gallery, 4 viewer, 12 restored
+gallery). Both application START/CLOSED markers matched the
+UI test PID. The initial Appium readiness poll reported a
+connection refusal before the listener became ready; subsequent
+setup and the entire scenario succeeded. No screenshots were
+captured. The independent result verifier passed again after
+teardown.
+
+The diagnostic was removed and the exact quality-enabled main
+package (SHA-256 d5a83a52e0c12d4fc6ff2c927abe91461b9c6900d85ff07d92eca7b89978f710)
+was restored with the official Vega CLI. Independent checks
+confirmed main component VISIBLE (PID 1671723), no installed
+diagnostic, no Appium listener and no reverse mapping.
+Local preference retention was not independently verified.
+
+This is a finite synthetic, single-page, thumbnail-quality
+navigation test. It does not validate multi-page remote
+navigation, larger-preview slideshow quality, background
+behavior during this scenario, prolonged memory stability or
+physical hardware. No additional memory measurements were
+taken. Production app wiring, trust policy, live-login flag,
+native library and actual Immich server remain unchanged.
+The next development target is a longer synthetic gallery/
+viewer rendering workload with the existing memory guard,
+before considering production integration.

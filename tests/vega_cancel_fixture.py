@@ -10,12 +10,14 @@ import threading
 PORT = 18788
 KEY = b"immich-synthetic-cancel-only"
 LOCK = threading.Lock()
+OBSERVE_START = False
 
 class Handler(socketserver.BaseRequestHandler):
     def handle(self):
         self.request.settimeout(8)
         data = bytearray()
         ended = False
+        reported = False
         try:
             while len(data) < 65536:
                 part = self.request.recv(4096)
@@ -23,6 +25,11 @@ class Handler(socketserver.BaseRequestHandler):
                     ended = True
                     break
                 data.extend(part)
+                if OBSERVE_START and not reported and len(data) >= 6:
+                    reported = True
+                    with LOCK:
+                        print(json.dumps({"event": "start", "tls_handshake":
+                            data[0] == 22 and data[1] == 3 and data[5] == 1}), flush=True)
         except ConnectionResetError:
             ended = True
         except TimeoutError:
@@ -53,7 +60,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=["serve", "verify"])
     parser.add_argument("log", type=Path, nargs="?")
+    parser.add_argument("--observe-start", action="store_true")
     args = parser.parse_args()
+    OBSERVE_START = args.observe_start
     if args.mode == "verify":
         verify(args.log)
     else:

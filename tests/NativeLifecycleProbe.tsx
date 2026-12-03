@@ -1,44 +1,79 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Disposable consumer: real AppState events and the unchanged session module.
+// Disposable consumer: actual component lifecycle and unchanged native module.
 import React,{useEffect,useRef,useState} from 'react';
-import {AppState,Pressable,Text,View} from 'react-native';
+import {Pressable,Text,View} from 'react-native';
+import {useKeplerAppStateManager} from '@amazon-devices/react-native-kepler';
 import {createNativeSession} from './immich-app/immich/nativeSession';
+import type {SessionModule} from './immich-app/immich/nativeSession';
 
 const origin='https://127.0.0.1:18788';
 const key='immich-synthetic-cancel-only';
 type Live=ReturnType<typeof createNativeSession>;
+const outcome=(p:Promise<unknown>)=>p.then(()=> 'unexpected success',e=>e instanceof Error?e.message:'unexpected error');
 export default function App(){
+  const manager=useKeplerAppStateManager();
   const live=useRef<Live|null>(null);
   const started=useRef(false);
+  const closed=useRef(false);
+  const foreground=useRef(manager.getCurrentState()==='active');
   const [lines,setLines]=useState(['READY']);
   const report=(message:string)=>{
     console.info('IMMICH_LIFECYCLE_PROBE',message);
     setLines(old=>[...old,message]);
   };
   useEffect(()=>{
-    const sub=AppState.addEventListener('change',state=>{
+    const update=(state:unknown)=>{
+      foreground.current=state==='active';
       const session=live.current;
       if(session&&(state==='inactive'||state==='background')){
         live.current=null;
+        closed.current=true;
         session.close();
         report('CLOSED '+state);
       }
-    });
+    };
+    const sub=manager.addEventListener('change',update);
+    update(manager.getCurrentState());
+    report('READY');
     return ()=>{sub.remove();live.current?.close();live.current=null;};
   },[]);
   const start=async()=>{
-    if(started.current)return;
+    if(started.current||!foreground.current)return;
     started.current=true;
     try{
       const m=(require('@amazon-devices/immichtransport') as typeof import('@amazon-devices/immichtransport')).ImmichTransport;
-      const session=createNativeSession(origin,key,m);
+      const dispatch:string[]=[];
+      const settlements:string[]=[];
+      let closeAccepted=false;
+      let originalToken='';
+      const wrapper:SessionModule={
+        openSession:(...args)=>{originalToken=m.openSession(...args);return originalToken;},
+        request:async(...args)=>{
+          dispatch.push(args[2]);
+          const result=await m.request(...args);
+          settlements.push(JSON.parse(result).error);
+          return result;
+        },
+        cancel:(...args)=>m.cancel(...args),
+        closeSession:t=>{closeAccepted=m.closeSession(t);return closeAccepted;},
+      };
+      const session=createNativeSession(origin,key,wrapper);
       live.current=session;
-      const result=session.client.albums().then(()=> 'unexpected success',e=>e instanceof Error?e.message:'unexpected error');
+      const active=outcome(session.client.albums());
+      const waiting=outcome(session.client.albums());
       report('REQUEST STARTED');
-      const error=await result;
-      if(live.current!==null||error!=='network')throw Error('request ended before lifecycle close');
-      const disposed=await session.client.albums().then(()=>false,e=>e instanceof Error&&e.message==='network');
-      if(!disposed)throw Error('disposed session reused');
+      const [a,b]=await Promise.all([active,waiting]);
+      if(!closed.current||live.current!==null||!closeAccepted)throw Error('request ended before lifecycle close');
+      if(a!=='network'||b!=='network'||dispatch.length!==1||settlements[0]!=='cancelled')
+        throw Error('native cancellation or queue mismatch');
+      if(await outcome(session.client.albums())!=='network')throw Error('disposed session reused');
+      const stale=JSON.parse(await m.request(originalToken,'stale','/albums','GET','',65536));
+      if(stale.error!=='invalid_session')throw Error('stale native session reused');
+      report('CANCELLED AND DISPOSED');
+      // Opening the new session is intentionally deferred until actual warm return.
+      const deadline=Date.now()+15000;
+      while(!foreground.current&&Date.now()<deadline)await new Promise<void>(r=>setTimeout(r,100));
+      if(!foreground.current)throw Error('foreground return missing');
       const next=createNativeSession(origin,key,m);
       next.close();
       report('ALL PASS');

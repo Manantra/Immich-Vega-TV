@@ -27,6 +27,7 @@ jobs:
       - run: python3 tests/test_source_draft.py
       - run: python3 tests/test_ca_source.py
       - run: python3 tests/test_vega_https_probe_server.py
+      - run: python3 tests/test_native_lifecycle_probe.py
       - run: bash -n scripts/run-vvd-ui.sh
       - run: python3 -m py_compile tests/vvd-offline-ui.py tests/vvd-offline-ui-v2.py tests/vvd_memory_monitor.py
       - run: python3 tests/test_vvd_memory_monitor.py

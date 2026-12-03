@@ -164,3 +164,79 @@ IMMICH_REQUIRE_NO_DSO=1 bash scripts/verify-native-session-app.sh .vega-local/Im
 This optional additional package gate rejects the SDK dlopen warning and was demonstrated to reject the old app; it also retains all existing CA hash, library and diagnostic-asset checks. The new packages contain only the production transport and public CA, no fixture certificates/keys. Keep live login gated: positive authenticated reads from a real Immich server, cancellation during a trusted HTTP response, lifecycle teardown, memory and physical hardware remain unverified. Neither a real server nor the Mac's Docker service was changed.
 
 The actual main-app ARM64 installation and Appium/Kepler offline remote-navigation smoke scenario also passed, including library pagination, preview rendering, next/previous position, favorites, Back and disconnect. The diagnostic app and all four temporary reverse mappings were removed. The no-dso change is a tested configuration improvement, not a declaration of Appstore readiness.
+
+## Actual component background cancellation — verified December 3, 2026
+
+The revised disposable NativeLifecycleProbe uses the public
+useKeplerAppStateManager API, matching the main application's component
+lifecycle mechanism. It retains the unchanged production native module
+0.0.2, pinned public CA, client, adapter and queue. A synthetic albums
+request starts a stalled TLS handshake; a second albums request is
+queued. The background callback closes the session. The probe requires
+native close acceptance, the actual native cancelled result, both
+client requests rejecting, exactly one dispatched request, rejection
+of the disposed client and stale native token, and creation/closure
+of a fresh session only after return to the foreground. This is a
+diagnostic consumer, not an enabled live-login path.
+
+Copy tests/NativeLifecycleProbe.tsx into the separate NetworkProbe
+consumer as NativeModuleCheck.tsx, and the current four client/adapter
+sources into its immich-app/immich directory. Use only the production
+module archive and pinned public CA asset. SDK typechecking, all three
+release builds and official VPT ABI validation passed without the
+former dlopen warning. VPT inspection of ARM64 confirmed the production
+module and public CA, not private keys or test trust anchors.
+
+From the repository root, with the main app installed and exactly one
+connected device (emulator-5554, simulated TV), the test harness owns
+the separate probe installation, local fixture and temporary reverse
+port mapping. It refuses to overwrite an existing mapping or probe
+installation. Provide a fresh local output directory.
+
+```bash
+python3 tests/run_native_lifecycle_probe.py .vega-local/native-lifecycle-warm-new
+```
+
+The host starts the loopback stalled-TLS fixture using its optional
+--observe-start mode. After a confirmed visible probe, it selects the
+test button with the documented development input tool. The independent
+fixture observes the TLS ClientHello, triggering the official Vega CLI
+launcher immediately. The test checks NOT_VISIBLE and then VISIBLE
+with the same LCM PID, using the documented orpheus:// warm-return
+route. It requires the ordered scoped lifecycle messages and exact
+fixture events (one TLS handshake, closed connection, no synthetic
+credential observed). The 3-second connection timeout and TLS
+verification are unchanged. No completed TLS or authenticated HTTP
+exchange is attempted.
+
+Three runs reached all required native/client assertions and matching
+fixture observations. The first exploratory run stopped before sending
+a request because an early READY log was missing. The first successful
+assertion run (PID 516481) closed the session about 1.05 s after the
+request-start log; its CLI log wrapper left child processes, which
+were subsequently stopped. A repeated successful assertion run (PID
+518089) encountered a cleanup error when signalling an exited input
+process; the owned log stream, fixture, reverse mapping and diagnostic
+were explicitly cleaned and the main app restored. The revised
+harness checks already-exited processes, owns separate subprocess
+sessions and attempts all cleanup operations even if one fails.
+
+The final end-to-end harness run (PID 519618) passed and exited zero.
+Request start was 11:54:16.576652, background close 11:54:17.443174,
+cancelled/disposed 11:54:19.589324 and ALL PASS 11:54:19.889029 in
+device logs. The background close preceded the original connection
+timeout; the native result was cancelled, not timeout. JS settlement
+was observed after the warm return and must not be interpreted as
+native cancellation latency. The fixture independently confirmed the
+single terminated handshake with no synthetic key. Four verifier unit
+tests passed. The normal main app was restored and confirmed running;
+the diagnostic was uninstalled, reverse mapping absent, and no
+fixture listener or diagnostic log-stream process remained.
+
+This resolves the stalled-handshake component-background cancellation
+gate on the ARM64 VVD. It does not prove cancellation after successful
+TLS during HTTP response streaming, worker lifetime on native module
+destruction, DNS cancellation, real authenticated Immich compatibility,
+or physical device behavior. The main app binary and live-login gate
+remain unchanged. No real server, credential or trust policy was
+modified. Raw logs remain local under .vega-local/.

@@ -4185,3 +4185,76 @@ permissions, cache operations, emulator installation, or
 live-login changes were made. The next integration step must
 address the incompatible recovery scope explicitly; a simple
 increase of the previous two-file capacity is not acceptable.
+
+### Separate gallery private page store (host-tested candidate)
+
+GalleryPrivatePage.h connects the previously evaluated gallery
+page budget to actual private temporary files in a synthetic
+host fixture. This is a separate one-shot serial owner, not a
+change to PrivateImages, FileImageSession, ImageRecoveryRoot or
+RecoverablePrivateImages. The host fixture injects its freshly
+created isolated root. No JS or remotely supplied path is
+accepted, and no production or emulator module uses this code.
+
+The store requires a private mode-0700 directory and an
+exclusive lock on its regular mode-0600 owner.lock. The lock
+inode is retained in the root between owners. Each owner creates
+a fresh gallery-page-XXXXXX directory and writes only generated
+thumb-N.png/jpg/webp files. Reservations use the exact prior
+12-file, 512 KiB individual and 4 MiB aggregate limits. A
+future transport must enforce the reserved byte cap before
+receiving/buffering bytes. The serial host writer verifies the
+reserved ID, MIME allowlist, nonempty length, SHA-256, file
+permissions, owner, link count and exact written length.
+Writes use exclusive no-follow opens relative to the owned
+directory descriptor. Ownership is recorded before writing,
+with inode identity recorded before writing file bytes.
+The MIME/digest checks do not establish image decoding safety.
+
+Confirmed release removes only the recorded matching regular
+file and credits its budget. Unknown IDs, overlapping
+reservations and repeated IDs are refused. Uncertain terminal
+identity, write or removal failure invalidates the owner.
+Closing attempts only recorded owned-file cleanup and exact
+directory removal; unknown entries remain untouched, and
+incomplete cleanup is reported as failure. A new owner is
+required for recovery.
+
+Recovery is restricted to the separate gallery namespace:
+one generated page directory, at most twelve generated files,
+at most 512 KiB each and 4 MiB total, including zero-byte
+partial files. It validates the entire bounded directory
+before removing any entry, checks canonical unique serials,
+permissions, type, owner, link count and size, and rechecks
+file identity and size before removal. Unknown entries,
+duplicate IDs, symbolic/hard links, oversized entries,
+excessive aggregate size and incorrect permissions cause
+refusal. It never recursively traverses directories. The
+private parent and cooperative single-owner assumption are
+essential; this is not protection against hostile same-UID
+code or a promise of forensic erasure. A later I/O failure
+can leave a partly cleaned validated directory.
+
+The C++17 host test actually creates twelve synthetic byte
+files, exercises the exact aggregate limit and one-byte
+remaining reservation, verifies readback and digest, checks
+live-owner exclusion, and recovers twelve files following a
+child process exit without destructors. Controlled malformed
+synthetic residue is refused, and an unknown entry in an
+active page prevents successful close without being deleted.
+All six targeted native host scripts and all 160 TypeScript
+tests passed. The first compile caught a local C++ identifier
+conflict, corrected before these successful tests. The new
+test is included in the existing native CI workflow; remote
+CI completion has not been verified.
+
+The new store and the prior viewer store have independent
+locks, not a shared cross-scope admission mechanism. A future
+native session must enforce mutually exclusive gallery/viewer
+ownership and checked teardown, independently validate the
+exact thumbnail endpoint, enforce reservations before
+transfer, and preserve the old viewer policy. This is a
+host-only result: no actual image decoding, network transfer,
+Vega build, physical-device memory measurement, production
+trust or login change was performed. No cache-specific test
+was repeated. The installed main application is unchanged.

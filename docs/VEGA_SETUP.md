@@ -494,3 +494,59 @@ was reinstalled and confirmed running. No production trust or release
 gate was changed. A controlled comparison of explicit source unloading
 and/or documented surface detachment before deinitialize is the next
 candidate, subject to confirming public API semantics.
+
+## Media surface cleanup variants — 2026-12-03
+
+The installed W3C media 2.3.5 API exposes optional showControls/showCaptions
+props on KeplerVideoView and public setSurfaceHandle/clearSurfaceHandle
+methods for KeplerVideoSurfaceView. An empty src produces an explicit
+unsupported-source error in this SDK version; no empty-source reload was
+attempted. See Amazon's Vega 2.0 references:
+
+- https://developer.amazon.com/docs/vega/2.0/media-player-faq
+- https://developer.amazon.com/docs/vega-api/2.0/classes.VideoPlayer.amazon-devices_react-native-w3cmedia
+
+The disposable MediaMemoryProbe adds two modes. Lean uses KeplerVideoView
+with both optional overlays disabled and explicit fit scaling. Detach
+uses KeplerVideoSurfaceView, waits for metadata and an attached surface
+handle, invokes clearSurfaceHandle with that handle while the view is
+still mounted, requests view unmount and then awaits deinitialize.
+An unexpected surface loss or failed detach blocks the diagnostic
+rather than continuing with a new player. No private API or empty source
+reload is used. Neither variant is part of the production app.
+
+Rebuild the already-generated diagnostic using the updated
+tests/VegaMediaMemoryProbe.tsx and follow the earlier isolated-control
+instructions, selecting lean and detach as IMMICH_MEDIA_PROBE_MODE
+with separate fresh output directories. Both SDK typechecks, all six
+architecture builds and corresponding vpt validate commands completed.
+Both six-cycle UI/profiling scenarios passed. The two new runs recorded
+193 and 194 samples (124 and 127 used in 14 phase medians). Each run
+used one PID, distinct from the original surface run and each other.
+The original surface result is the historical comparison, not a
+concurrent randomized control.
+
+| Mode | Baseline PSS | First closed PSS | Final idle PSS | Baseline delta | Post-first delta |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Surface (previous) | 61387 | 99940 | 111950 | 50563 | 12010 |
+| Lean | 61698 | 100412 | 113308 | 51610 | 12896 |
+| Explicit detach | 61795 | 99754 | 110045 | 48250 | 10291 |
+
+Raw units are as emitted by the official profiler. Explicit detachment
+reduced the observed baseline delta by about 2.3 MiB relative to the
+historical surface run, but does not demonstrate a reproducible
+improvement in these separate short runs. It still retains substantial
+process memory. The void clearSurfaceHandle call returning and the
+deinitialize promise resolving establish API-level completion, not a
+native allocation trace or verified hardware rendering quality.
+Disabling overlays likewise did not improve the observed memory delta.
+No application change is justified on this performance evidence alone.
+Preserve existing player behavior, including accessibility options.
+The next useful memory investigation would be allocation-level evidence
+or a documented resource reuse experiment; do not treat these measurements
+as proof of a specific SDK leak or apply repeated blind workarounds.
+
+The diagnostic was removed and the unchanged main app restored. All
+measurements remain local in .vega-local/media-probe-lean/ and
+.vega-local/media-probe-detach/. Eleven measurement unit tests remain
+green. Live login and streaming gates remain unchanged.

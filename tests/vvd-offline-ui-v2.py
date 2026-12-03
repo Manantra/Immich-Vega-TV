@@ -87,11 +87,11 @@ def run(driver):
     if os.environ.get("IMMICH_UI_SCENARIO") == "media-probe":
         from vvd_memory_monitor import MemoryMonitor
         mode = os.environ["IMMICH_MEDIA_PROBE_MODE"]
-        if mode not in ("init", "source", "surface"):
+        if mode not in ("init", "source", "surface", "lean", "detach"):
             raise ValueError("Invalid media probe mode")
         visible("probe-state-idle")
         if mode != "init":
-            click("probe-mode-"+mode, (103, 105, 105, 106, 106))
+            click("probe-mode-"+mode, (103, 105, 105, 106, 106, 106, 106))
         visible("probe-selected-"+mode)
         with MemoryMonitor(os.environ["IMMICH_MEMORY_OUTPUT"], component=COMPONENT) as monitor:
             time.sleep(8)

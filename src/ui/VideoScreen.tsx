@@ -82,8 +82,8 @@ function VideoInstance({copy,onBack,replayRequested,onReplay}:{
       report(result==='success'?'DEINITIALIZED_SYNC':'CLEANUP_SYNC_FAILED');
       return result==='success';
     });
-    const lease = players.acquire(async()=>{
-      if (!active) return;
+    const lease = players.acquire(async(isOpen)=>{
+      if (!active || !isOpen()) return;
       if (!foreground.current) {setStatus('error');return;}
       const p = new VideoPlayer();
       native = p;
@@ -91,7 +91,7 @@ function VideoInstance({copy,onBack,replayRequested,onReplay}:{
       await p.initialize();
       initialized = true;
       report('INITIALIZED');
-      if (!active) return;
+      if (!active || !isOpen()) return;
       const update = () => {if(active){setDuration(p.duration);setPosition(p.currentTime);}};
       const onReady = () => {
         if(!active)return;

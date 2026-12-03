@@ -618,3 +618,43 @@ retaining a loaded player across gallery navigation would be a suitable
 certification-compliant optimization. No live transport, trust, or
 release gate has changed. The previous binary source archive still needs
 refreshing before release.
+
+## Slideshow warm return and initialization lease guard — 2026-12-03
+
+The background roundtrip helper is shared by the video and new slideshow
+scenarios. It checks actual LCM visibility and requires the same component
+PID on return. On the prior 72b9215 build the slideshow-background scenario
+passed: the first image rendered, the app was backgrounded for longer than
+the selected five-second interval, the same process returned, and the
+slideshow stayed paused at its observed return position for longer than
+one full interval. Explicit resume advanced to the other image. The test
+does not observe the slideshow index during the invisible interval.
+
+```bash
+IMMICH_UI_SCENARIO=slideshow-background IMMICH_UI_NO_SCREENSHOTS=1 bash scripts/run-vvd-ui.sh
+```
+
+The player ownership queue now supplies an isOpen predicate to the
+initialization callback. VideoInstance checks it before constructing a
+player and again after awaiting native initialize, in addition to the
+existing component-active guard. Two new deterministic unit tests cover
+closing the lease while initialization is pending, preventing late source
+setup, waiting for cleanup before another initialization, and the ordinary
+open-lease path. This reinforces the existing cancellation guard; it does
+not interrupt the native initialize promise or prove safe native cleanup
+while JS is suspended. No undocumented SDK cancellation API was added.
+
+The updated build passed all 66 TypeScript tests, SDK typechecking, all
+three release builds and strict package checks. The complete video
+regression and video-background scenario passed. For the latter, live
+logs for PID 512199 recorded INITIALIZE/INITIALIZED and synchronous
+DEINITIALIZE_SYNC/DEINITIALIZED_SYNC for the first player (about 73 ms
+between the release log messages), then ordinary initialization and
+asynchronous deinitialization of the second player in the same process.
+No cleanup failure was observed. Background during the actual native
+initialization window remains unverified. In this run the first
+initialize completed in roughly 28 ms, well before the background event.
+The reported times are app-side timestamps, not hardware performance
+guarantees. Screenshot capture remained disabled. The retained-memory
+finding, physical hardware tests, positive real-server validation and
+release licensing work remain open. No trust or live-login gate changed.

@@ -85,6 +85,46 @@ def run(driver):
         focus(test_id, directions)
         key(96)
 
+    # Official LCM transition procedure, simulated TV only:
+    # https://developer.amazon.com/docs/vega/2.0/foreground-background
+    def command(command):
+        return subprocess.check_output(["vega", "exec", "vda", "shell", command],
+                                       text=True, timeout=15)
+    def app_state():
+        lines = [line.split() for line in command("vlcm list").splitlines()
+                 if line.split() and line.split()[0] == COMPONENT]
+        if len(lines) != 1 or len(lines[0]) < 5:
+            return None
+        return int(lines[0][2]), lines[0][4]
+
+    def background_roundtrip(idle_seconds=2):
+        initial = app_state()
+        assert initial is not None and initial[1] == "VISIBLE", initial
+        pid = initial[0]
+        print(f"BACKGROUND_TEST_PID {pid}", flush=True)
+        # Launch the installed system launcher with the official CLI.
+        # On this VVD, os://home returned 255 and KEY_HOMEPAGE did not
+        # change LCM visibility.
+        try:
+            subprocess.run(["vega", "device", "launch-app", "--appName",
+                            "com.amazon.keplerlauncherapp.main"],
+                           check=True, timeout=15)
+            wait.until(lambda _: app_state() == (pid, "NOT_VISIBLE"),
+                       message="Expected same app process in LCM background")
+            print("PASS: LCM confirmed background transition", flush=True)
+            time.sleep(idle_seconds)
+        finally:
+            try:
+                # The documented warm route retains the component process.
+                command("vmsgr send orpheus://"+COMPONENT)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                # Restore the app, but do not count a cold restart as a pass.
+                subprocess.run(["vega", "device", "launch-app", "--appName", COMPONENT],
+                               check=True, timeout=15)
+                raise
+        wait.until(lambda _: app_state() == (pid, "VISIBLE"),
+                   message="Expected same app process in LCM foreground")
+
     if os.environ.get("IMMICH_UI_SCENARIO") == "media-probe":
         from vvd_memory_monitor import MemoryMonitor
         mode = os.environ["IMMICH_MEDIA_PROBE_MODE"]
@@ -118,7 +158,7 @@ def run(driver):
     print("PASS: opened offline library via remote select", flush=True)
     screenshot(driver, "02-library")
     scenario = os.environ.get("IMMICH_UI_SCENARIO", "full")
-    if scenario not in ("full", "slideshow", "video", "video-memory", "video-background"):
+    if scenario not in ("full", "slideshow", "slideshow-background", "video", "video-memory", "video-background"):
         raise ValueError("Unknown offline UI scenario")
     if scenario in ("video", "video-memory", "video-background"):
         def position_in(values):
@@ -137,48 +177,12 @@ def run(driver):
         click("open-videos", (106, 106, 106))
         visible("videos-heading")
         if scenario == "video-background":
-            # Official LCM transition procedure, simulated TV only:
-            # https://developer.amazon.com/docs/vega/2.0/foreground-background
-            def command(command):
-                return subprocess.check_output(["vega", "exec", "vda", "shell", command],
-                                               text=True, timeout=15)
-            def app_state():
-                lines = [line.split() for line in command("vlcm list").splitlines()
-                         if line.split() and line.split()[0] == COMPONENT]
-                if len(lines) != 1 or len(lines[0]) < 5:
-                    return None
-                return int(lines[0][2]), lines[0][4]
             click("video-card-0")
             visible("video-state-paused")
             click("video-play-pause", (105, 105))
             visible("video-state-playing")
             position_in(range(1, 5))
-            initial = app_state()
-            assert initial is not None and initial[1] == "VISIBLE", initial
-            pid = initial[0]
-            print(f"BACKGROUND_TEST_PID {pid}", flush=True)
-            # Launch the installed system launcher with the official CLI.
-            # On this VVD, os://home returned 255 and KEY_HOMEPAGE did not
-            # change LCM visibility.
-            try:
-                subprocess.run(["vega", "device", "launch-app", "--appName",
-                                "com.amazon.keplerlauncherapp.main"],
-                               check=True, timeout=15)
-                wait.until(lambda _: app_state() == (pid, "NOT_VISIBLE"),
-                           message="Expected same app process in LCM background")
-                print("PASS: LCM confirmed background transition", flush=True)
-                time.sleep(2)
-            finally:
-                try:
-                    # The documented warm route retains the component process.
-                    command("vmsgr send orpheus://"+COMPONENT)
-                except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-                    # Restore the app, but do not count a cold restart as a pass.
-                    subprocess.run(["vega", "device", "launch-app", "--appName", COMPONENT],
-                                   check=True, timeout=15)
-                    raise
-            wait.until(lambda _: app_state() == (pid, "VISIBLE"),
-                       message="Expected same app process in LCM foreground")
+            background_roundtrip()
             visible("videos-heading")
             print("PASS: returned to video list in same process", flush=True)
             click("video-card-0")
@@ -352,6 +356,43 @@ def run(driver):
     visible("viewer-position-1")
     visible("viewer-image-ready")
     print("PASS: slideshow started and first image rendered", flush=True)
+    if scenario == "slideshow-background":
+        background_roundtrip(duration + 1)
+        visible("slideshow-paused")
+        visible("viewer-image-ready")
+        # A timer can fire before the actual LCM transition. Capture the
+        # position on return and verify it stays put for an entire interval.
+        paused_at = None
+        for position in (1, 2):
+            try:
+                element = driver.find_element("UiSelector", json.dumps({"args": {"test_id": f"viewer-position-{position}"}}))
+            except WebDriverException as error:
+                if "No element found using the selector UiSelector" in str(error):
+                    continue
+                raise
+            if element.is_displayed():
+                paused_at = position
+                break
+        assert paused_at in (1, 2), "Missing slideshow position on warm return"
+        deadline = time.monotonic() + duration + 1
+        while time.monotonic() < deadline:
+            element = driver.find_element("UiSelector", json.dumps({"args": {"test_id": f"viewer-position-{paused_at}"}}))
+            assert element.is_displayed(), "Slideshow moved after warm return"
+            time.sleep(0.5)
+        visible("slideshow-paused")
+        print("PASS: slideshow stays paused after warm return", flush=True)
+        click("slideshow-toggle", (105, 106))
+        visible("slideshow-playing")
+        visible(f"viewer-position-{3-paused_at}")
+        visible("viewer-image-ready")
+        click("slideshow-toggle", (105, 106))
+        visible("slideshow-paused")
+        key(158)
+        visible("gallery-heading")
+        key(158)
+        visible("library-heading")
+        print("PASS: slideshow advances only after explicit resume", flush=True)
+        return
     visible("viewer-position-2")
     visible("viewer-image-ready")
     print("PASS: slideshow auto-advanced", flush=True)

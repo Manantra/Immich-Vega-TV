@@ -5,7 +5,7 @@
 export function createPlayerLifecycleQueue() {
   let tail: Promise<boolean> = Promise.resolve(true);
   return {
-    acquire(start: () => Promise<void>, stop: () => Promise<void>) {
+    acquire(start: (isOpen: () => boolean) => Promise<void>, stop: () => Promise<void>) {
       const previous = tail;
       let closed = false;
       let attempted = false;
@@ -15,7 +15,9 @@ export function createPlayerLifecycleQueue() {
         if (!allowed) throw new Error('Previous player cleanup failed');
         if (closed) return;
         attempted = true;
-        await start();
+        // The owner must recheck after asynchronous initialization before
+        // attaching a surface, source or event handlers.
+        await start(() => !closed);
       });
       const settled = ready.then(() => undefined, () => undefined);
       const released = previous.then(async allowed => {

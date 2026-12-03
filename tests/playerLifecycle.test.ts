@@ -96,3 +96,43 @@ test('synchronous release never races an already pending asynchronous release',a
   assert.equal(release.releaseNow(),true);
   assert.deepEqual([sync,async],[0,1]);
 });
+
+test('background close during pending initialization prevents late source setup',async()=>{
+  const queue=createPlayerLifecycleQueue();
+  const init=deferred(), cleanup=deferred(), events:string[]=[];
+  const first=queue.acquire(async isOpen=>{
+    events.push('init');
+    await init.promise;
+    events.push('initialized');
+    if(isOpen())events.push('attach source');
+  },async()=>{events.push('deinit');await cleanup.promise;events.push('released');});
+  await Promise.resolve();
+  assert.deepEqual(events,['init']);
+  const closing=first.close();
+  const next=queue.acquire(async()=>{events.push('next init');},async()=>{});
+  init.resolve();
+  await first.ready;
+  await Promise.resolve();
+  assert.ok(!events.includes('attach source'));
+  assert.ok(!events.includes('next init'));
+  cleanup.resolve();
+  assert.equal(await closing,true);
+  await next.ready;
+  assert.deepEqual(events,['init','initialized','deinit','released','next init']);
+  assert.equal(await next.close(),true);
+});
+test('open initialization lease allows source setup before close',async()=>{
+  const queue=createPlayerLifecycleQueue();
+  const init=deferred();
+  let configured=false, stopped=false;
+  const lease=queue.acquire(async isOpen=>{
+    await init.promise;
+    if(isOpen())configured=true;
+  },async()=>{stopped=true;});
+  init.resolve();
+  await lease.ready;
+  assert.equal(configured,true);
+  assert.equal(stopped,false);
+  assert.equal(await lease.close(),true);
+  assert.equal(stopped,true);
+});

@@ -1713,3 +1713,99 @@ endpoints, not real-server authentication, image responses,
 module unloading or platform DNS compatibility. Only the disposable
 consumer uses the documented Metro useWatchman=false setting.
 No production module, live-login gate or trust policy was changed.
+
+### Managed adapter image data — separate Vega diagnostic
+
+The disposable image probe extends the previously verified 0.0.15
+adapter only for two fixed synthetic asset IDs and their thumbnail
+and preview paths. It accepts PNG as well as JSON, uses the same
+native Session endpoint limits (2 MiB thumbnails, 6 MiB previews),
+and retains the fixed loopback origin, test CA and synthetic key.
+No production trust or admission rules are changed.
+
+The local fixture generates valid RGB PNGs with CRC-checked chunks:
+32x24 (2396 bytes), 1024x1024 (3147060 bytes), and 1536x1536
+(7080032 bytes) on this host. Generated test constants describe the base64 length
+and a non-cryptographic FNV-1a checksum; these check transfer integrity,
+not authentication. The app uses the real ImmichClient image methods,
+requires the larger allowed preview without downgrade, requires one
+native limit error for the oversized preview followed by a thumbnail
+fallback, checks the returned data URIs, and requires a React Native
+Image onLoad callback for the small image. The fixture verifies the
+exact authenticated request order: first thumbnail, navigation,
+queued thumbnail, preview, oversized preview, fallback thumbnail,
+after the earlier partial-response background and recovery sequence.
+
+Reproduce from the previously verified 0.0.15 module:
+```bash
+python3 scripts/stage-vega-managed-image-probe.py
+(
+  cd .vega-local/CaresManagedImageTransportProbe
+  npm ci --no-audit --no-fund
+  npm run kepler-codegen
+  cp ../../tests/cares-vega/ManagedAdapterProbe.h kepler/turbo-modules/ImmichTransportProbe.h
+  cp ../../tests/cares-vega/ManagedImageProbe.cpp kepler/turbo-modules/ImmichTransportProbe.cpp
+  npm version 0.0.16 --no-git-tag-version
+  vega build -b Release \
+    --cmakeFlags="-DIMMICH_TRANSPORT_SOURCES=$(cd ../transport-upstream && pwd)" \
+    --cmakeFlags="-DIMMICH_CARES_ARCHIVE=$(cd ../cares-evaluation && pwd)/c-ares-1.34.9.tar.gz" \
+    --cmakeFlags=-DIMMICH_OPENSSL_NO_DSO=ON
+  npm run build:js
+  npm pack --ignore-scripts --pack-destination ../transport-module-package
+)
+vega project generate --template helloWorld --name CaresManagedImageProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/CaresManagedImageProbe
+python3 tests/vega_https_probe_server.py prepare .vega-local/cares-managed-image-tls
+python3 tests/vega_managed_image_fixture.py constants .vega-local/CaresManagedImageProbe/ImageFixtureExpected.ts
+(
+  cd .vega-local/CaresManagedImageProbe
+  mkdir -p assets
+  cp ../cares-managed-image-tls/server.pem assets/transport-probe-ca.pem
+  cp ../../tests/NativeManagedImageProbe.tsx NativeModuleCheck.tsx
+  cp -R ../../src/immich immich
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  # Only in the disposable consumer, set metro.config.js's config to
+  # {resolver: {useWatchman: false}} as in earlier probes.
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransportprobe-0.0.16.tgz
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release -- --reset-cache
+)
+python3 tests/run_native_lifecycle_probe.py .vega-local/cares-managed-image-background-new --managed-image
+```
+
+All 80 TypeScript regressions, seven lifecycle-verifier cases and
+two new image-fixture tests passed locally. Fixture tests verify PNG
+dimensions, decompression, CRC, size bounds and rejection of incorrect
+request ordering, bytes or cookie flags. The new fixture tests are
+included in CI.
+
+The native release build, SDK typecheck, all three consumer builds,
+VPT package/module/isolated CA identity checks and dynamic-loader
+import checks passed. The SDK's dladdr introspection import is
+reported separately. The ARM64 VVD run succeeded: PID 49679
+reported REQUEST STARTED at 15:42:22.767667, SESSION CLOSED
+background 20ms at 15:42:23.639873 and ALL PASS at
+15:42:26.904342. The harness independently verified the same PID
+NOT_VISIBLE and then VISIBLE, with session closure and peer end
+observed before return. The partial-response fixture observed peer
+closure after 0.860 seconds. The image fixture verified all six
+subsequent requests in exact order after the first recovery,
+with the synthetic credential and no cookies. The JS probe
+confirmed both thumbnail fingerprints, the 3147060-byte preview
+fingerprint, the native limit error for the 7080032-byte preview,
+fallback thumbnail integrity and the small PNG Image onLoad event.
+The test did not require rendering the large preview or measure
+peak memory. The VVD reported network-manager/security-manager
+diagnostic warnings near Image initialization; they did not prevent
+the required onLoad event or the successful test.
+
+Exit code was zero; the diagnostic was uninstalled and the main
+app PID 50427 was restored and confirmed VISIBLE. The 20 ms is
+the JS close-call duration in this simulation, not a hardware
+guarantee. Only the disposable consumer uses the documented Metro
+useWatchman=false setting. Production login, trust policy and
+module are unchanged. JPEG/WebP, real-server DNS and authentication,
+large-preview rendering/memory and module unloading remain outside
+the evidence of this test.

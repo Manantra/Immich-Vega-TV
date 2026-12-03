@@ -138,10 +138,10 @@ def verify_session_packages(main_pkg, probe_pkg):
                 raise ValueError("Native module differs from main app")
             print(f"PASS: {arch} package identities, identical session module and isolated CA assets", flush=True)
 
-def verify_managed_packages(managed_session=False, managed_adapter=False):
-    project_name="CaresManagedAdapterProbe" if managed_adapter else "CaresManagedSessionProbe" if managed_session else "CaresManagedProbe"
-    module_name="CaresManagedAdapterTransportProbe" if managed_adapter else "CaresManagedSessionTransportProbe" if managed_session else "CaresManagedTransportProbe"
-    tls_name="cares-managed-adapter-tls" if managed_adapter else "cares-managed-session-tls" if managed_session else "cares-managed-tls"
+def verify_managed_packages(managed_session=False, managed_adapter=False, managed_image=False):
+    project_name="CaresManagedImageProbe" if managed_image else "CaresManagedAdapterProbe" if managed_adapter else "CaresManagedSessionProbe" if managed_session else "CaresManagedProbe"
+    module_name="CaresManagedImageTransportProbe" if managed_image else "CaresManagedAdapterTransportProbe" if managed_adapter else "CaresManagedSessionTransportProbe" if managed_session else "CaresManagedTransportProbe"
+    tls_name="cares-managed-image-tls" if managed_image else "cares-managed-adapter-tls" if managed_adapter else "cares-managed-session-tls" if managed_session else "cares-managed-tls"
     project=ROOT/".vega-local"/project_name
     module=ROOT/".vega-local"/module_name
     cert=(ROOT/".vega-local"/tls_name/"server.pem").read_bytes()
@@ -212,7 +212,8 @@ def terminate_during_response(fixture_log, initial_pid):
     # Logs can be dropped on process death; they are evidence, not a destructor trace.
     print("PASS: process termination controls; module destructor not independently observed", flush=True)
 
-def run(output, response=False, session_response=False, terminate=False, managed=False, managed_session=False, managed_adapter=False):
+def run(output, response=False, session_response=False, terminate=False, managed=False, managed_session=False, managed_adapter=False, managed_image=False):
+    managed_adapter = managed_adapter or managed_image
     managed_session = managed_session or managed_adapter
     managed = managed or managed_session
     if terminate:
@@ -242,17 +243,17 @@ def run(output, response=False, session_response=False, terminate=False, managed
         fixture_command = [sys.executable, "-u", str(ROOT / "tests/vega_response_cancel_fixture.py"),
                            "serve", str(ROOT / ".vega-local/session-response-tls")]
     if managed:
-        project="CaresManagedAdapterProbe" if managed_adapter else "CaresManagedSessionProbe" if managed_session else "CaresManagedProbe"
-        tls="cares-managed-adapter-tls" if managed_adapter else "cares-managed-session-tls" if managed_session else "cares-managed-tls"
+        project="CaresManagedImageProbe" if managed_image else "CaresManagedAdapterProbe" if managed_adapter else "CaresManagedSessionProbe" if managed_session else "CaresManagedProbe"
+        tls="cares-managed-image-tls" if managed_image else "cares-managed-adapter-tls" if managed_adapter else "cares-managed-session-tls" if managed_session else "cares-managed-tls"
         probe_pkg=ROOT/".vega-local"/project/f"build/aarch64-release/{project.lower()}_aarch64.vpkg"
-        fixture_command=[sys.executable,"-u",str(ROOT/"tests/vega_response_cancel_fixture.py"),
+        fixture_command=[sys.executable,"-u",str(ROOT/("tests/vega_managed_image_fixture.py" if managed_image else "tests/vega_response_cancel_fixture.py")),
                          "serve",str(ROOT/".vega-local"/tls)]
     if not main_pkg.is_file() or not probe_pkg.is_file():
         raise RuntimeError("Required local release package missing")
     if session_response:
         verify_session_packages(main_pkg, probe_pkg)
     if managed:
-        verify_managed_packages(managed_session, managed_adapter)
+        verify_managed_packages(managed_session, managed_adapter, managed_image)
     output.mkdir(parents=True, exist_ok=False)
     fixture_log = output / "fixture.log"
     log = output / "device.log"
@@ -311,11 +312,14 @@ def run(output, response=False, session_response=False, terminate=False, managed
         until(lambda: state() == (pid, "VISIBLE"), 10, "No same-PID foreground", .2)
         print("PASS: same PID warm return", flush=True)
         until(lambda: any("'ALL PASS'" in line or "'FAIL " in line for line in events()),
-              20, "No terminal probe result", .2)
+              45 if managed_image else 20, "No terminal probe result", .2)
         observed = events()
         print("\n".join(observed), flush=True)
         verify_events(observed, response, managed, managed_session)
-        if response or session_response or managed:
+        if managed_image:
+            from vega_managed_image_fixture import verify
+            verify(fixture_log)
+        elif response or session_response or managed:
             from vega_response_cancel_fixture import verify
             verify(fixture_log)
         else:
@@ -358,5 +362,6 @@ if __name__ == "__main__":
     mode.add_argument("--managed", action="store_true")
     mode.add_argument("--managed-session", action="store_true")
     mode.add_argument("--managed-adapter", action="store_true")
+    mode.add_argument("--managed-image", action="store_true")
     args = parser.parse_args()
-    run(args.output.resolve(), args.response, args.session_response, args.terminate, args.managed, args.managed_session, args.managed_adapter)
+    run(args.output.resolve(), args.response, args.session_response, args.terminate, args.managed, args.managed_session, args.managed_adapter, args.managed_image)

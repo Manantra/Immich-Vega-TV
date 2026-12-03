@@ -5013,3 +5013,25 @@ python3 tests/run_managed_memory_controls.py .vega-local/scoped-ownership-run sc
 No production code, server settings or login gate changed.
 No cache-specific blocked investigation was repeated.
 Remote CI has not been checked.
+
+#### Explicit device routing for parallel development
+
+The previously blocked extra VDA device was independently
+identified as the local Android TV emulator (emulator-5556,
+sdk_google_atv64_arm64). It was left running and unchanged.
+The managed-memory runner now explicitly selects the
+verified Vega ARM64 simulated TV emulator-5554 for every
+VDA shell command, installation, launch, restoration and
+existing device operation; the official memory monitor
+already selects that serial. The preflight additionally
+checks VDA serial, Vega OS, profile, simulated status and
+architecture. An additional device is admitted only if it
+matches the specific known Android TV emulator in the
+read-only Android ADB device listing. Unknown, duplicate,
+offline or missing targets remain rejected. No global
+disconnect or server restart is used.
+
+The six memory-control and seven scoped-fixture Python
+tests passed, including explicit target command construction
+and rejection of unexpected additional devices. The
+read-only preflight passed with both emulators connected.

@@ -62,6 +62,21 @@ class MemoryControlsTest(unittest.TestCase):
  11 /sdk/perf other --app-name {component}"""
         self.assertEqual(existing_monitor_pids(lines,component),[7,10])
 
+    def test_explicit_target_and_parallel_android_guard(self):
+        from run_managed_memory_controls import validate_devices,vda_args,app_args,SERIAL,PROBE
+        target=[SERIAL,"device"]
+        android=["emulator-5556","device"]
+        listing="emulator-5556 device product:sdk_google_atv64_arm64 model:sdk_google_atv64_arm64 device:emu64a transport_id:7"
+        validate_devices([target])
+        validate_devices([target,android],listing)
+        validate_devices([android,target],listing)
+        for devices,adb in (([android],listing),([target,android],None),
+                            ([target,android],listing.replace("sdk_google_atv64_arm64","unknown")),
+                            ([target,target],None),([target,["other","device"]],listing),
+                            ([target,["emulator-5556","offline"]],listing)):
+            with self.assertRaises(RuntimeError):validate_devices(devices,adb)
+        self.assertEqual(vda_args("shell","vlcm list"),["vega","exec","vda","-s",SERIAL,"shell","vlcm list"])
+        self.assertEqual(app_args(Path("test.vpkg"),PROBE),["vega","run-app","test.vpkg",PROBE,"--deviceId",SERIAL])
     def test_long_memory_guard(self):
         check_memory_guard(80000,230000)
         with self.assertRaises(RuntimeError):check_memory_guard(80000,230001)

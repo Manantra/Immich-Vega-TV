@@ -777,3 +777,53 @@ signature/attestation, Vega resolver configuration, actual runtime
 network matrix, DNS cancellation, mDNS compatibility and dynamic
 module teardown are still open. The production library and binary
 remain unchanged; the live-login restriction remains in place.
+
+### Runtime retry after regular virtual device restart — December 3, 2026
+
+Both GitHub CI workflows for f8d911f completed successfully. The VVD
+was stopped at the beginning of the next session. The official SDK
+2.0.15159 CLI command vega virtual-device start --timeout 90 booted
+the existing instance successfully (no reset, reinstall or system
+configuration change). The unchanged main component was confirmed
+VISIBLE before retrying the isolated diagnostic. Both fixture server
+certificates were checked for at least 600 seconds of remaining validity.
+
+The already-built CaresNetworkProbe packages were reused unchanged:
+
+```bash
+python3 tests/run_cares_vega_probe.py .vega-local/cares-vega-matrix-restart
+```
+
+All three architecture preflight validations, package identity checks,
+native module comparisons and certificate checks passed again. The
+ARM64 VVD diagnostic PID 3834 reported CARES_TRANSPORT_MATRIX,
+MATRIX ALL PASS 48 at device log time 13:01:17.352639. This includes
+the explicit curl 8.23.0 / c-ares 1.34.9 / ASYNCHDNS runtime check,
+the original 45 HTTPS safety checks, and both anonymous public HTTPS
+controls. The independent loopback fixture recorded exactly 40
+expected HTTP requests including 30 redirect responses, no requests
+to redirect sinks and no cookies. Host harness exit code was zero.
+The test did not require a change to the emulator's resolver, system
+trust, native production module or main application.
+
+The diagnostic was uninstalled, all three owned reverse mappings
+removed and fixture/logstream stopped. The unchanged main component
+was reinstalled and confirmed running and VISIBLE (PID 4508).
+The prior visibility failure was not reproduced after the regular
+boot; its underlying cause is not established.
+
+The result establishes a working c-ares-backed HTTPS diagnostic on
+the simulated ARM64 Vega runtime, including public hostname
+resolution sufficient for the anonymous HTTPS controls. It does NOT
+measure an outstanding DNS lookup's cancellation or module teardown,
+nor verify actual local DNS/search domains, mDNS, DNS failure cases,
+all physical-device network configurations or IPv6 connectivity on
+Vega. The slow-request cancellation in the matrix is an HTTP response
+test, not DNS cancellation. The host-only c-ares resolver experiments
+remain separate evidence. For a next isolated DNS cancellation
+experiment, evaluate a diagnostic-only loopback resolver override
+through documented APIs and supported development networking; do not
+alter the system resolver or direct real-user hostnames/credentials
+to a test server. Production adoption remains blocked on resolver
+compatibility and safe worker lifetime. No production dependency or
+live-login gate changed.

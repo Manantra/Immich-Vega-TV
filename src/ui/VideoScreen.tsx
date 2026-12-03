@@ -18,6 +18,15 @@ function Control({label,disabled,onPress,first=false,testID}:{label:string;disab
 }
 // Deliberately only supports the bundled synthetic fixture. No remote URI prop.
 export default function VideoScreen({copy,onBack}:{copy:Copy;onBack:()=>void}) {
+  const [revision,setRevision] = useState(0);
+  // A replay starts a fresh, serialized native player after the previous
+  // player is released. Never rely on seeking an exhausted native pipeline.
+  return <VideoInstance key={revision} copy={copy} onBack={onBack}
+    replayRequested={revision > 0} onReplay={()=>setRevision(n=>n+1)}/>;
+}
+function VideoInstance({copy,onBack,replayRequested,onReplay}:{
+  copy:Copy;onBack:()=>void;replayRequested:boolean;onReplay:()=>void
+}) {
   const manager = useKeplerAppStateManager();
   const foreground = useRef(manager.getCurrentState() === 'active');
   const [isForeground,setIsForeground] = useState(foreground.current);
@@ -26,11 +35,23 @@ export default function VideoScreen({copy,onBack}:{copy:Copy;onBack:()=>void}) {
   const [player,setPlayer] = useState<VideoPlayer|null>(null);
   const [status,setStatus] = useState<'loading'|'ready'|'error'>('loading');
   const [paused,setPaused] = useState(true);
+  const [ended,setEnded] = useState(false);
+  const endedRef = useRef(false);
+  const replayIntent = useRef(replayRequested && foreground.current);
   const [duration,setDuration] = useState(NaN);
   const [position,setPosition] = useState(0);
   const activePlayer = useRef<VideoPlayer|null>(null);
   const alive = useRef(false);
 
+  const startPlayback = async(p:VideoPlayer) => {
+    if(!alive.current||!foreground.current||activePlayer.current!==p||pendingPlay.current)return;
+    pendingPlay.current=true;setStarting(true);
+    try{
+      await p.play();
+      if(!alive.current||!foreground.current||activePlayer.current!==p){try{p.pause();}catch{}}
+    }catch{if(alive.current&&activePlayer.current===p)setStatus('error');}
+    finally{pendingPlay.current=false;if(alive.current)setStarting(false);}
+  };
   useEffect(()=>{
     let active = true;
     alive.current = true;
@@ -46,12 +67,20 @@ export default function VideoScreen({copy,onBack}:{copy:Copy;onBack:()=>void}) {
       initialized = true;
       if (!active) return;
       const update = () => {if(active){setDuration(p.duration);setPosition(p.currentTime);}};
-      const onReady = () => {if(active){update();setStatus('ready');}};
+      const onReady = () => {
+        if(!active)return;
+        update();setStatus('ready');
+        if(replayIntent.current){
+          replayIntent.current=false;
+          void startPlayback(p);
+        }
+      };
       const onPause = () => {if(active){update();setPaused(true);}};
-      const onPlay = () => {if(active){if(!foreground.current){try{p.pause();}catch{};return;}update();setPaused(false);setStatus('ready');}};
+      const onEnded = () => {if(active){endedRef.current=true;setEnded(true);onPause();}};
+      const onPlay = () => {if(active){if(!foreground.current){try{p.pause();}catch{};return;}update();endedRef.current=false;setEnded(false);setPaused(false);setStatus('ready');}};
       const onError = () => {if(active){setStatus('error');setPaused(true);}};
       handlers.push(['loadedmetadata',onReady],['durationchange',update],['timeupdate',update],
-        ['playing',onPlay],['pause',onPause],['ended',onPause],['seeked',update],['error',onError]);
+        ['playing',onPlay],['pause',onPause],['ended',onEnded],['seeked',update],['error',onError]);
       handlers.forEach(([event,handler])=>p.addEventListener(event,handler));
       activePlayer.current = p;
       setPlayer(p);
@@ -68,15 +97,16 @@ export default function VideoScreen({copy,onBack}:{copy:Copy;onBack:()=>void}) {
     const updateLifecycle = (state: unknown) => {
       foreground.current = state === 'active';
       setIsForeground(foreground.current);
-      if(!foreground.current && activePlayer.current) {
-        try{activePlayer.current.pause();}catch{}
+      if(!foreground.current) {
+        replayIntent.current=false;
+        try{activePlayer.current?.pause();}catch{}
       }
     };
     const sub = manager.addEventListener('change',updateLifecycle);
     updateLifecycle(manager.getCurrentState());
     const watchdog = setTimeout(()=>{if(active)setStatus(s=>s==='loading'?'error':s);},20000);
     return ()=>{
-      active = false;alive.current=false;foreground.current=false;activePlayer.current=null;
+      active = false;alive.current=false;foreground.current=false;replayIntent.current=false;activePlayer.current=null;
       if(initialized){try{native?.pause();}catch{}}
       sub.remove();clearTimeout(watchdog);
       if (positionTimer !== undefined) clearInterval(positionTimer);
@@ -94,18 +124,14 @@ export default function VideoScreen({copy,onBack}:{copy:Copy;onBack:()=>void}) {
     const p=activePlayer.current;
     if(!p||status!=='ready'||!foreground.current||pendingPlay.current)return;
     try{
-      if(p.paused){
-        if(p.ended)p.currentTime=0;
-        pendingPlay.current=true;setStarting(true);
-        await p.play();
-        if(!alive.current||!foreground.current||activePlayer.current!==p){try{p.pause();}catch{}}
-      }else p.pause();
+      if(endedRef.current||p.ended){onReplay();return;}
+      if(p.paused)await startPlayback(p);
+      else p.pause();
     }catch{if(alive.current&&activePlayer.current===p)setStatus('error');}
-    finally{pendingPlay.current=false;if(alive.current)setStarting(false);}
   };
   const seek=(delta:number)=>{
     const p=activePlayer.current;
-    if(!p||status!=='ready'||!foreground.current||pendingPlay.current)return;
+    if(!p||status!=='ready'||!foreground.current||pendingPlay.current||endedRef.current)return;
     const target=seekTarget(p.currentTime,p.duration,delta);
     if(target!==null){try{p.currentTime=target;}catch{setStatus('error');}}
   };
@@ -116,13 +142,13 @@ export default function VideoScreen({copy,onBack}:{copy:Copy;onBack:()=>void}) {
     {status==='error'&&<Text accessibilityRole="alert" style={styles.text}>{copy.videoError}</Text>}
     <View style={styles.track}><View style={[styles.fill,{width:`${Math.round(fraction*100)}%` as `${number}%`}]}/></View>
     <Text testID={`video-position-${Number.isFinite(position)?Math.max(0,Math.floor(position)):0}`} style={styles.text}>{formatTime(position)} / {formatTime(duration)}</Text>
-    <Text testID={`video-state-${status==='ready'?(starting?'starting':paused?'paused':'playing'):status}`} style={styles.text}>
-      {status==='ready'?(starting?copy.videoLoading:paused?copy.videoPaused:copy.videoPlaying):status==='loading'?copy.videoLoading:copy.videoError}
+    <Text testID={`video-state-${status==='ready'?(starting?'starting':ended?'ended':paused?'paused':'playing'):status}`} style={styles.text}>
+      {status==='ready'?(starting?copy.videoLoading:ended?copy.videoEnded:paused?copy.videoPaused:copy.videoPlaying):status==='loading'?copy.videoLoading:copy.videoError}
     </Text>
     <View style={styles.controls}>
-      <Control testID="video-seek-back" label={copy.seekBack} onPress={()=>seek(-10)} disabled={!isForeground||starting||status!=='ready'||!Number.isFinite(duration)}/>
-      <Control testID="video-play-pause" label={paused?copy.play:copy.pauseVideo} first={status==='ready'&&isForeground&&!starting} onPress={()=>{void toggle();}} disabled={!player||!isForeground||starting||status!=='ready'}/>
-      <Control testID="video-seek-ahead" label={copy.seekAhead} onPress={()=>seek(10)} disabled={!isForeground||starting||status!=='ready'||!Number.isFinite(duration)}/>
+      <Control testID="video-seek-back" label={copy.seekBack} onPress={()=>seek(-10)} disabled={!isForeground||starting||ended||status!=='ready'||!Number.isFinite(duration)}/>
+      <Control testID="video-play-pause" label={ended?copy.replay:paused?copy.play:copy.pauseVideo} first={status==='ready'&&isForeground&&!starting} onPress={()=>{void toggle();}} disabled={!player||!isForeground||starting||status!=='ready'}/>
+      <Control testID="video-seek-ahead" label={copy.seekAhead} onPress={()=>seek(10)} disabled={!isForeground||starting||ended||status!=='ready'||!Number.isFinite(duration)}/>
       <Control testID="video-back" label={copy.back} first={status!=='ready'||!isForeground} onPress={onBack}/>
     </View>
   </View>;

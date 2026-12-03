@@ -178,3 +178,27 @@ playback, end-of-video replay, real hardware, authenticated streaming and
 codec coverage still require testing. Screenshots were disabled because
 of the previously observed driver hang. The older source draft describes
 a previous binary and needs refreshing before release.
+
+## Video end-of-stream and replay — 2026-12-03
+
+The extended video test on the previous build reached the native end of the
+20-second fixture but could not restart playback with the old seek-and-play
+path (20-second wait for the playing state expired). No assumption is made
+about the internal native cause. The viewer now distinguishes ended from
+paused and offers a localized Replay action. Replay remounts the player
+instance, using the existing serialized asynchronous cleanup/initialize
+sequence and only the documented player API. Seeking is disabled in the
+ended state. A new play is requested once after metadata is ready, only
+with explicit replay intent and an active component; non-active lifecycle
+events invalidate that intent. Opening a video normally remains paused.
+
+The extended video scenario passed on the actual ARM64 VVD build:
+play/pause and native forward/backward positions, natural end-of-stream,
+replay and a position below five seconds, Back while playing, reopening
+paused at zero, and Back to the library. All 56 core TypeScript tests,
+SDK typechecking, three architecture release builds and three strict
+package checks passed. The test verifies observable player behavior, not
+that every native resource was released or that every lifecycle race is
+resolved. Background callback delivery, actual rendering quality, audible
+playback, authenticated streams and physical hardware remain unverified.
+No security or trust policy was changed.

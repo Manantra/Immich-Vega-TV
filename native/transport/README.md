@@ -588,3 +588,90 @@ on the device, and no production code, credential, trust or live
 login gate changed. The previous managed-worker commit's two
 GitHub CI workflows completed successfully; the main app remained
 running on the emulator.
+
+## Isolated c-ares candidate evaluation — December 3, 2026
+
+This is a host-only experiment to investigate the resolver teardown
+constraint, not a dependency change to the Vega app. The official c-ares
+release API for tag v1.34.9 reports a non-draft, non-prerelease published
+2026-10-20T02:37:54Z. The downloaded release archive matches its published
+SHA-256 digest:
+
+- Release: https://github.com/c-ares/c-ares/releases/tag/v1.34.9
+- Metadata: https://api.github.com/repos/c-ares/c-ares/releases/tags/v1.34.9
+- Source: https://github.com/c-ares/c-ares/releases/download/v1.34.9/c-ares-1.34.9.tar.gz
+- SHA-256: 9364b70a12eb59a06830fb488d9357f90100dff0d98b23ea3593a183d43e6f2f
+- Extracted LICENSE.md SHA-256: 460f5e768fda3752ca2169a95df062578a10fb126bfd65f3b9b1a1bed2f84807
+
+The release contains the MIT license. Keep copyright and permission
+notices if the candidate is ever distributed. The archive digest was
+checked against GitHub release metadata; neither its detached signature
+nor its SLSA attestation has been independently verified. No claim of
+release clearance or full dependency license review is made.
+
+The following host build uses the upstream CMake static library target,
+an explicit fresh directory under .vega-local and no package-manager
+installation, global install, production build changes or device DNS
+configuration changes. Obtain the exact official archive using HTTPS,
+then use the script, which checks its fixed digest before extracting.
+
+```bash
+bash scripts/build-cares-evaluation.sh \
+  .vega-local/cares-evaluation/c-ares-1.34.9.tar.gz \
+  .vega-local/cares-evaluation-reproduction-new
+
+# Repeat tests against an already-built isolated prefix:
+bash scripts/test-cares-resolver.sh \
+  "$PWD/.vega-local/cares-evaluation-reproduction-new/prefix"
+```
+
+The test links the actual static candidate archive and checks its runtime
+version. It uses documented c-ares socket-state callbacks and
+ares_process_fds (no ARES_OPT_EVENT_THREAD). The DNS channel is configured
+only for the ephemeral loopback UDP fixture; the temporary hosts file,
+search suffix, and DNS server port are explicitly test-only. No real
+hostname or configured/public DNS server is queried by the test. The
+eight cases cover IPv4, IPv6, dual-stack, search-domain expansion,
+hosts-file precedence over DNS, NXDOMAIN, cancellation and destruction
+during an unanswered query. The independent fixture checks the expected
+queries, including the absence of DNS queries for the hosts-file case.
+The last two cases wait for the fixture to observe the query before
+signalling the owner, require exactly one callback with the respective
+cancel/destruction error and no returned addresses, and require an
+empty socket-state callback registry after cleanup. The cancel case
+also checks the channel's active-query count. The socket registry is
+not an OS-wide descriptor or thread trace.
+
+The initial six-case run passed. During the extension to IPv6 and
+dual-stack an incorrect string/tuple comparison caused the fixture to
+report an extra error for its expected stalled name. It was corrected;
+three subsequent eight-case runs passed (24/24). The six cancellation
+and destruction process-completion measurements ranged from 1.1 to
+2.9 milliseconds after sending the host control message, well inside
+the two-second test bound. These timings include host process exit,
+not exclusively native cleanup, and do not predict Vega performance.
+
+Pinned curl 8.23.0's lib/vdns/asyn-ares.c creates channels with
+ARES_OPT_SOCK_STATE_CB, not ARES_OPT_EVENT_THREAD, and calls ares_cancel
+or destroys channels during cleanup. c-ares 1.34.9's Unix configuration
+code (src/lib/ares_sysconfig_files.c) interprets standard DNS/search
+and hosts-file sources. Its config_lookup implementation recognizes
+DNS and files tokens but ignores other NSS tokens, so it is not a
+general replacement for OS NSS modules, mDNS or platform-specific
+network selection. Public reference:
+- https://curl.se/docs/faq.html
+- https://c-ares.org/docs/ares_init_options.html
+- https://c-ares.org/docs/ares_process.html
+- https://c-ares.org/license.html
+- https://developer.amazon.com/docs/vega-native/2.0/api-reference
+
+Next validate the candidate against the actual pinned curl build and
+official Vega toolchain in a separate diagnostic target. Test platform
+resolver configuration, local addressing, IPv4/IPv6, cancellation and
+TLS hostname validation without replacing the user's DNS or requiring
+network-admin privileges. The direct host c-ares test does not establish
+curl integration, actual Vega network namespace compatibility, dynamic
+module teardown or support for mDNS names. The candidate remains out of
+production CMake, shipped packages and regular CI dependency setup;
+the optional host harness requires the explicit pinned source archive.
+The main app and live-login gate are unchanged.

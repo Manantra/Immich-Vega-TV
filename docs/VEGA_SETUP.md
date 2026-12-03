@@ -419,3 +419,78 @@ invalid-value cases). Both UI scenarios passed. Raw files remain local
 in .vega-local/video-memory-long-idle/ and .vega-local/video-memory-js-heap/.
 The 300-second timeout applies only to memory scenarios. No app binary,
 release gate, network behavior, or license was changed.
+
+## Isolated native media initialization controls — 2026-12-03
+
+The separate disposable MediaMemoryProbe project uses public VideoPlayer
+initialize/deinitialize, src, loadedmetadata and paused/currentTime
+interfaces, with KeplerVideoView in surface mode. It is not a production
+app and has no Immich session or network calls. SDK typechecking, all
+three release builds and vpt validate passed (ordinary manifest/meta
+information remains). Both generated projects use W3C media 2.3.5 and
+the local synthetic fixture is byte-identical (SHA-256
+9d3a106125e5c093c89b9e91ec04eb1e3a340e77c83caf78894e09bae777004d).
+
+To reproduce with a fresh generated project (do not overwrite existing
+generated projects), from the repository root:
+
+```bash
+test ! -e .vega-local/MediaMemoryProbe || exit 1
+vega project generate --template helloWorld --name MediaMemoryProbe \
+  --packageId com.manantra.immichvegatv.mediaprobe \
+  --outputDir .vega-local/MediaMemoryProbe
+(
+  cd .vega-local/MediaMemoryProbe
+  node ../../scripts/configure-media.cjs
+  mkdir -p assets
+  cp ../ImmichVegaTV/assets/immich-demo.mp4 assets/immich-demo.mp4
+  cp ../../tests/VegaMediaMemoryProbe.tsx MediaMemoryProbe.tsx
+  printf '%s\n' "export {default, default as App} from '../MediaMemoryProbe';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  npm install --no-audit --no-fund
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release
+)
+vega run-app .vega-local/MediaMemoryProbe/build/aarch64-release/mediamemoryprobe_aarch64.vpkg com.manantra.immichvegatv.mediaprobe.main
+for mode in init source surface; do
+  IMMICH_UI_SCENARIO=media-probe IMMICH_UI_NO_SCREENSHOTS=1 \
+    IMMICH_MEDIA_PROBE_MODE="$mode" \
+    IMMICH_MEMORY_OUTPUT="$PWD/.vega-local/media-probe-$mode-new" \
+    bash scripts/run-vvd-ui.sh || exit 1
+done
+```
+
+Only run on the disposable simulated TV. After the test, remove the
+diagnostic and restore the main app using the official Vega CLI.
+
+All 18 cycles passed, including successful resolution of deinitialize
+before each next cycle. Each mode used a distinct process, with complete
+ordered phase sequences and no PID changes within its sample stream.
+The init/source/surface runs collected 199/195/195 samples (589 total).
+The 14 phase medians per run use 128/122/125 samples respectively.
+
+| Mode | Baseline PSS | First closed PSS | Final idle PSS | Baseline delta | Post-first delta |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Init only | 59508.5 | 75716 | 78879 | 19370.5 | 3163 |
+| Source without view | 61588 | 87489 | 94757.5 | 33169.5 | 7268.5 |
+| Source with view | 61387 | 99940 | 111950 | 50563 | 12010 |
+
+The counters are raw monitor values. In the simplified diagnostic, memory
+retention is reproduced without the main app's gallery, transport, or
+player ownership queue. The increase occurs even without a media source,
+becomes larger when a source is loaded, and larger still when the video
+view is attached. The respective post-first-close changes are approximately
+3.1, 7.1 and 11.7 MiB if the raw units are KiB. Successful deinitialize
+completion does not guarantee immediate return of process memory.
+The surface was mounted, but no frame-quality or surface-detach trace
+was collected. These are separate short observational runs with different
+initial baselines and no randomization; they cannot establish a particular
+SDK defect, exact allocation ownership or an allocation-level leak.
+Raw measurements remain local. The main app binary is unchanged.
+
+Eleven measurement unit tests passed, including rejection of unknown
+profiler targets. The diagnostic was removed and the unchanged main app
+was reinstalled and confirmed running. No production trust or release
+gate was changed. A controlled comparison of explicit source unloading
+and/or documented surface detachment before deinitialize is the next
+candidate, subject to confirming public API semantics.

@@ -36,11 +36,15 @@ for attempt in {1..30}; do
 done
 [[ "$ready" == 1 ]] || { echo "Appium server did not become ready" >&2; tail -n 40 "$scratch/appium.log"; exit 1; }
 # Fail early if another development package displaced the intended app.
+component=com.manantra.immichvegatv.main
+if [[ "${IMMICH_UI_SCENARIO:-}" == media-probe ]]; then
+  component=com.manantra.immichvegatv.mediaprobe.main
+fi
 vega device info | jq -e '.simulated == true and .profile == "tv"' >/dev/null
-vega device installed-apps | grep -Fx 'com.manantra.immichvegatv.main' >/dev/null
+vega device installed-apps | grep -Fx "$component" >/dev/null
 # Start a fresh component without clearing its stored language or interval.
-if vega device running-apps | grep -Fx 'com.manantra.immichvegatv.main' >/dev/null; then
-  vega device terminate-app --appName com.manantra.immichvegatv.main
+if vega device running-apps | grep -Fx "$component" >/dev/null; then
+  vega device terminate-app --appName "$component"
 fi
 vega exec vda shell "touch /tmp/automation-toolkit.enable"
 limit=180

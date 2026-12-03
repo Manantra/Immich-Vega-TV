@@ -28,8 +28,11 @@ def summarize(rows, fields=FIELDS):
             **{name: statistics.median(r[name] for r in rows) for name in fields}}
 
 class MemoryMonitor:
-    def __init__(self, output, heap=False):
+    def __init__(self, output, heap=False, component="com.manantra.immichvegatv.main"):
         self.output = Path(output).resolve()
+        if component not in ("com.manantra.immichvegatv.main", "com.manantra.immichvegatv.mediaprobe.main"):
+            raise ValueError("Unexpected profiling target")
+        self.component = component
         self.heap = heap
         self.fields = HEAP_FIELDS if heap else FIELDS
         self.rows = []
@@ -42,7 +45,7 @@ class MemoryMonitor:
         try:
             self.process = subprocess.Popen(
                 ["vega", "exec", "perf", "memory-monitor", "--app-name",
-                 "com.manantra.immichvegatv.main", "--exact-component",
+                 self.component, "--exact-component",
                  "--device-serial-number", "emulator-5554", "--disable-telemetry",
                  "--output", "json", "--output-dir", str(self.output)] +
                 (["--js-heap", "--js-heap-interval", "1"] if self.heap else []),

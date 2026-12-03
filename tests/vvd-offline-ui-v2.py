@@ -13,7 +13,9 @@ from appium.options.common import AppiumOptions
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.common.exceptions import NoSuchElementException, StaleElementReferenceException, WebDriverException
 
-COMPONENT = "com.manantra.immichvegatv.main"
+COMPONENT = ("com.manantra.immichvegatv.mediaprobe.main"
+             if os.environ.get("IMMICH_UI_SCENARIO") == "media-probe"
+             else "com.manantra.immichvegatv.main")
 SCREENSHOTS = Path(os.environ.get("IMMICH_UI_SCREENSHOTS", "ui-screenshots"))
 
 def screenshot(driver, name):
@@ -81,6 +83,31 @@ def run(driver):
     def click(test_id, directions=()):
         focus(test_id, directions)
         key(96)
+
+    if os.environ.get("IMMICH_UI_SCENARIO") == "media-probe":
+        from vvd_memory_monitor import MemoryMonitor
+        mode = os.environ["IMMICH_MEDIA_PROBE_MODE"]
+        if mode not in ("init", "source", "surface"):
+            raise ValueError("Invalid media probe mode")
+        visible("probe-state-idle")
+        if mode != "init":
+            click("probe-mode-"+mode, (103, 105, 105, 106, 106))
+        visible("probe-selected-"+mode)
+        with MemoryMonitor(os.environ["IMMICH_MEMORY_OUTPUT"], component=COMPONENT) as monitor:
+            time.sleep(8)
+            monitor.phase("baseline")
+            for cycle in range(1, 7):
+                click("probe-action", (108,))
+                visible("probe-state-ready")
+                monitor.phase(f"open-{cycle}")
+                click("probe-action", (108, 103))
+                visible("probe-state-idle")
+                visible(f"probe-cycle-{cycle}")
+                time.sleep(1)
+                monitor.phase(f"closed-{cycle}")
+            monitor.phase("final-idle", 5)
+        print(f"PASS: six {mode} native media cycles", flush=True)
+        return
 
     # Fresh installation; the demo button has preferred TV focus.
     visible("open-demo", enabled=True)

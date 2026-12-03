@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 import unittest
-from vvd_memory_monitor import FIELDS, HEAP_FIELDS, summarize
+from vvd_memory_monitor import FIELDS, HEAP_FIELDS, MemoryMonitor, summarize
 
 def sample(pid, memory):
     return {"pid": pid, **{name: memory for name in FIELDS}}
@@ -28,6 +28,14 @@ class SummaryTest(unittest.TestCase):
         for value in (float("nan"), float("inf"), -1, True):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 summarize([sample(7, 100), sample(7, value), sample(7, 200)])
+
+    def test_only_known_offline_components_can_be_profiled(self):
+        for component in ("com.manantra.immichvegatv.main",
+                          "com.manantra.immichvegatv.mediaprobe.main"):
+            monitor = MemoryMonitor("unused", component=component)
+            self.assertEqual(monitor.component, component)
+        with self.assertRaises(ValueError):
+            MemoryMonitor("unused", component="com.example.unrelated")
 
 if __name__ == "__main__":
     unittest.main()

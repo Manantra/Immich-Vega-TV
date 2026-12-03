@@ -19,6 +19,7 @@ jobs:
       - run: python3 tests/test_crash_summary.py
       - run: python3 tests/test_package_identity.py
       - run: python3 tests/test_transport_sources.py
+      - run: python3 tests/test_vega_https_probe_server.py
       - run: bash -n scripts/run-vvd-ui.sh
       - run: python3 -m py_compile tests/vvd-offline-ui.py tests/vvd-offline-ui-v2.py
       - run: bash tests/prepare-vega.test.sh

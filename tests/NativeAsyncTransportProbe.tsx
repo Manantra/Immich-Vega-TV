@@ -27,8 +27,11 @@ export default function App() {
     running.current = true;
     setBusy(true);
     setLines([]);
+    let passed = 0;
     const report = (line: string) => {
-      console.info('ASYNC_TRANSPORT_PROBE', line);
+      if (line.startsWith('PASS ')) passed++;
+      else console.info('ASYNC_TRANSPORT_MATRIX', line);
+      // Keep detailed steps in the UI, not in the rate-limited device log.
       if (mounted.current) setLines(previous => [...previous, line]);
     };
     try {
@@ -43,9 +46,24 @@ export default function App() {
         report('PASS ' + scenario);
       };
       await check('direct', 'none 200 2');
-      await check('redirect', 'redirect 302 0');
+      await check('direct-post', 'none 200 2');
+      await check('direct-cross', 'none 200 2');
+      for (const scope of ['same', 'cross', 'downgrade']) {
+        for (const status of [301, 302, 303, 307, 308]) {
+          for (const method of ['GET', 'POST']) {
+            await check('redirect/' + scope + '/' + status + '/' + method, 'redirect ' + status + ' 0');
+          }
+        }
+      }
+      await check('cookie-set', 'none 200 2');
+      await check('cookie-check', 'none 200 2');
+      await check('hostname', 'tls 0 0');
+      await check('http-rejected', 'invalid_input 0 0');
+      await check('invalid-scenario', 'invalid_input 0 0');
       await check('untrusted', 'tls 0 0');
       await check('large', 'limit 0 0');
+      await check('large-exact', 'none 200 8192');
+      await check('timeout', 'timeout 0 0');
       const id = next();
       active.current = {probe, id};
       const pending = probe.runProbe(id, 'slow');
@@ -68,7 +86,8 @@ export default function App() {
       if (cancelled !== 'cancelled 0 0') throw new Error('cancel: ' + cancelled);
       report('PASS JS timer and cancellation');
       await check('direct', 'none 200 2');
-      report('ALL PASS');
+      if (passed !== 45) throw new Error('unexpected pass count: ' + passed);
+      report('MATRIX ALL PASS ' + passed);
     } catch (error) {
       if (active.current) active.current.probe.cancelProbe(active.current.id);
       active.current = null;
@@ -86,6 +105,7 @@ export default function App() {
       style={{alignSelf:'flex-start',padding:20,borderWidth:3,borderColor:focused?'#fff':'#52708a',backgroundColor:'#204263'}}>
       <Text style={{color:'#fff',fontSize:24}}>{busy?'Running…':'Run synthetic HTTPS tests'}</Text>
     </Pressable>
-    {lines.map((line,index)=><Text key={index} style={{color:'#fff',fontSize:22}}>{line}</Text>)}
+    <Text style={{color:'#b5c3d6',fontSize:20}}>Completed checks: {lines.filter(line=>line.startsWith('PASS ')).length}</Text>
+    {lines.slice(-12).map((line,index)=><Text key={index} style={{color:'#fff',fontSize:22}}>{line}</Text>)}
   </View>;
 }

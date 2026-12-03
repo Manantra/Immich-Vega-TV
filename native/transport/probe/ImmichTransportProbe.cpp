@@ -43,11 +43,36 @@ Promise ImmichTransportProbe::runProbe(std::string id, std::string scenario) {
         http::Request request{"https://127.0.0.1:18783", "/direct",
             "immich-vega-synthetic-network-test", "/pkg/assets/transport-probe-ca.pem",
             false, "", 4096, 5000};
+        bool recognized = true;
         if (scenario == "slow") request.path = "/slow";
-        else if (scenario == "redirect") request.path = "/redirect";
+        else if (scenario == "timeout") { request.path = "/slow"; request.timeoutMs = 500; }
         else if (scenario == "large") request.path = "/large";
+        else if (scenario == "large-exact") { request.path = "/large"; request.maxBytes = 8192; }
         else if (scenario == "untrusted") request.caFile = "/pkg/assets/transport-probe-wrong-ca.pem";
-        else if (scenario != "direct") { promise->resolve(std::string("invalid_input 0 0")); return; }
+        else if (scenario == "hostname") request.origin = "https://127.0.0.1:18784";
+        else if (scenario == "direct-cross") request.origin = "https://localhost:18784";
+        else if (scenario == "http-rejected") request.origin = "http://127.0.0.1:18785";
+        else if (scenario == "cookie-set") request.path = "/cookie/set";
+        else if (scenario == "cookie-check") request.path = "/cookie/check";
+        else if (scenario == "direct-post") { request.post = true; request.json = "{}"; }
+        else if (scenario != "direct") {
+            recognized = false;
+            for (const char* scope : {"same", "cross", "downgrade"}) {
+                for (int code : {301, 302, 303, 307, 308}) {
+                    for (const char* method : {"GET", "POST"}) {
+                        const std::string label = std::string("redirect/") + scope + "/" +
+                            std::to_string(code) + "/" + method;
+                        if (scenario == label) {
+                            recognized = true;
+                            request.path = "/" + label;
+                            request.post = std::string(method) == "POST";
+                            if (request.post) request.json = "{}";
+                        }
+                    }
+                }
+            }
+        }
+        if (!recognized) { promise->resolve(std::string("invalid_input 0 0")); return; }
         if (id.empty() || id.size() > 64) { promise->resolve(std::string("invalid_input 0 0")); return; }
         auto job = std::make_shared<State::Job>(id);
         {

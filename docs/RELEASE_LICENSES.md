@@ -241,3 +241,64 @@ bundle, not the full release-license gate. Amazon PML materials, generated
 native module metadata, native runtime and transitive system notices,
 exact CA source provenance and corresponding-source delivery remain open.
 No application package or license has been modified.
+
+## Local reproducible open-source draft archive — 2026-12-03
+
+The inspected main-app package was built at source revision
+9f5bdb75b6a5575a442ad994bc374df49e9820b9. Subsequent commits up to
+9f8037e changed only licensing documentation, inventory scripts and their
+tests/CI, not the application source. The draft collector takes the exact
+source revision using git archive, compares the current staged app/module
+sources and directly used native sources and CMake files to that revision,
+and verifies the pinned upstream archives. These comparisons do not prove
+that the historic compiler actually used every byte of those source inputs.
+
+The four public npm registry archives were downloaded without executing
+package code. Their SHA-512 SRI values match the inspected package lock.
+All 34 mapped source files attributed to those packages match the installed
+files byte-for-byte. The collector pins their SHA-256 values as well.
+The existing transport and MIT notice collectors are invoked again.
+
+To reproduce the local draft, first prepare the upstream and notice inputs
+using the preceding sections. Download the exact npm package artifacts into
+the local review directory:
+
+```bash
+mkdir -p .vega-local/license-review/npm-upstream
+for url in \
+  https://registry.npmjs.org/@babel/runtime/-/runtime-7.29.17.tgz \
+  https://registry.npmjs.org/base64-js/-/base64-js-1.5.1.tgz \
+  https://registry.npmjs.org/eventemitter3/-/eventemitter3-4.0.7.tgz \
+  https://registry.npmjs.org/@react-native/js-polyfills/-/js-polyfills-0.83.0.tgz; do
+  curl --proto '=https' --proto-redir '=https' -fsSL --max-time 25 \
+    "$url" -o ".vega-local/license-review/npm-upstream/${url##*/}" || exit 1
+done
+python3 scripts/collect-source-draft.py \
+  .vega-local/ImmichVegaTV .vega-local/ImmichTransport \
+  .vega-local/transport-upstream .vega-local/license-review \
+  9f5bdb75b6a5575a442ad994bc374df49e9820b9 \
+  .vega-local/license-review/source-draft-v2.tar.gz
+```
+
+The generated archive uses sorted names, fixed tar metadata and a fixed
+gzip timestamp. It refuses to overwrite an existing output. On the Mac,
+two runs produced byte-identical 56,652,795-byte archives with SHA-256
+e448ab2084991096bbb98ca7c0d9d2f141ffb7e7a87e95a0d446f2a135ae6703.
+All 21 listed member digests were independently verified. The collector
+compared 22 current project/native input files and 34 mapped npm sources.
+Five new synthetic archive tests passed and were added to CI.
+
+The archive contains the tracked project source snapshot, unmodified public
+curl/OpenSSL release archives, the four public npm artifacts, the pinned CA
+extract and original notice texts. It excludes generated SDK source, SDK
+binaries, system bundles, the full generated lockfile and local private
+project assets. Original public upstream archives may contain their own
+published test fixtures. No generated draft is committed or published.
+
+This is **not** a complete GPL corresponding-source offer or release
+clearance. npm package artifacts may not be the preferred form for source
+modification; the precise CA preferred-form revision, full generated-build
+provenance, SDK/LLVM runtime source and notice obligations, and Amazon
+distribution rights are unresolved. Do not publish the archive as a
+complete corresponding-source package. No app binary or project license
+was changed.

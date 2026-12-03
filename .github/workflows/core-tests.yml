@@ -47,3 +47,4 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev libssl-dev pkg-config openssl
       - run: bash scripts/test-native-https.sh
       - run: bash scripts/test-native-session.sh
+      - run: bash scripts/test-managed-worker.sh

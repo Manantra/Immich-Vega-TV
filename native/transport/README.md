@@ -455,3 +455,60 @@ without blocking ordinary JS requests or introducing a teardown
 deadlock. The SDK runtime's actual unload/Promise teardown ordering
 remains unverified. No production code, trust policy, live-login gate
 or release status was changed in this test commit.
+
+## Host-only managed worker experiment — December 3, 2026
+
+A test-only C++ prototype in tests/managed-worker-test.cpp replaces
+detached work with a single owned joinable thread. The owner thread
+starts work, cancels it, pulls a completed native Response from a
+one-slot mailbox, or shuts down. The worker does not hold a JS
+Promise, JS handle or runtime callback, and shutdown sets the
+cancellation flag before joining without holding the mailbox lock.
+Cancellation also discards a completed but unread response. Once
+shut down, the owner cannot start new work. This prototype is not
+linked into the production native module.
+
+```bash
+bash scripts/test-managed-worker.sh
+```
+
+Six deterministic host cases passed: single-slot ownership and
+reuse, cancellation of an unread result, cancellation of running work
+and recovery, sanitized exception handling, shutdown and capture
+release, and scope destruction. A host test using the unchanged
+HttpsTransport implementation then establishes local TLS and receives
+an incomplete HTTP response. The independent loopback fixture writes
+1024 of 65536 declared bytes and signals the owner to cancel or shut
+down. The cancel case requires an empty cancelled response and a
+successful subsequent request; the shutdown case joins without
+consuming a result and rejects future work. Both require observed
+peer closure within five seconds against the unchanged twelve-second
+request deadline. Temporary test keys and certificates are scoped to
+the host fixture directory, which is removed after testing.
+
+After an initial passing run, three repeated full runs passed all
+eight cases (24 case executions); independent peer closure took
+approximately 1.001–1.002 seconds in the six repeated HTTPS cases.
+The existing session tests and 66 TypeScript tests also passed.
+The new host test is included in the native HTTPS CI job.
+
+Limitations: this is a synchronous owner-thread model, not an actual
+TurboModule/runtime destruction test. Pulling a ready result joins
+the worker after dropping the mailbox lock; it is not a proven
+strictly nonblocking JS-facing method. The test only covers loopback
+TLS and cooperative cancellation, not blocking DNS, runtime unload,
+or native library thread-local cleanup. Amazon's public documentation
+supports separate worker threads and Promise settlement from those
+threads, but does not establish a safe destructor/join ordering
+during runtime teardown:
+https://developer.amazon.com/docs/vega/2.0/advanced-turbo-module-topics
+https://developer.amazon.com/docs/vega/2.0/types-in-native-code
+
+A pull-based native result API is a candidate alternative to
+worker-side Promise ownership, not a decision to change the shipped
+API. It would require public codegen API validation, bounded result
+polling with lifecycle/cancellation handling, and evidence that
+joining cannot stall runtime shutdown (including resolution of DNS
+and native I/O cancellation). Do not replace the detached worker
+in production solely on these host results. No app, credential,
+device trust, native module or release gate changed.

@@ -7,9 +7,9 @@ import {strings} from './strings';
 
 type Copy = typeof strings.en;
 let cleanupTail: Promise<void> = Promise.resolve();
-function Control({label,disabled,onPress,first=false}:{label:string;disabled?:boolean;onPress:()=>void;first?:boolean}) {
+function Control({label,disabled,onPress,first=false,testID}:{label:string;disabled?:boolean;onPress:()=>void;first?:boolean;testID?:string}) {
   const [focus,setFocus] = useState(false);
-  return <Pressable accessibilityRole="button" disabled={disabled} hasTVPreferredFocus={first}
+  return <Pressable testID={testID} accessibilityRole="button" disabled={disabled} hasTVPreferredFocus={first && !disabled}
     onPress={onPress} onFocus={()=>setFocus(true)} onBlur={()=>setFocus(false)}
     style={[styles.button,focus&&styles.focus,disabled&&styles.disabled]}>
     <Text style={styles.text}>{label}</Text>
@@ -30,6 +30,7 @@ export default function VideoScreen({copy,onBack}:{copy:Copy;onBack:()=>void}) {
     alive.current = true;
     let native:VideoPlayer|null = null;
     let initialized = false;
+    let positionTimer: ReturnType<typeof setInterval> | undefined;
     const handlers: Array<[string,()=>void]> = [];
     const start = cleanupTail.then(async()=>{
       if (!active) return;
@@ -40,15 +41,22 @@ export default function VideoScreen({copy,onBack}:{copy:Copy;onBack:()=>void}) {
       if (!active) return;
       const update = () => {if(active){setDuration(p.duration);setPosition(p.currentTime);}};
       const onReady = () => {if(active){update();setStatus('ready');}};
-      const onPause = () => {if(active)setPaused(true);};
-      const onPlay = () => {if(active){setPaused(false);setStatus('ready');}};
+      const onPause = () => {if(active){update();setPaused(true);}};
+      const onPlay = () => {if(active){update();setPaused(false);setStatus('ready');}};
       const onError = () => {if(active){setStatus('error');setPaused(true);}};
       handlers.push(['loadedmetadata',onReady],['durationchange',update],['timeupdate',update],
-        ['playing',onPlay],['pause',onPause],['ended',onPause],['error',onError]);
+        ['playing',onPlay],['pause',onPause],['ended',onPause],['seeked',update],['error',onError]);
       handlers.forEach(([event,handler])=>p.addEventListener(event,handler));
       activePlayer.current = p;
       setPlayer(p);
       p.src = DEMO_VIDEO_URI;
+      // Some paused seeks do not emit a timely timeupdate on Vega. Read the
+      // native clock while foregrounded and release the timer on unmount.
+      positionTimer = setInterval(() => {
+        if (active && AppState.currentState === 'active') {
+          try {update();} catch {}
+        }
+      }, 500);
       // User explicitly starts playback. No autoplay.
     }).catch(()=>{if(active)setStatus('error');});
     const sub = AppState.addEventListener('change',state=>{
@@ -60,6 +68,7 @@ export default function VideoScreen({copy,onBack}:{copy:Copy;onBack:()=>void}) {
     return ()=>{
       active = false;alive.current=false;activePlayer.current=null;
       sub.remove();clearTimeout(watchdog);
+      if (positionTimer !== undefined) clearInterval(positionTimer);
       cleanupTail = start.then(async()=>{
         if(!native)return;
         if(initialized){
@@ -84,7 +93,7 @@ export default function VideoScreen({copy,onBack}:{copy:Copy;onBack:()=>void}) {
     const p=activePlayer.current;
     if(!p||status!=='ready')return;
     const target=seekTarget(p.currentTime,p.duration,delta);
-    if(target!==null){try{p.currentTime=target;}catch{setStatus('error');}}
+    if(target!==null){try{p.currentTime=target;setPosition(target);}catch{setStatus('error');}}
   };
   const fraction=Number.isFinite(duration)&&duration>0&&Number.isFinite(position)?Math.max(0,Math.min(1,position/duration)):0;
   return <View style={styles.root}>
@@ -92,12 +101,12 @@ export default function VideoScreen({copy,onBack}:{copy:Copy;onBack:()=>void}) {
     {status==='loading'&&<Text style={styles.text}>{copy.videoLoading}</Text>}
     {status==='error'&&<Text accessibilityRole="alert" style={styles.text}>{copy.videoError}</Text>}
     <View style={styles.track}><View style={[styles.fill,{width:`${Math.round(fraction*100)}%` as `${number}%`}]}/></View>
-    <Text style={styles.text}>{formatTime(position)} / {formatTime(duration)}</Text>
+    <Text testID="video-position" style={styles.text}>{formatTime(position)} / {formatTime(duration)}</Text>
     <View style={styles.controls}>
-      <Control label={copy.seekBack} onPress={()=>seek(-10)} disabled={status!=='ready'||!Number.isFinite(duration)}/>
-      <Control label={paused?copy.play:copy.pauseVideo} first onPress={()=>{void toggle();}} disabled={!player||status==='error'}/>
-      <Control label={copy.seekAhead} onPress={()=>seek(10)} disabled={status!=='ready'||!Number.isFinite(duration)}/>
-      <Control label={copy.back} onPress={onBack}/>
+      <Control testID="video-seek-back" label={copy.seekBack} onPress={()=>seek(-10)} disabled={status!=='ready'||!Number.isFinite(duration)}/>
+      <Control testID="video-play-pause" label={paused?copy.play:copy.pauseVideo} first={status==='ready'} onPress={()=>{void toggle();}} disabled={!player||status!=='ready'}/>
+      <Control testID="video-seek-ahead" label={copy.seekAhead} onPress={()=>seek(10)} disabled={status!=='ready'||!Number.isFinite(duration)}/>
+      <Control testID="video-back" label={copy.back} onPress={onBack}/>
     </View>
   </View>;
 }

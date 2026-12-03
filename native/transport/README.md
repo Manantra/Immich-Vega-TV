@@ -4955,3 +4955,61 @@ The original native module, production app wiring, trust
 policy, server settings and live-login gate remain unchanged.
 Real thumbnails, longer real navigation and physical hardware
 remain untested.
+
+### Matched non-rendering scoped ownership control (built, not run)
+
+The new `scoped-gallery-ownership-long` consumer uses the
+same six-round synthetic workload, module 0.0.23, HTTPS
+fixture, file fingerprints, gallery owner, viewer lifecycle
+owner, per-scope limits, unique paths, release accounting
+and 22 ordered phases as `scoped-gallery-long`. It must
+produce the same 98 ordered requests, 96 unique image
+paths and releases, twelve scope switches and one close.
+The gallery acknowledges ready file leases without mounting
+Image views; the viewer uses createViewerLifecycle and
+acknowledges a validated preview file lease without mounting
+PhotoViewer or a native Image. Text placeholders replace
+images. Readiness is lease readiness, not proof of decoding.
+This is a matched workload, not an identical renderer or
+timing control: UI allocations and time to readiness differ.
+A difference in retained PSS would implicate the rendering
+path but cannot identify a specific cache, prove a leak, or
+separate all native transport and JS ownership allocations.
+
+Build using the same official Vega project generation and
+staging commands documented for the extended rendering
+consumer, with project name CaresManagedScopedOwnershipProbe
+and NativeManagedScopedOwnershipProbe.tsx as NativeModuleCheck.tsx.
+The shared NativeManagedScopedGalleryProbe.tsx is copied as
+before, including the unchanged default rendering branch.
+The explicit PSS profile, phase-median guard, fixture and
+same-PID checks, simulator-only admission and possible
+main-app reinstall approval remain mandatory.
+
+All 184 TypeScript tests, 25 targeted Python tests, scoped
+native host regression and installed SDK typecheck passed.
+The release build completed successfully (exit code zero).
+Official VPT manifest/ABI, identical native module and
+isolated fixture CA checks passed for all three architectures.
+Diagnostic VPKG SHA-256 values:
+- aarch64: 7d132643f1d9536a2f55286ddef5190cda0b5712647710ac00741447b3428378
+- armv7: c694a4f3bc133b646c80d4e580579d2cb155f86f11082e4aa5d257a4e6df0da7
+- x86_64: ab6a1b6f5a9717d9481df190dc0c3760a0f50755574766a547c6f96ab6a1d306
+
+The read-only runtime preflight refused to proceed because
+VDA reported two devices (emulator-5554 and emulator-5556).
+The existing single-disposable-TV restriction was preserved;
+no device was disconnected, installed, removed or reset.
+The exact main restore VPKG hash was independently verified.
+No new PSS measurements exist. Runtime execution requires
+resolving the device ambiguity and separate approval of
+possible local main-app preference loss. Once both are
+resolved, the intended command is:
+
+```bash
+python3 tests/run_managed_memory_controls.py .vega-local/scoped-ownership-run scoped-gallery-ownership-long pss --allow-main-reinstall
+```
+
+No production code, server settings or login gate changed.
+No cache-specific blocked investigation was repeated.
+Remote CI has not been checked.

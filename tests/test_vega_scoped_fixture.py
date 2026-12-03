@@ -87,6 +87,28 @@ class ScopedFixtureTests(unittest.TestCase):
             for bad in (expected_render(),events[:-1],events+[events[-1]],events[:14]+[events[15],events[14]]+events[16:]):
                 write(bad)
                 with self.assertRaises(ValueError):verify_requests(p,mode)
+    def test_ownership_control_matches_long_render_and_requires_approval(self):
+        from run_managed_memory_controls import labels_for,profile_for,verify_messages,verify_requests,run,SCOPED_LONG,SCOPED_OWNERSHIP
+        mode=SCOPED_OWNERSHIP
+        self.assertEqual(labels_for(mode),labels_for(SCOPED_LONG))
+        self.assertFalse(profile_for(mode,"pss",False))
+        for profile in (None,"heap"):
+            with self.assertRaises(ValueError):profile_for(mode,profile,False)
+        with patch("run_managed_memory_controls.preflight") as preflight:
+            with self.assertRaisesRegex(ValueError,"requires approval"):run(Path("unused"),mode)
+            with self.assertRaisesRegex(ValueError,"requires PSS"):run(Path("unused"),mode,True,allow_main_reinstall=True)
+            preflight.assert_not_called()
+        labels=labels_for(mode)
+        verify_messages(["START "+mode,*labels,"ALL PASS"],mode)
+        with self.assertRaises(ValueError):verify_messages(["START "+SCOPED_LONG,*labels,"ALL PASS"],mode)
+        events=expected_render(rounds=6)
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/"fixture.log"
+            for rows in (events,events[:-1],events+[events[-1]],events[:14]+[events[15],events[14]]+events[16:]):
+                p.write_text("READY\n"+"\n".join(map(json.dumps,rows))+"\n")
+                if rows==events:verify_requests(p,mode)
+                else:
+                    with self.assertRaises(ValueError):verify_requests(p,mode)
     def test_navigation_exact_sequence_and_same_pid_markers(self):
         from vega_scoped_fixture import expected_navigation,verify_navigation
         from run_scoped_bridge_probe import NAV_MARKERS,verify_navigation_result

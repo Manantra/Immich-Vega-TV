@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Evaluation only: full gallery owner + actual PhotoViewer + scoped native bridge.
-import React,{useEffect,useRef,useState} from 'react';
+import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Image,Pressable,Text,View} from 'react-native';
 import {useKeplerAppStateManager} from '@amazon-devices/react-native-kepler';
 import {createScopedFileSession} from './immich/managedFileSession';
 import type {ScopedFileModule,ImageScope} from './immich/managedFileSession';
 import {createGalleryThumbnailPage} from './ui/galleryThumbnailWindow';
 import type {ThumbnailTile} from './ui/galleryThumbnailWindow';
+import {createViewerLifecycle} from './ui/viewerLifecycle';
 import type {ViewerSource} from './ui/viewerLifecycle';
 import PhotoViewer from './ui/PhotoViewer';
 import {strings} from './ui/strings';
@@ -16,9 +17,27 @@ type Session=ReturnType<typeof createScopedFileSession>;
 const origin='https://127.0.0.1:18786',key='immich-vega-synthetic-network-test';
 const delay=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
 const ids=images.map(v=>v.id);
-export default function App({extended=false}:{extended?:boolean}){
-  const rounds=extended?6:1;
-  const mode=extended?'scoped-gallery-long':'scoped-gallery-render';
+// Matched non-rendering control: retain the same viewer owner and release
+// protocol, but acknowledge the file lease without mounting a native Image.
+function OwnershipViewer({source,photoId,onReady,onFailed,onCleanupFailed}:{
+  source:ViewerSource;photoId:string;onReady:()=>void;onFailed:()=>void;onCleanupFailed:()=>void;
+}){
+  useLayoutEffect(()=>{
+    const owner=createViewerLifecycle(source,photoId,'preview',{
+      change:state=>{if(state.kind==='rendering'){
+        if(!state.image.uri.startsWith('file://')||state.image.quality!=='preview'){owner.loadFailed(state.image);return;}
+        owner.loaded(state.image);
+      }},
+      ready:onReady,failed:onFailed,cleanupFailed:onCleanupFailed,
+    });
+    void owner.start();
+    return ()=>owner.dispose();
+  },[source,photoId]);
+  return <View style={{flex:1}}><Text style={{color:'#fff'}}>Preview lease held (not rendered)</Text></View>;
+}
+export default function App({extended=false,ownershipOnly=false}:{extended?:boolean;ownershipOnly?:boolean}){
+  const rounds=extended||ownershipOnly?6:1;
+  const mode=ownershipOnly?'scoped-gallery-ownership-long':extended?'scoped-gallery-long':'scoped-gallery-render';
   const manager=useKeplerAppStateManager();
   const foreground=useRef(manager.getCurrentState()==='active'),mounted=useRef(true),started=useRef(false),fault=useRef(false);
   const session=useRef<Session|null>(null),gallery=useRef<ReturnType<typeof createGalleryThumbnailPage>|null>(null);
@@ -32,6 +51,7 @@ export default function App({extended=false}:{extended?:boolean}){
   const publish=(next:readonly ThumbnailTile[])=>{
     latest.current=next;
     for(const [id,uri] of readyTiles.current)if(!next.some(t=>t.id===id&&t.uri===uri))readyTiles.current.delete(id);
+    if(ownershipOnly)for(const t of next)if(t.state==='ready'&&t.uri?.startsWith('file://'))readyTiles.current.set(t.id,t.uri);
     if(mounted.current)setTiles(next);
   };
   const clear=()=>{
@@ -158,14 +178,14 @@ export default function App({extended=false}:{extended?:boolean}){
     finally{close();}
   };
   return <View style={{flex:1,padding:28,backgroundColor:'#0d1320',gap:8}}>
-    <Text style={{color:'#fff',fontSize:24}}>LOCAL TEST ONLY: full gallery rendering</Text>
+    <Text style={{color:'#fff',fontSize:24}}>LOCAL TEST ONLY: {ownershipOnly?'gallery ownership without rendering':'full gallery rendering'}</Text>
     <Pressable hasTVPreferredFocus onPress={start} style={{padding:12,alignSelf:'flex-start',backgroundColor:'#204263'}}>
       <Text style={{color:'#fff',fontSize:20}}>Run scoped gallery test</Text>
     </Pressable>
     <Text style={{color:'#fff',fontSize:20}}>{message}</Text>
     {!!tiles.length&&<View style={{width:640,flexDirection:'row',flexWrap:'wrap'}}>
       {tiles.map((tile,i)=><View key={tile.id} style={{width:150,height:104,margin:4,backgroundColor:'#273345',justifyContent:'center',alignItems:'center'}}>
-        {tile.uri?<Image key={tile.uri} source={{uri:tile.uri}} resizeMode="contain" style={{width:144,height:98}}
+        {tile.uri&&!ownershipOnly?<Image key={tile.uri} source={{uri:tile.uri}} resizeMode="contain" style={{width:144,height:98}}
           onLoad={event=>{
             if(!latest.current.some(t=>t.id===tile.id&&t.uri===tile.uri))return;
             const {width,height}=event.nativeEvent.source;
@@ -180,10 +200,14 @@ export default function App({extended=false}:{extended?:boolean}){
       </View>)}
     </View>}
     {view&&<View style={{width:640,height:360}}>
+      {ownershipOnly?<OwnershipViewer key={view.serial} source={view.source} photoId={view.photoId}
+        onReady={()=>{if(serial.current===view.serial)loaded.current=view.serial;}}
+        onFailed={()=>{if(serial.current===view.serial)fault.current=true;}}
+        onCleanupFailed={()=>{fault.current=true;}}/>:
       <PhotoViewer key={view.serial} source={view.source} photoId={view.photoId} quality="preview" copy={strings.en}
         onReady={()=>{if(serial.current===view.serial)loaded.current=view.serial;}}
         onFailed={()=>{if(serial.current===view.serial)fault.current=true;}}
-        onCleanupFailed={()=>{fault.current=true;}}/>
+        onCleanupFailed={()=>{fault.current=true;}}/>}
     </View>}
   </View>;
 }

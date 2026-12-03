@@ -4119,3 +4119,69 @@ is not part of this work.
 
 No installed package, native implementation, live-login gate,
 trust policy or Immich server settings were changed.
+
+### Separate full-page thumbnail budget (host-tested policy only)
+
+An alternative to the two-image focus window is a separate
+native thumbnail-page ownership scope. The evaluation policy
+in GalleryPageBudget.h supports twelve simultaneous thumbnail
+leases, with at most 512 KiB per compressed response/file and
+4 MiB total committed plus reserved bytes. These are provisional
+engineering limits, not Amazon device budgets or guaranteed
+Immich thumbnail sizes. Twelve synthetic 188000-byte entries
+fit (2256000 bytes total). Twelve maximum-size entries do not
+fit: the aggregate limit is reached with eight 512 KiB files.
+A future UI must preserve navigation with placeholders on
+budget exhaustion, rather than silently increasing limits or
+substituting original images.
+
+The native budget uses a fixed twelve-slot array and at most
+one pending reservation. Positive monotonic serials are
+required. Reservation returns the smaller of the per-file
+cap and remaining aggregate bytes, which a future worker
+must enforce BEFORE response buffering. Commit credits only
+confirmed complete file bytes and returns unused reservation
+capacity; confirmed discard returns the full pending capacity.
+Release is admitted only after the worker joined and credits
+bytes only after successful native file removal. Inconsistent
+terminal identity/length or uncertain native state invalidates
+the owner without crediting its outstanding reservations.
+The accounting object does not access files, start requests,
+authenticate endpoints or perform native cleanup.
+
+A matching pure recovery-size validator accepts at most twelve
+entries, at most 512 KiB each and at most 4 MiB in total. Partial
+zero-byte files still consume one entry. Oversized, excessive
+or overflowing input permanently rejects that scan. This is
+only the numeric part of recovery. The future store must also
+verify its own locked private root, session and file names,
+ownership, permissions, regular-file type, link count, and
+the entire directory before any cleanup. No filesystem
+recovery code has changed.
+
+The existing PrivateImages and ImageRecoveryRoot implementations
+and their pinned build inputs remain byte-identical. Their
+two-file viewer semantics are not changed. The new page policy
+is not connected to either the native module or the installed
+app. Future integration must use an explicitly distinct gallery
+ownership scope and recovery namespace, preserve the existing
+viewer scope, enforce the exact allowed thumbnail endpoint,
+and drain all gallery leases and pending work before switching
+to the viewer. Person portraits and album covers require
+separate integration checks. A 4 MiB compressed-byte budget
+does not bound decompressed pixels, GPU textures, or renderer
+retention. Full-page PSS tests on Vega and physical hardware
+remain necessary before adopting the design.
+
+The new C++17 host test covers twelve entries, aggregate and
+per-file limits, one-byte remaining capacity, cancellations,
+ID replay/exhaustion, invalid terminal accounting, failure
+latching, 1200 deterministic reservation cycles and recovery
+size/count checks. It is included in the existing native-https
+CI job. All 160 TypeScript tests and the four existing native
+file/recovery host tests passed again. The new budget test
+passed including recovery validation. No real photos, server,
+permissions, cache operations, emulator installation, or
+live-login changes were made. The next integration step must
+address the incompatible recovery scope explicitly; a simple
+increase of the previous two-file capacity is not acceptable.

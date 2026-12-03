@@ -61,6 +61,7 @@ jobs:
       - run: bash scripts/test-native-session.sh
       - run: bash scripts/test-split-image-session.sh
       - run: bash scripts/test-private-images.sh
+      - run: bash scripts/test-gallery-page-budget.sh
       - run: bash scripts/test-image-recovery-root.sh
       - run: bash scripts/test-recovery-fixture.sh
       - run: bash scripts/test-file-image-session.sh

@@ -6,6 +6,7 @@ import base64
 import os
 from pathlib import Path
 import struct
+import subprocess
 import time
 
 from appium import webdriver
@@ -117,9 +118,9 @@ def run(driver):
     print("PASS: opened offline library via remote select", flush=True)
     screenshot(driver, "02-library")
     scenario = os.environ.get("IMMICH_UI_SCENARIO", "full")
-    if scenario not in ("full", "slideshow", "video", "video-memory"):
+    if scenario not in ("full", "slideshow", "video", "video-memory", "video-background"):
         raise ValueError("Unknown offline UI scenario")
-    if scenario in ("video", "video-memory"):
+    if scenario in ("video", "video-memory", "video-background"):
         def position_in(values):
             def find(d):
                 for second in values:
@@ -135,6 +136,63 @@ def run(driver):
             return wait.until(find, message=f"Expected native video position within {list(values)}") - 1
         click("open-videos", (106, 106, 106))
         visible("videos-heading")
+        if scenario == "video-background":
+            # Official LCM transition procedure, simulated TV only:
+            # https://developer.amazon.com/docs/vega/2.0/foreground-background
+            def command(command):
+                return subprocess.check_output(["vega", "exec", "vda", "shell", command],
+                                               text=True, timeout=15)
+            def app_state():
+                lines = [line.split() for line in command("vlcm list").splitlines()
+                         if line.split() and line.split()[0] == COMPONENT]
+                if len(lines) != 1 or len(lines[0]) < 5:
+                    return None
+                return int(lines[0][2]), lines[0][4]
+            click("video-card-0")
+            visible("video-state-paused")
+            click("video-play-pause", (105, 105))
+            visible("video-state-playing")
+            position_in(range(1, 5))
+            initial = app_state()
+            assert initial is not None and initial[1] == "VISIBLE", initial
+            pid = initial[0]
+            print(f"BACKGROUND_TEST_PID {pid}", flush=True)
+            # Launch the installed system launcher with the official CLI.
+            # On this VVD, os://home returned 255 and KEY_HOMEPAGE did not
+            # change LCM visibility.
+            try:
+                subprocess.run(["vega", "device", "launch-app", "--appName",
+                                "com.amazon.keplerlauncherapp.main"],
+                               check=True, timeout=15)
+                wait.until(lambda _: app_state() == (pid, "NOT_VISIBLE"),
+                           message="Expected same app process in LCM background")
+                print("PASS: LCM confirmed background transition", flush=True)
+                time.sleep(2)
+            finally:
+                try:
+                    # The documented warm route retains the component process.
+                    command("vmsgr send orpheus://"+COMPONENT)
+                except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                    # Restore the app, but do not count a cold restart as a pass.
+                    subprocess.run(["vega", "device", "launch-app", "--appName", COMPONENT],
+                                   check=True, timeout=15)
+                    raise
+            wait.until(lambda _: app_state() == (pid, "VISIBLE"),
+                       message="Expected same app process in LCM foreground")
+            visible("videos-heading")
+            print("PASS: returned to video list in same process", flush=True)
+            click("video-card-0")
+            visible("video-state-paused")
+            visible("video-position-0")
+            click("video-play-pause", (105, 105))
+            visible("video-state-playing")
+            position_in(range(1, 5))
+            key(158)
+            visible("videos-heading")
+            key(158)
+            visible("library-heading")
+            print("PASS: reopened and played after background release", flush=True)
+            return
         if scenario == "video-memory":
             from vvd_memory_monitor import MemoryMonitor
             mode = os.environ.get("IMMICH_MEMORY_MODE", "play")

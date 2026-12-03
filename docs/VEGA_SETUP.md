@@ -550,3 +550,71 @@ The diagnostic was removed and the unchanged main app restored. All
 measurements remain local in .vega-local/media-probe-lean/ and
 .vega-local/media-probe-detach/. Eleven measurement unit tests remain
 green. Live login and streaming gates remain unchanged.
+
+## Release native player on actual background transition — 2026-12-03
+
+Before considering long-lived media player reuse, the Vega 2.0 media-app
+requirements and crash guidance were reviewed. Unused native playback
+resources must be released when the app is backgrounded; merely pausing
+the player is insufficient. Synchronous resource release is recommended
+where JS suspension may interrupt an asynchronous cleanup.
+
+- https://www.developer.amazon.com/docs/vega/2.0/media-player-requirements
+- https://developer.amazon.com/docs/vega/2.0/acr-summary-report
+- https://developer.amazon.com/docs/vega-api/2.0/classes.VideoPlayer.amazon-devices_react-native-w3cmedia
+- https://www.developer.amazon.com/docs/vega/2.0/foreground-background
+
+The main app now handles a confirmed background or inactive event by
+invalidating the active player's callbacks and replay intent, removing
+listeners, pausing and calling the public deinitializeSync API on a
+fully initialized player before navigation or awaiting anything. The
+client-selected bound is 1000 ms, not an asserted Amazon performance
+threshold. The shared release guard treats only a successful return as
+a completed release, prevents double destruction, and makes the existing
+ownership queue fail closed on an uncertain release. Normal unmount still
+uses asynchronous deinitialize. A queued initialization cannot start
+without active foreground state. A transition while initialization is
+pending closes the lease and prevents source loading; the remaining
+initialization/cleanup race is not yet demonstrated safe under runtime
+suspension. The demo returns to the video list rather than automatically
+resuming playback or restoring a saved playhead.
+
+All 64 TypeScript tests passed, including three new release-guard tests;
+SDK typecheck, three architecture release builds, strict package checks,
+and the existing complete video regression passed. Actual background
+testing initially hit two simulator limitations: the documented
+vmsgr send os://home returned 255, and the documented KEY_HOMEPAGE input
+did not change LCM visibility. Directly launching the installed simulator
+launcher with the public Vega CLI did change LCM visibility to NOT_VISIBLE.
+Returning with the CLI's pkg:// launch restarted the main app, so the first
+background test verified synchronous release (about 95 ms between app log
+messages) but failed the same-PID warm return assertion.
+
+The final run used the documented orpheus:// warm route, with actual LCM
+state and PID assertions and scoped lifecycle logs collected live.
+
+```bash
+# In a separate terminal, capture only the synthetic main-app lifecycle:
+vega exec vda shell 'loggingctl log -f -v com.manantra.immichvegatv' | grep IMMICH_VIDEO_LIFECYCLE
+# Then run the test (simulated TV only):
+IMMICH_UI_SCENARIO=video-background IMMICH_UI_NO_SCREENSHOTS=1 bash scripts/run-vvd-ui.sh
+# Stop the log stream with Ctrl-C after the test.
+```
+
+The final ARM64 VVD test passed: playing video -> NOT_VISIBLE -> same
+PID VISIBLE -> video list -> reopen paused at zero -> play again -> Back
+to library. The live log for PID 505671 recorded INITIALIZED followed
+by DEINITIALIZE_SYNC and DEINITIALIZED_SYNC for instance 1, then
+INITIALIZED and ordinary DEINITIALIZE/DEINITIALIZED for instance 2.
+No cleanup failure was observed; the interval between synchronous release
+log messages was about 68 ms. These are app-side timestamps, not hardware
+KPI measurements or proof of zero native retained memory. Both successful
+background releases were during active playback after initialization.
+Background during initialization, interruption during an already pending
+asynchronous release, display loss, physical hardware, retained-memory
+investigation and resume-position persistence remain open. No player
+pooling was introduced. The diagnostic findings do not establish that
+retaining a loaded player across gallery navigation would be a suitable
+certification-compliant optimization. No live transport, trust, or
+release gate has changed. The previous binary source archive still needs
+refreshing before release.

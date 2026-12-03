@@ -42,3 +42,31 @@ export function createPlayerLifecycleQueue() {
     },
   };
 }
+
+// Both normal unmount and the synchronous background callback own the same
+// release. Never issue another native destruction after a failed/uncertain one.
+export function createPlayerRelease(stopAsync: () => Promise<void>, stopSync: () => boolean) {
+  let state: 'open'|'async'|'success'|'failed' = 'open';
+  let pending: Promise<void> | undefined;
+  return {
+    releaseNow(): boolean {
+      if (state !== 'open') return state === 'success';
+      state = 'failed';
+      try {
+        if (stopSync()) { state = 'success'; return true; }
+      } catch {}
+      return false;
+    },
+    async release(): Promise<void> {
+      if (state === 'success') return;
+      if (state === 'failed') throw new Error('Player release failed');
+      if (pending) return pending;
+      state = 'async';
+      pending = Promise.resolve().then(stopAsync).then(
+        () => { state = 'success'; },
+        () => { state = 'failed'; throw new Error('Player release failed'); },
+      );
+      return pending;
+    },
+  };
+}

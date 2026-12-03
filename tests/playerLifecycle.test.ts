@@ -61,3 +61,38 @@ test('partial initialization failure is cleaned before another player',async()=>
   const next=queue.acquire(async()=>{assert.equal(stopped,true);},async()=>{});
   await next.ready;assert.equal(await next.close(),true);
 });
+
+test('synchronous background release prevents duplicate asynchronous release', async()=>{
+  const {createPlayerRelease}=await import('../src/ui/playerLifecycle.ts');
+  let sync=0, async=0;
+  const release=createPlayerRelease(async()=>{async++;},()=>{sync++;return true;});
+  assert.equal(release.releaseNow(),true);
+  assert.equal(release.releaseNow(),true);
+  await release.release();
+  assert.deepEqual([sync,async],[1,0]);
+});
+test('failed synchronous release blocks later queue ownership',async()=>{
+  const {createPlayerRelease}=await import('../src/ui/playerLifecycle.ts');
+  const queue=createPlayerLifecycleQueue();
+  let stops=0, starts=0;
+  const release=createPlayerRelease(async()=>{stops++;},()=>false);
+  const first=queue.acquire(async()=>{},release.release);
+  await first.ready;
+  assert.equal(release.releaseNow(),false);
+  assert.equal(await first.close(),false);
+  const next=queue.acquire(async()=>{starts++;},async()=>{});
+  await assert.rejects(next.ready);
+  assert.equal(await next.close(),false);
+  assert.deepEqual([stops,starts],[0,0]);
+});
+test('synchronous release never races an already pending asynchronous release',async()=>{
+  const {createPlayerRelease}=await import('../src/ui/playerLifecycle.ts');
+  const done=deferred();
+  let sync=0, async=0;
+  const release=createPlayerRelease(async()=>{async++;await done.promise;},()=>{sync++;return true;});
+  const first=release.release(), second=release.release();
+  assert.equal(release.releaseNow(),false);
+  done.resolve();await Promise.all([first,second]);
+  assert.equal(release.releaseNow(),true);
+  assert.deepEqual([sync,async],[0,1]);
+});

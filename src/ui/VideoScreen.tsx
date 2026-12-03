@@ -5,7 +5,7 @@ import {useKeplerAppStateManager} from '@amazon-devices/react-native-kepler';
 import {VideoPlayer,KeplerVideoView} from '@amazon-devices/react-native-w3cmedia';
 import {DEMO_VIDEO_URI,formatTime,seekTarget} from './video';
 import {strings} from './strings';
-import {createPlayerLifecycleQueue} from './playerLifecycle';
+import {createPlayerLifecycleQueue,createPlayerRelease} from './playerLifecycle';
 
 type Copy = typeof strings.en;
 const players = createPlayerLifecycleQueue();
@@ -50,7 +50,7 @@ function VideoInstance({copy,onBack,replayRequested,onReplay}:{
     pendingPlay.current=true;setStarting(true);
     try{
       await p.play();
-      if(!alive.current||!foreground.current||activePlayer.current!==p){try{p.pause();}catch{}}
+      if(alive.current&&activePlayer.current===p&&!foreground.current){try{p.pause();}catch{}}
     }catch{if(alive.current&&activePlayer.current===p)setStatus('error');}
     finally{pendingPlay.current=false;if(alive.current)setStarting(false);}
   };
@@ -63,8 +63,28 @@ function VideoInstance({copy,onBack,replayRequested,onReplay}:{
     const handlers: Array<[string,()=>void]> = [];
     const id = ++nextPlayerId;
     const report = (event:string) => console.info('IMMICH_VIDEO_LIFECYCLE', id, event);
+    const prepareRelease = () => {
+      if(!native||!initialized)return;
+      handlers.forEach(([event,handler])=>{try{native?.removeEventListener(event,handler);}catch{}});
+      try{native.pause();}catch{}
+    };
+    const release = createPlayerRelease(async()=>{
+      if(!native)return;
+      prepareRelease();
+      report('DEINITIALIZE');
+      await native.deinitialize();
+      report('DEINITIALIZED');
+    },()=>{
+      if(!native||!initialized)return false;
+      prepareRelease();
+      report('DEINITIALIZE_SYNC');
+      const result=native.deinitializeSync(1000);
+      report(result==='success'?'DEINITIALIZED_SYNC':'CLEANUP_SYNC_FAILED');
+      return result==='success';
+    });
     const lease = players.acquire(async()=>{
       if (!active) return;
+      if (!foreground.current) {setStatus('error');return;}
       const p = new VideoPlayer();
       native = p;
       report('INITIALIZE');
@@ -99,21 +119,25 @@ function VideoInstance({copy,onBack,replayRequested,onReplay}:{
         }
       }, 500);
       // User explicitly starts playback. No autoplay.
-    }, async()=>{
-      if(!native)return;
-      if(initialized){
-        handlers.forEach(([event,handler])=>{try{native?.removeEventListener(event,handler);}catch{}});
-        try{native.pause();}catch{}
-      }
-      report('DEINITIALIZE');
-      await native.deinitialize();
-      report('DEINITIALIZED');
-    });
+    }, release.release);
     void lease.ready.catch(()=>{if(active)setStatus('error');});
     const updateLifecycle = (state: unknown) => {
+      if(!active)return;
       foreground.current = state === 'active';
+      if(state === 'background' || state === 'inactive'){
+        // Vega may suspend JS immediately after this callback. Release a fully
+        // initialized player synchronously, before React navigation or awaits.
+        active=false;alive.current=false;replayIntent.current=false;
+        activePlayer.current=null;
+        if(positionTimer!==undefined)clearInterval(positionTimer);
+        if(initialized)release.releaseNow();
+        else report('BACKGROUND_BEFORE_INITIALIZED');
+        void lease.close().then(ok=>{if(!ok)report('CLEANUP_FAILED');});
+        onBack();
+        return;
+      }
       setIsForeground(foreground.current);
-      if(!foreground.current) {
+      if(!foreground.current){
         replayIntent.current=false;
         try{activePlayer.current?.pause();}catch{}
       }
@@ -123,7 +147,7 @@ function VideoInstance({copy,onBack,replayRequested,onReplay}:{
     const watchdog = setTimeout(()=>{if(active)setStatus(s=>s==='loading'?'error':s);},20000);
     return ()=>{
       active = false;alive.current=false;foreground.current=false;replayIntent.current=false;activePlayer.current=null;
-      if(initialized){try{native?.pause();}catch{}}
+      // Native pause and release are owned by the shared release guard.
       sub.remove();clearTimeout(watchdog);
       if (positionTimer !== undefined) clearInterval(positionTimer);
       void lease.close().then(released=>{if(!released)report('CLEANUP_FAILED');});

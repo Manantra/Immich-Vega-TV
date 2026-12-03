@@ -23,6 +23,7 @@ The intended foundation is Amazon's official Vega SDK 2.0 helloWorld template (R
 - [Vega setup and test checklist](docs/VEGA_SETUP.md)
 - [Native CI and virtual-device launch checks](docs/NATIVE_CI.md)
 - [Privacy notice (draft)](docs/PRIVACY.md)
+- [Release licensing preparation (draft)](docs/RELEASE_LICENSES.md)
 
 The `main` branch is reserved for reviewed changes. Development takes place on `develop` and feature branches.
 

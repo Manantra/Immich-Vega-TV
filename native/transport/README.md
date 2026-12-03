@@ -4258,3 +4258,78 @@ host-only result: no actual image decoding, network transfer,
 Vega build, physical-device memory measurement, production
 trust or login change was performed. No cache-specific test
 was repeated. The installed main application is unchanged.
+
+### Shared native gallery/viewer ownership (host-tested candidate)
+
+ScopedImageSession.h connects the two independently bounded
+stores to one existing ManagedSession, one worker and one
+origin-bound in-memory native session. This is a separate
+host-only candidate; the verified viewer implementation and
+gallery store headers remain unchanged. The trusted synthetic
+host fixture supplies a private mode-0700 parent directory.
+An exclusive regular mode-0600 scope.lock is held for the
+coordinator's lifetime, including between sessions. Separate
+gallery and viewer namespaces retain their existing private
+store locks and limits. The common lock excludes cooperating
+coordinators, not arbitrary same-UID code or older modules
+that do not participate in this protocol.
+
+Before opening a native session, both namespaces are checked
+and recovered sequentially under the common lock, before
+the selected scope is opened. No new scope may be opened
+while a worker is active. The caller cancels and consumes
+a terminal result first, or closes the whole session to
+cancel and join the worker. A scope switch requires confirmed
+teardown of the previous store, invalidates the old lease
+registry, and keeps the existing native session token and
+monotonic request sequence. A fresh session on the same
+coordinator has a new token. Stale IDs and tokens cannot
+release a new file. The intended future bridge owns a single
+coordinator for its lifetime; tokens are not globally unique
+across unrelated coordinator objects or process restarts.
+
+Gallery admission permits the exact asset thumbnail endpoint,
+with the smaller of the requested cap and reserved remaining
+budget passed to the existing native session BEFORE the
+worker is started. The gallery cannot request previews or
+person portraits. Viewer admission preserves the two-file
+limit and existing thumbnail/preview response caps. Metadata
+continues to use the existing Session endpoint policy in either
+scope, including when all image slots are full. The worker
+validates successful image/metadata MIME, length and status,
+writes owned image files, and returns file information
+separately instead of delivering image bytes. The mock transfer
+can return an over-limit body to exercise rejection; this does
+not prove real transport buffering behavior. The owner inspects
+worker-owned job state only after joining, discards unconsumed
+gallery reservations and releases a completed file when its
+delivery is cancelled. Uncertain write/cleanup state permanently
+invalidates this coordinator and shuts down the native session.
+No new work is admitted on a failed coordinator.
+
+The host test creates twelve synthetic gallery files, switches
+to the existing two-file viewer store, rejects a third viewer
+file, and switches back. It checks aggregate exhaustion with
+one byte remaining, the effective worker cap, metadata while
+full, refusal of preview/portrait requests in gallery scope,
+stale IDs and tokens, cancellation of a running viewer job,
+closing a running gallery job and successful subsequent session
+creation. It also recovers synthetic residue left by process
+exit in either scope before opening the other scope. Unknown
+synthetic residue blocks initial admission; a failed teardown
+blocks the next scope and permanently closes the coordinator.
+All 160 TypeScript tests and nine targeted native test scripts
+passed locally, including existing worker/TLS and recovery
+regressions. The new test is registered in the native CI job;
+remote CI completion was not checked.
+
+The new scoped coordinator itself uses a simulated transfer,
+not a real HTTPS connection. It is not exposed through the
+SDK bridge, not connected to the JS adapter, and not installed.
+A subsequent isolated Vega candidate must validate the fixed
+private root, bridge contract and real reserved-cap transport,
+then test rendering and measured memory. Renderer disposal
+and physical-device behavior remain unresolved; the common
+lock is not renderer cache control. No cache-specific test
+was repeated. No main app, credentials, permissions, server
+settings, or live-login flag changed.

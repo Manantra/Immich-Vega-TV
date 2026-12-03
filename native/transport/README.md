@@ -4586,3 +4586,59 @@ component was observed at the final check. No reverse mapping
 is present. Physical device behavior, actual decoded memory
 and renderer retention remain unresolved. No previously blocked
 cache test was repeated. Remote CI completion was not checked.
+
+### Scoped full-page gallery: Vega runtime result
+
+After explicit approval of possible local demo preference loss,
+the previously validated scoped-gallery-render package ran
+on the ARM64 simulated TV using the unchanged native 0.0.23
+module, actual scoped JS adapter, full-page owner, synthetic
+4x3 grid and application PhotoViewer. All three VPT package
+checks passed again. The runner completed with exit code zero
+(PID 1647706). The first and second gallery each produced
+twelve matching thumbnail onLoad events. Both preview
+readiness callbacks passed. The independent HTTPS fixture
+recorded exactly 28 ordered requests (24 thumbnails, two
+previews and two version responses). The observation wrapper
+confirmed 26 individual file releases, two checked scope
+switches with no remaining leases, and one successful session
+close. Focus updates within each loaded page required no new
+request. The terminal ALL PASS marker and all seven ordered
+memory phases were independently verified in the same process.
+
+| Phase | PSS raw units | Native heap raw units |
+| --- | ---: | ---: |
+| Baseline | 91712 | 2894 |
+| Gallery 1 | 102840 | 3758 |
+| Viewer 1 | 109964 | 3774 |
+| Viewer 2 | 116787.5 | 3774 |
+| Gallery 2 | 119808 | 4010 |
+| Cleared | 119869.5 | 4022 |
+| Idle late | 119948 | 4022 |
+
+Each phase has fourteen samples (98 total). The initial full
+gallery increases PSS by 11128 raw units (+12.1%). Idle-late
+PSS increases by 28236 (+30.8%); native heap increases from
+2894 to 4022. The diagnostic guard did not trigger. PSS
+remains elevated after source removal and confirmed file
+release; no long-term plateau, cache eviction or production
+memory budget is established. This finite synthetic test
+validates normal full-page rendering and scope transitions,
+not physical hardware, actual Immich thumbnails, pixel
+fidelity, D-pad navigation, background/warm return, aggregate
+budget exhaustion over real HTTPS or repeated long-running
+page changes. The test layout is not the final app design.
+
+The diagnostic was removed and the exact quality-enabled main
+package (SHA-256 d5a83a52e0c12d4fc6ff2c927abe91461b9c6900d85ff07d92eca7b89978f710)
+was restored with the official Vega CLI. Independent checks
+confirmed main component VISIBLE (PID 1664180), no installed
+diagnostic, no scoped memory monitor and no reverse mapping.
+Local preference retention was not independently verified.
+The installed main app still predates this scoped adapter.
+The production login gate, trust policy, native library,
+real server settings and application navigation remain
+unchanged. No previously blocked cache investigation was
+repeated. Next evaluate application-level gallery navigation
+and longer synthetic rendering with the existing guard before
+considering production integration.

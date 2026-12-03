@@ -1327,3 +1327,32 @@ session/queue integration, platform resolver compatibility,
 real-server/hardware tests and distribution review remain open.
 No production transport, credentials, trust policy or live-login
 gate was changed.
+
+### Owned worker with pending c-ares UDP resolution — host control
+
+The pinned host DNS test script now also compiles
+`managed-dns-host-runner.cpp`. Its test-only adapter
+`ManagedDnsTransfer.h` combines the existing loopback UDP DNS fixture,
+the exact MultiTransfer driver and the same WorkerPrototype used by
+the Vega owned-worker diagnostic. Unlike the preceding DNS probe,
+the fixture does not initiate cancellation: the owner observes one
+unanswered DNS query, checks that the worker has no completed result,
+then destroys the worker. After joining, it verifies the actual
+transfer cancellation code, no connection attempt, no DNS reply and
+expiration of the captured object. A fresh worker must resolve the
+other fixture name, with one validated connection attempt deliberately
+refused by the socket hook. No real hostname, HTTPS endpoint or
+credential is contacted.
+
+The existing pinned test invocation documented above was repeated
+twice on the M4 Mac. Both runs passed the easy baseline, three prior
+multi DNS cases and three new destruction/recovery cycles. Final
+destruction measurements were 23, 21 and 22 ms (previous run:
+21, 20 and 21 ms). The 1000 ms test threshold is a diagnostic
+assertion, not a platform guarantee. The easy baseline timed out
+at about eight seconds; the final multi controls took 26–28 ms.
+The linker reported duplicate library arguments, not a build failure.
+
+This is host evidence only; it is not the missing Vega background
+DNS worker test or proof of SDK module unloading. No production
+transport, system resolver, trust policy or live-login gate changed.

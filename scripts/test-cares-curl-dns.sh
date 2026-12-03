@@ -18,9 +18,13 @@ trap 'rm -rf "$scratch"' EXIT
 c++ -std=c++17 -Wall -Wextra -Werror -I"$prefix/include" -DCURL_STATICLIB \
   -DIMMICH_TRANSPORT_NO_PROXY_NETRC=1 tests/cares-vega/curl-dns-host-runner.cpp \
   "$prefix/lib/libcurl.a" "$cares/lib/libcares.a" -L"$ssl/lib" $extra -lresolv -pthread -o "$scratch/probe"
-python3 - "$scratch/probe" <<'PY'
+c++ -std=c++17 -Wall -Wextra -Werror -Inative/transport -I"$prefix/include" -DCURL_STATICLIB \
+  -DIMMICH_TRANSPORT_NO_PROXY_NETRC=1 tests/cares-vega/managed-dns-host-runner.cpp \
+  "$prefix/lib/libcurl.a" "$cares/lib/libcares.a" -L"$ssl/lib" $extra -lresolv -pthread -o "$scratch/managed-probe"
+python3 - "$scratch/probe" "$scratch/managed-probe" <<'PY'
 import subprocess
 import sys
 subprocess.run([sys.argv[1], "baseline"], check=True, timeout=15)
 subprocess.run([sys.argv[1]], check=True, timeout=30)
+subprocess.run([sys.argv[2]], check=True, timeout=30)
 PY

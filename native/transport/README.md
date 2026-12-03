@@ -5035,3 +5035,72 @@ The six memory-control and seven scoped-fixture Python
 tests passed, including explicit target command construction
 and rejection of unexpected additional devices. The
 read-only preflight passed with both emulators connected.
+
+### Matched scoped ownership control: Vega runtime result
+
+The serial-bound ownership-only control completed successfully
+on the ARM64 simulated TV (PID 1742622; runner exit zero,
+310.79 seconds including setup and teardown). All three
+diagnostic VPKG checks passed again. The independent fixture
+and same-PID markers were reverified from retained logs:
+98 ordered requests, 22 ordered phases and terminal ALL PASS.
+The shared consumer checks 96 unique image paths, 96 releases,
+12 scope switches and one close. All 319 phase samples belong
+to the expected process by phase summary. The earlier rendering
+reference was also reverified (308 phase samples).
+
+| Phase | Rendering PSS | Ownership PSS |
+| --- | ---: | ---: |
+| Baseline | 91786 | 91700 |
+| Gallery 1 | 102632 | 95553 |
+| Viewer 1 | 109512 | 95960 |
+| Viewer 2 | 111398.5 | 95750 |
+| Gallery 2 | 115508.5 | 98258 |
+| Viewer 3 | 118977 | 98126 |
+| Viewer 4 | 121240.5 | 98294 |
+| Gallery 3 | 124756.5 | 100586 |
+| Viewer 5 | 127932.5 | 103694 |
+| Viewer 6 | 135080 | 103710 |
+| Gallery 4 | 135440 | 103891 |
+| Viewer 7 | 138657 | 107036.5 |
+| Viewer 8 | 142201 | 107044 |
+| Gallery 5 | 143015.5 | 107337 |
+| Viewer 9 | 146605 | 110475 |
+| Viewer 10 | 150156.5 | 110490 |
+| Gallery 6 | 150700.5 | 110679 |
+| Viewer 11 | 153921 | 110721 |
+| Viewer 12 | 154013 | 110708 |
+| Gallery 7 | 154940 | 111232 |
+| Cleared | 154957 | 111283 |
+| Idle late | 154957 | 111338 |
+
+All values are raw monitor units. Baseline PSS differs by 86
+units. Idle-late PSS growth is 63171 (+68.8%) with rendering
+versus 19638 (+21.4%) without: a baseline-adjusted difference
+of 43533, or 68.9% of the rendering run's retained increase.
+Native heap growth is similar (2204 versus 2112, difference
+92); OTHER_Uss growth is 63024 versus 19636. Both controls
+retain memory in the short idle period. The PSS phase guard
+did not trigger. These are separate single-run observations;
+different UI allocations and time to readiness are confounds.
+The difference implicates the rendering path, not a particular
+allocator or cache, and cannot establish a leak, safe plateau,
+or a production memory budget.
+
+After cleanup the exact main package was restored. Independent
+checks confirmed main component VISIBLE (PID 1797965), no
+installed diagnostic, no fixture reverse mapping, no running
+memory monitor and both original emulators still connected.
+Demo preference retention was not independently verified.
+The production login gate, trust policy, native library and
+server settings remain unchanged.
+
+Next prepare a bounded renderer-only synthetic comparison
+using packaged assets with matching dimensions and lifecycle,
+without revisiting the blocked cache-specific experiment.
+A repeated-source versus distinct-source control can help
+distinguish workload-related retention from repeated mounting,
+but is not equivalent to unique downloaded files. Any new
+runtime diagnostic retains simulator identity and reinstall
+approval requirements. No physical hardware test or live login
+has been performed; remote CI has not been checked.

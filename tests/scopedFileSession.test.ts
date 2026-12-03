@@ -5,7 +5,7 @@ import {createScopedFileSession} from '../src/immich/managedFileSession.ts';
 import type {ScopedFileModule,ImageScope} from '../src/immich/managedFileSession.ts';
 import type {PollClock} from '../src/immich/managedSession.ts';
 import {GALLERY_FILE_BYTES as cap,GALLERY_PAGE_BYTES as budget} from '../src/immich/fileImageLeases.ts';
-import {createGalleryThumbnailPage} from '../src/ui/galleryThumbnailWindow.ts';
+import {createGalleryThumbnailPage,createGalleryThumbnailWindow} from '../src/ui/galleryThumbnailWindow.ts';
 import type {ThumbnailTile} from '../src/ui/galleryThumbnailWindow.ts';
 
 const server='https://example.test',key='dummy';
@@ -55,7 +55,7 @@ function fixture(initial:ImageScope='gallery'){
     closeSession:token=>{assert.equal(token,'token');calls.push('close');closed=true;active='';files.clear();return true;},
   };
   const path=()=>{
-    const dir='Ab12C'+String(directory);
+    const dir='Ab12'+String(directory).padStart(2,'0');
     return '/tmp/immich-scoped-probe-v1/'+(scope==='gallery'?'gallery/gallery-page-'+dir+'/thumb-'+active.slice(7):'viewer/immich-probe-'+dir+'/'+active)+'.png';
   };
   const file=(bytes=187833,overrides:object={})=>{
@@ -252,4 +252,55 @@ test('native release failure closes navigation through actual source invalidatio
   assert.equal(lease.release!(),'failed');
   assert.equal(nav.snapshot().kind,'failed');
   assert.equal(await nav.open(1),false);assert.equal(f.timers.size,0);
+});
+test('six-round focus control keeps only two gallery files, exact requests and individual releases',async()=>{
+  const f=fixture(),s=f.session(),paths:string[]=[],uris=new Set<string>();
+  const check=(id:string,q:'thumbnail'|'preview')=>{
+    assert.equal(f.starts.at(-1)?.path,'/assets/'+id+'/thumbnail?size='+q);
+    paths.push(f.starts.at(-1)!.path);
+  };
+  const meta=async()=>{const v=s.client.version();f.complete(version);assert.equal(await v,2);};
+  const gallery=async()=>{
+    let tiles:readonly ThumbnailTile[]=[];
+    const g=createGalleryThumbnailWindow(s.source(),{
+      change:next=>{tiles=next;assert.ok(tiles.filter(t=>t.uri).length<=2);},
+      cleanupFailed:()=>assert.fail('cleanup'),
+    });
+    for(const focus of [0,11]){
+      g.show(page,focus);
+      const targets=focus===0?[0,1]:[11,10];
+      for(const i of targets){
+        check(page[i],'thumbnail');f.file();await tickMicrotasks();
+        assert.ok(f.files.size<=2);
+        const uri=tiles.find(t=>t.id===page[i])?.uri;
+        assert.ok(uri&&!uris.has(uri));uris.add(uri);
+      }
+      assert.equal(f.files.size,2);
+      assert.equal(tiles.filter(t=>t.uri).length,2);
+      assert.equal(tiles.length,12);
+    }
+    return ()=>{g.close();assert.equal(f.files.size,0);};
+  };
+  await meta();
+  let endGallery=await gallery();
+  await meta();
+  for(let round=0;round<6;round++){
+    endGallery();
+    assert.ok(await s.switchScope('viewer'));
+    const view=s.source();
+    for(const i of [0,1]){
+      const next=view.viewerImage(page[i],undefined,'preview');
+      check(page[i],'preview');f.file(1000000);const lease=await next;
+      assert.ok(!uris.has(lease.uri));uris.add(lease.uri);
+      assert.equal(lease.release(),'released');
+    }
+    assert.ok(await s.switchScope('gallery'));
+    endGallery=await gallery();
+  }
+  endGallery();assert.ok(s.close());
+  assert.equal(uris.size,40);assert.equal(paths.length,40);
+  assert.equal(f.starts.length,42);
+  assert.equal(f.calls.filter(c=>c.startsWith('release ')).length,40);
+  assert.equal(f.calls.filter(c=>c.startsWith('switch ')).length,12);
+  assert.equal(f.calls.filter(c=>c==='close').length,1);
 });

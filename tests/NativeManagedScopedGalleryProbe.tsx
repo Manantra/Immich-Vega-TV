@@ -5,7 +5,7 @@ import {Image,Pressable,Text,View} from 'react-native';
 import {useKeplerAppStateManager} from '@amazon-devices/react-native-kepler';
 import {createScopedFileSession} from './immich/managedFileSession';
 import type {ScopedFileModule,ImageScope} from './immich/managedFileSession';
-import {createGalleryThumbnailPage} from './ui/galleryThumbnailWindow';
+import {createGalleryThumbnailPage,createGalleryThumbnailWindow} from './ui/galleryThumbnailWindow';
 import type {ThumbnailTile} from './ui/galleryThumbnailWindow';
 import {createViewerLifecycle} from './ui/viewerLifecycle';
 import type {ViewerSource} from './ui/viewerLifecycle';
@@ -35,9 +35,9 @@ function OwnershipViewer({source,photoId,onReady,onFailed,onCleanupFailed}:{
   },[source,photoId]);
   return <View style={{flex:1}}><Text style={{color:'#fff'}}>Preview lease held (not rendered)</Text></View>;
 }
-export default function App({extended=false,ownershipOnly=false}:{extended?:boolean;ownershipOnly?:boolean}){
-  const rounds=extended||ownershipOnly?6:1;
-  const mode=ownershipOnly?'scoped-gallery-ownership-long':extended?'scoped-gallery-long':'scoped-gallery-render';
+export default function App({extended=false,ownershipOnly=false,focusWindow=false}:{extended?:boolean;ownershipOnly?:boolean;focusWindow?:boolean}){
+  const rounds=extended||ownershipOnly||focusWindow?6:1;
+  const mode=focusWindow?'scoped-gallery-focus-long':ownershipOnly?'scoped-gallery-ownership-long':extended?'scoped-gallery-long':'scoped-gallery-render';
   const manager=useKeplerAppStateManager();
   const foreground=useRef(manager.getCurrentState()==='active'),mounted=useRef(true),started=useRef(false),fault=useRef(false);
   const session=useRef<Session|null>(null),gallery=useRef<ReturnType<typeof createGalleryThumbnailPage>|null>(null);
@@ -93,7 +93,7 @@ export default function App({extended=false,ownershipOnly=false}:{extended?:bool
           if(nativeId)throw Error('overlap');
           if(path.includes('/thumbnail')){
             const used=[...held.values()].reduce((a,b)=>a+b,0);
-            if(held.size>=(scope==='gallery'?12:2))throw Error('count');
+            if(held.size>=(scope==='gallery'&&!focusWindow?12:2))throw Error('count');
             if(scope==='gallery'&&(!path.endsWith('size=thumbnail')||limit!==Math.min(512*1024,4*1024*1024-used)))throw Error('budget');
             if(scope==='viewer'&&(!path.endsWith('size=preview')||limit!==6*1024*1024))throw Error('viewer');
           }
@@ -140,16 +140,20 @@ export default function App({extended=false,ownershipOnly=false}:{extended?:bool
       const s=session.current;
       const version=async()=>{if(await s.client.version()!==2)throw Error('version');};
       const showPage=async()=>{
-        gallery.current=createGalleryThumbnailPage(s.source(),{
+        gallery.current=(focusWindow?createGalleryThumbnailWindow:createGalleryThumbnailPage)(s.source(),{
           change:publish,cleanupFailed:()=>{fault.current=true;},
         });
         gallery.current.show(ids,0);
-        await wait(()=>latest.current.length===12&&latest.current.every(t=>t.state==='ready'&&readyTiles.current.get(t.id)===t.uri));
-        if(held.size!==12)throw Error('gallery count');
-        // Moving focus within a full page must retain its twelve sources.
+        const ready=(targets:readonly string[])=>latest.current.length===12&&readyTiles.current.size===targets.length&&
+          latest.current.every(t=>targets.includes(t.id)?t.state==='ready'&&!!t.uri&&readyTiles.current.get(t.id)===t.uri:!t.uri);
+        await wait(()=>ready(focusWindow?ids.slice(0,2):ids));
+        if(held.size!==(focusWindow?2:12))throw Error('gallery count');
         const before=requests;
         gallery.current.show(ids,11);
-        if(requests!==before||readyTiles.current.size!==12)throw Error('focus reload');
+        if(focusWindow){
+          await wait(()=>ready(ids.slice(10,12)));
+          if(requests!==before+2||held.size!==2)throw Error('focus window count');
+        }else if(requests!==before||readyTiles.current.size!==12)throw Error('focus reload');
       };
       const showViewer=async(i:number)=>{
         const n=++serial.current;
@@ -168,7 +172,7 @@ export default function App({extended=false,ownershipOnly=false}:{extended?:bool
         if(!await s.switchScope('gallery')||held.size!==0)throw Error('viewer switch');
         await showPage();await phase('gallery-'+(round+1));
       }
-      const expected=12*(rounds+1)+2*rounds;
+      const expected=(focusWindow?4:12)*(rounds+1)+2*rounds;
       if(!close()||Number(requests)!==expected+2||Number(terminals)!==expected+2||
         Number(releases)!==expected||Number(switches)!==2*rounds||Number(closes)!==1||
         seen.size!==expected)throw Error('cleanup');
@@ -178,7 +182,7 @@ export default function App({extended=false,ownershipOnly=false}:{extended?:bool
     finally{close();}
   };
   return <View style={{flex:1,padding:28,backgroundColor:'#0d1320',gap:8}}>
-    <Text style={{color:'#fff',fontSize:24}}>LOCAL TEST ONLY: {ownershipOnly?'gallery ownership without rendering':'full gallery rendering'}</Text>
+    <Text style={{color:'#fff',fontSize:24}}>LOCAL TEST ONLY: {focusWindow?'two-thumbnail focus window':ownershipOnly?'gallery ownership without rendering':'full gallery rendering'}</Text>
     <Pressable hasTVPreferredFocus onPress={start} style={{padding:12,alignSelf:'flex-start',backgroundColor:'#204263'}}>
       <Text style={{color:'#fff',fontSize:20}}>Run scoped gallery test</Text>
     </Pressable>

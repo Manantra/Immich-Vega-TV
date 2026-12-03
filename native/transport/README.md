@@ -5290,3 +5290,82 @@ from file deletion. Physical hardware and live-server
 behavior remain untested. The full machine-readable
 offline comparison is in the ignored local artifact
 .vega-local/scoped-all-memory-comparison.json.
+
+### Source lifetime review and bounded focus-window alternative
+
+Retaining the current gallery across a viewer transition
+would violate the existing mutually exclusive native scope
+contract. Native switchScope clears the prior private store;
+JS invalidates the old generation, releases its leases and
+waits for the worker terminal before opening the next scope.
+Keeping both stores would require new native admission,
+aggregate capacity, recovery and invalidation design. The
+current Photo metadata has no validated image revision or
+authorization freshness signal, and the transport does not
+expose conditional thumbnail revalidation. Asset ID alone
+does not establish unchanged or still-authorized content.
+Do not reuse released paths, overwrite a path with changed
+content, or retain images across session/background/refresh
+boundaries. The prior rendering measurements do not justify
+changing those guarantees or establish OS cache eviction.
+
+The lower-risk next experiment uses the existing two-image
+gallery focus-window owner without extending any lease
+lifetime. The twelve cards remain but only the focused
+thumbnail and its neighbor have image sources. The full
+gallery branch remains the default in the shared test.
+The new scoped-gallery-focus-long mode uses the same
+synthetic fixture, six scope-switch rounds, actual viewer,
+preview quality and 22 ordered phases as scoped-gallery-long.
+At every gallery visit it loads focus 0 and neighbor 1,
+then focus 11 and neighbor 10, waiting for the matching
+renderer callbacks after each change. The diagnostic
+enforces at most two held gallery files, existing native
+byte budgets and exact release-before-switch accounting.
+Expected: 28 thumbnails, 12 previews, 2 version requests,
+40 unique image paths, 40 individual releases, 12 switches
+and one close. Compared to the full gallery's 96 images,
+this is 58.3% fewer acquired image paths in this particular
+navigation sequence. It is not a matched image workload:
+ten gallery cards have placeholders, and rapid sequential
+focus movement may create additional paths. This is a
+UX/memory tradeoff to evaluate, not an adopted production
+design. It neither increases retention nor establishes
+bounded decoded memory.
+
+The new host integration test exercises the actual scoped
+JS adapter with a mocked native module for the full six
+rounds, two-file gallery peak, exact 42 starts, 40 distinct
+paths/releases, and scope transitions. The mock directory
+generator was corrected to keep the six-character suffix
+valid after ten switches. All 185 TypeScript tests passed.
+The 32 targeted Python tests (scoped fixture, memory runner,
+asset generator, comparison, lifecycle, monitor) passed.
+The comparison utility explicitly labels the focus versus
+full-gallery workload difference. The native host scoped
+session regression passed. The official SDK typecheck,
+release builds and VPT native module/identity/isolated CA
+checks passed on all three architectures; read-only
+serial-bound preflight also passed.
+
+Build uses the same staging instructions as the extended
+scoped gallery probe, with project CaresManagedScopedFocusProbe,
+NativeManagedScopedFocusProbe.tsx as NativeModuleCheck.tsx,
+the updated shared gallery probe, and the existing module
+0.0.23. Package SHA-256:
+- aarch64: 460c0922fddb39f34b2497806ff5f27ddbb809786d4befdeac295d62c7d859d8
+- armv7: 430d252f3d278bac6937c5513a3f4c56f0ecb672f0fce49e227d14def5cf8727
+- x86_64: 1589226654a84a1d2b6bb50b313efd318419e143dbed7352053ea6a1354d0221
+
+No emulator installation or runtime measurement in this step.
+After separate approval of possible main-app preference loss:
+```bash
+python3 tests/run_managed_memory_controls.py .vega-local/scoped-focus-run scoped-gallery-focus-long pss --allow-main-reinstall
+python3 tests/compare_scoped_renderer_memory.py \
+  --scoped-gallery-long .vega-local/scoped-long-gallery-run/scoped-gallery-long \
+  --scoped-gallery-focus-long .vega-local/scoped-focus-run/scoped-gallery-focus-long
+```
+
+No production source, server configuration, native module,
+trust policy, persistent cache or login gate changed.
+Physical-device and remote CI results remain unverified.

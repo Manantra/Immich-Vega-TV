@@ -5,11 +5,11 @@ import json
 import math
 from pathlib import Path
 import re
-from run_managed_memory_controls import (SCOPED_LONG, SCOPED_OWNERSHIP,
+from run_managed_memory_controls import (SCOPED_LONG, SCOPED_OWNERSHIP, SCOPED_FOCUS,
     ASSET_MODES, labels_for, verify_messages, verify_requests)
 from vvd_memory_monitor import FIELDS
 
-MODES=(SCOPED_LONG,SCOPED_OWNERSHIP,*ASSET_MODES)
+MODES=(SCOPED_LONG,SCOPED_OWNERSHIP,*ASSET_MODES,SCOPED_FOCUS)
 
 def read_run(root,mode):
     if mode not in MODES:raise ValueError("Unexpected comparison mode")
@@ -50,12 +50,13 @@ def compare(reports):
         raise ValueError("Expected fresh independent processes")
     by_mode={r["mode"]:r for r in reports}
     pairs=[]
-    for first,second in ((SCOPED_LONG,SCOPED_OWNERSHIP),(ASSET_MODES[1],ASSET_MODES[0])):
+    for first,second in ((SCOPED_LONG,SCOPED_OWNERSHIP),(ASSET_MODES[1],ASSET_MODES[0]),(SCOPED_LONG,SCOPED_FOCUS)):
         if first not in by_mode or second not in by_mode:continue
         a,b=by_mode[first],by_mode[second]
         if [p["phase"] for p in a["phases"]]!=[p["phase"] for p in b["phases"]]:
             raise ValueError("Unmatched measurement phases")
         pairs.append({"first":first,"second":second,
+            "workload_note":"Different thumbnail counts (84 versus 28); UX/workload tradeoff" if second==SCOPED_FOCUS else "Matched image workload",
             "idle_delta_difference":{f:a["metrics"][f]["delta"]-b["metrics"][f]["delta"] for f in FIELDS},
             "phase_delta_pss_difference":[{"phase":p["phase"],"difference":p["delta_pss"]-q["delta_pss"]}
                     for p,q in zip(a["phases"],b["phases"])]})

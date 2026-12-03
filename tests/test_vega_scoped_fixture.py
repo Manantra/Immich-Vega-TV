@@ -109,6 +109,30 @@ class ScopedFixtureTests(unittest.TestCase):
                 if rows==events:verify_requests(p,mode)
                 else:
                     with self.assertRaises(ValueError):verify_requests(p,mode)
+    def test_focus_control_exact_events_and_approval(self):
+        from run_managed_memory_controls import SCOPED_FOCUS,SCOPED_LONG,labels_for,profile_for,run,verify_requests,verify_messages
+        from vega_scoped_fixture import expected_focus
+        mode=SCOPED_FOCUS
+        self.assertEqual(labels_for(mode),labels_for(SCOPED_LONG))
+        self.assertFalse(profile_for(mode,"pss",False))
+        for profile in (None,"heap"):
+            with self.assertRaises(ValueError):profile_for(mode,profile,False)
+        with patch("run_managed_memory_controls.preflight") as preflight:
+            with self.assertRaises(ValueError):run(Path("unused"),mode)
+            with self.assertRaises(ValueError):run(Path("unused"),mode,True,allow_main_reinstall=True)
+            preflight.assert_not_called()
+        events=expected_focus()
+        self.assertEqual(len(events),42)
+        self.assertEqual(sum(e["event"]=="image" and e["path"].endswith("size=thumbnail") for e in events),28)
+        self.assertEqual(sum(e["event"]=="image" and e["path"].endswith("size=preview") for e in events),12)
+        verify_messages(["START "+mode,*labels_for(mode),"ALL PASS"],mode)
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/"fixture.log"
+            for rows in (events,events[:-1],events+[events[-1]],events[:1]+events[2:3]+events[1:2]+events[3:]):
+                p.write_text("READY\n"+"\n".join(map(json.dumps,rows))+"\n")
+                if rows==events:verify_requests(p,mode)
+                else:
+                    with self.assertRaises(ValueError):verify_requests(p,mode)
     def test_navigation_exact_sequence_and_same_pid_markers(self):
         from vega_scoped_fixture import expected_navigation,verify_navigation
         from run_scoped_bridge_probe import NAV_MARKERS,verify_navigation_result

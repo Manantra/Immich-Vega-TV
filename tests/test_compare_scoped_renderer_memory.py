@@ -29,6 +29,18 @@ class ComparisonTests(unittest.TestCase):
             self.assertEqual(len(r["matched_pairs"][0]["phase_delta_pss_difference"]),22)
             with self.assertRaises(ValueError):compare([x,x])
             with self.assertRaises(ValueError):compare([x,dict(y,pid=x["pid"])])
+    def test_focus_comparison_discloses_different_workload(self):
+        from run_managed_memory_controls import SCOPED_LONG,SCOPED_FOCUS
+        from vega_scoped_fixture import expected_render,expected_focus
+        with tempfile.TemporaryDirectory() as t:
+            p=Path(t);a,b=p/"full",p/"focus"
+            self.make(a,SCOPED_LONG,123,50);self.make(b,SCOPED_FOCUS,456,20)
+            for root,events in ((a,expected_render(rounds=6)),(b,expected_focus())):
+                (root/"fixture.log").write_text("READY\n"+"\n".join(map(json.dumps,events))+"\n")
+            result=compare([read_run(a,SCOPED_LONG),read_run(b,SCOPED_FOCUS)])
+            pair=result["matched_pairs"][0]
+            self.assertIn("84 versus 28",pair["workload_note"])
+            self.assertEqual(pair["idle_delta_difference"]["TOTAL_Pss"],30)
     def test_invalid_runs(self):
         with tempfile.TemporaryDirectory() as t:
             p=Path(t)/"a";mode=ASSET_MODES[0]

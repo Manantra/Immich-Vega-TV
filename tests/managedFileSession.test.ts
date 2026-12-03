@@ -253,3 +253,45 @@ test('rapid viewer replacement cancels old adapter job, releases its terminal an
   assert.deepEqual(newEvents,['loading','rendering','ready','ready callback']);
   s.close();
 });
+
+test('gallery hands off two occupied slots to the actual adapter viewer without overlap',async()=>{
+  const {createGalleryThumbnailWindow}=await import('../src/ui/galleryThumbnailWindow.ts');
+  const {createViewerLifecycle}=await import('../src/ui/viewerLifecycle.ts');
+  const f=fixture(),s=createManagedFileSession(server,key,f.module,f.clock);
+  const page=[id,'12345678-1234-4234-8234-123456789003','12345678-1234-4234-8234-123456789004'];
+  let tiles:readonly import('../src/ui/galleryThumbnailWindow.ts').ThumbnailTile[]=[];
+  const gallery=createGalleryThumbnailWindow(s,{change:next=>{tiles=next;},cleanupFailed:()=>assert.fail('cleanup')});
+  gallery.show(page,0);f.file();await settle();f.file();await settle();
+  assert.equal(f.files.size,2);assert.equal(tiles.filter(t=>t.uri).length,2);
+  gallery.close();assert.equal(f.files.size,0);assert.ok(tiles.every(t=>!t.uri));
+  let displayed:import('../src/ui/viewerLifecycle.ts').ViewerSourceImage|undefined;
+  const viewer=createViewerLifecycle(s,id,'preview',{
+    change:state=>{displayed='image' in state?state.image:undefined;},ready:()=>{},failed:()=>assert.fail('load'),
+    cleanupFailed:()=>assert.fail('cleanup'),
+  });
+  const result=viewer.start();f.file();await result;
+  assert.equal(displayed?.quality,'preview');viewer.loaded(displayed!);viewer.dispose();
+  assert.equal(f.files.size,0);
+  assert.deepEqual(f.starts.map(r=>r.slice(1)),[
+    ['/assets/'+page[0]+'/thumbnail?size=thumbnail','GET','','2097152'],
+    ['/assets/'+page[1]+'/thumbnail?size=thumbnail','GET','','2097152'],
+    [preview,'GET','','6291456'],
+  ]);
+  assert.deepEqual(f.calls,[['start','immich-1'],['terminal','immich-1'],['start','immich-2'],
+    ['terminal','immich-2'],['release','immich-1'],['release','immich-2'],['start','immich-3'],
+    ['terminal','immich-3'],['release','immich-3']]);
+  s.close();
+});
+test('gallery-to-viewer handoff during in-flight thumbnail cancellation flushes releases before preview',async()=>{
+  const {createGalleryThumbnailWindow}=await import('../src/ui/galleryThumbnailWindow.ts');
+  const f=fixture(),s=createManagedFileSession(server,key,f.module,f.clock);
+  const gallery=createGalleryThumbnailWindow(s,{change:()=>{},cleanupFailed:()=>assert.fail('cleanup')});
+  gallery.show([id,'12345678-1234-4234-8234-123456789003'],0);
+  f.file();await settle();
+  gallery.close();const next=s.viewerImage(id);assert.equal(f.starts.length,2);
+  f.file();await settle();
+  assert.deepEqual(f.calls,[['start','immich-1'],['terminal','immich-1'],['start','immich-2'],['cancel','immich-2'],
+    ['terminal','immich-2'],['release','immich-1'],['release','immich-2'],['start','immich-3']]);
+  f.file();const lease=await next;assert.equal(lease.quality,'preview');assert.equal(f.files.size,1);
+  lease.release();s.close();
+});

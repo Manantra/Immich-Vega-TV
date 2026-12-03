@@ -4058,3 +4058,64 @@ and real server settings remain unchanged. The next safe
 development target is a separate bounded gallery ownership
 strategy and application-level navigation validation, without
 raising the existing native two-file limit by assumption.
+
+### Bounded gallery thumbnail focus window (host-tested candidate)
+
+The normal gallery has twelve cards per page. Keeping twelve
+native file sources alive would exceed the evaluated store's
+two-file limit. Releasing a file just after Image.onLoad and
+continuing to display its URI would rely on unverified renderer
+retention. Neither approach is adopted here.
+
+The separate galleryThumbnailWindow candidate preserves all
+page cards and selects at most two generated thumbnail sources:
+the focused card and its following neighbor (the preceding
+neighbor at the end of a page). Other cards have metadata/
+placeholder state and remain navigable in a future consumer.
+This is an explicit UX tradeoff for evaluation, not the
+chosen production gallery. The existing main gallery is unchanged.
+
+The controller accepts at most PAGE_SIZE distinct UUIDs,
+owns at most two image leases, and loads only thumbnail
+quality through a single sequential worker. It retains common
+leases when focus changes, removes old logical sources and
+releases abandoned leases before starting more work, cancels
+obsolete pending requests, and waits for their terminal
+delivery. Late capabilities are released rather than published.
+A failed tile is not retried until it leaves the active window.
+Matching renderer errors clear and release their source; stale
+callbacks do not affect a replacement. A cleanup failure stops
+the window, and session invalidation clears all logical sources.
+Snapshot callbacks may change focus without starting another
+request before the outer removal completes. The ready tile
+state means the URI has been received, not that native rendering
+has completed. UI callbacks are trusted application code.
+There is no image cache API, file access or new native permission.
+
+The next consumer must close the gallery owner before acquiring
+a viewer source, and create a fresh window when returning to the
+gallery. The actual managed adapter's shared queue supports
+that handoff even while a cancelled thumbnail terminal is still
+pending: deferred release must be flushed before the preview
+job starts. Two new integration tests exercise both idle and
+in-flight transitions with the real JS adapter and a mock
+native module. Eleven standalone tests cover selection,
+capacity, focus/page changes, late results, invalidation,
+renderer errors, failure, empty pages and reentrant focus updates.
+All 160 TypeScript tests and the installed SDK typecheck passed.
+
+This candidate does not include a React gallery or a Vega
+runtime test yet. It is not a full twelve-image grid, does not
+cover person portraits or album cover ownership, and does not
+establish bounded renderer memory. To preserve the familiar
+full gallery, a separate explicitly sized thumbnail page
+budget with native byte/count enforcement and measured
+decoded-image usage should be evaluated. It must not be
+implemented by silently increasing the two-file viewer limit
+or relying on removed sources. Before choosing the final UI,
+compare these designs using synthetic data, with no real server
+or personal images. The previously blocked cache investigation
+is not part of this work.
+
+No installed package, native implementation, live-login gate,
+trust policy or Immich server settings were changed.

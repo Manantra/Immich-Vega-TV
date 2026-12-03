@@ -56,7 +56,7 @@ def collect(upstream, ca_file, mpl_file, destination):
         "Mozilla CA extract: MPL-2.0; original PEM preserved separately.",
         ca.URL, "SHA256: " + ca.SHA256,
         "License text source: " + MPL_URL, "SHA256: " + MPL_SHA256,
-        "Exact Mozilla preferred-form source revision: still to be verified.",
+        "Exact Mozilla source reproduction is verified separately by verify-ca-source.py; this notice collection alone does not contain that evidence.",
         "Incomplete: SDK and JavaScript dependency notices, corresponding-source delivery,",
         "distribution terms, branding and codec review remain release gates.",
         "This collection is local evidence only; do not treat it as a distribution grant.",

@@ -24,6 +24,7 @@ def load(name, file):
 
 transport = load("transport", "collect-transport-license-evidence.py")
 mit = load("mit", "collect-vega-mit-notices.py")
+ca_source = load("ca_source", "verify-ca-source.py")
 NPM = {
     "node_modules/@babel/runtime": ("runtime-7.29.17.tgz", "83d2b5c4a0ebbcbd673ed7c89502d779fb39b1911162f8f0b878930f0eb23de4"),
     "node_modules/base64-js": ("base64-js-1.5.1.tgz", "b1b7a945b52685269083425216d6597e33d97bf21699d656e92fdb3eb5210a85"),
@@ -148,6 +149,9 @@ def collect(project, native, upstream, review, commit, output):
         scratch = Path(scratch)
         transport.collect(upstream, ca_file, review / "MPL-2.0.txt", scratch / "transport")
         mit.collect(project, review / "polyfills-upstream", scratch / "mit")
+        ca_source.reproduce(review / "ca-source", ca_file, scratch / "ca-source")
+        for path in (scratch / "ca-source").iterdir():
+            files["public-ca/source/" + path.name] = path.read_bytes()
         for group in ("transport", "mit"):
             for path in (scratch / group).iterdir():
                 files["notices/" + group + "/" + path.name] = path.read_bytes()
@@ -157,10 +161,13 @@ def collect(project, native, upstream, review, commit, output):
         "checked_current_build_input_sources": checked,
         "bundle_evidence": inventory["sha256"],
         "npm_archives": npm,
+        "public_ca_source": {"mozilla_commit": ca_source.MOZILLA_COMMIT,
+                             "curl_converter_commit": ca_source.CURL_COMMIT,
+                             "reproduced_bundle_sha256": ca_source.ca.SHA256},
         "limitations": [
             "No Amazon SDK binaries, generated SDK source, lockfile, private project assets or system bundles included.",
             "Public upstream release archives are unmodified and may contain their own published test fixtures.",
-            "Exact CA preferred-form source and native runtime source/notice obligations remain open.",
+            "Native runtime source/notice obligations remain open; the pinned CA extract is reproduced from its exact source.",
             "No complete source-to-binary reproducibility or GPL corresponding-source compliance established.",
             "npm tarballs are published package artifacts, not necessarily preferred-form source trees.",
             "Amazon terms and release distribution rights remain unresolved. Do not distribute as a release.",

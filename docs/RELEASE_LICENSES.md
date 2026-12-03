@@ -15,10 +15,9 @@ The original curl COPYING and OpenSSL LICENSE.txt are taken directly from the
 hash-pinned release archives. Mozilla's official [plain-text MPL-2.0](https://www.mozilla.org/media/MPL/2.0/index.f75d2927d3c1.txt)
 is pinned separately. See [Mozilla's license](https://www.mozilla.org/MPL/2.0/)
 for source availability and notice obligations. The public CA extract remains
-unmodified; its header identifies the Mozilla source and conversion tool,
-but the exact preferred-form source revision must still be established.
+unmodified; its exact source and converter are verified in the final section below.
 
-Generate a local, non-distributable draft evidence directory using the existing
+Generate a local draft evidence directory using the existing
 verified upstream archives and CA asset:
 
 ```bash
@@ -48,8 +47,8 @@ actual package:
 - Establish the exact corresponding-source delivery method for the app and
   linked dependencies, including the build scripts and pinned source versions.
   Preserve applicable copyright, attribution, and third-party notices.
-- Establish the matching Mozilla CA source revision and source-availability
-  mechanism; the converted PEM and MPL text alone do not prove compliance.
+- Preserve the verified matching Mozilla CA source and converter (see final
+  section) and establish the source-availability mechanism for distribution.
 - Inventory actual bundled JavaScript and native dependencies, including
   React, React Native, Amazon SDK packages, static runtime libraries, and
   transitive components. Do not equate every installed development dependency
@@ -302,3 +301,54 @@ provenance, SDK/LLVM runtime source and notice obligations, and Amazon
 distribution rights are unresolved. Do not publish the archive as a
 complete corresponding-source package. No app binary or project license
 was changed.
+
+## Exact public CA source reproduction — 2026-12-03
+
+This supersedes the earlier outstanding CA source provenance item and the
+historical v2 archive instructions. The actual Mozilla certdata.txt was
+located at commit 7ff62457dcf126523608e2f4b90d232d49d58185 (NSS 3.132
+update). Its SHA-256 exactly matches the source hash embedded in the
+reviewed PEM bundle. The curl conversion script version 1.35 was located
+at commit a7342f165557f6889e6ba9ba193f0499b5084327, with its original
+COPYING text. All three source files are separately hash-pinned.
+
+Reproduce the local evidence using the following fixed upstream URLs:
+
+```bash
+mkdir -p .vega-local/license-review/ca-source
+curl --proto '=https' --proto-redir '=https' -fsSL --max-time 25 \
+  https://raw.githubusercontent.com/mozilla-firefox/firefox/7ff62457dcf126523608e2f4b90d232d49d58185/security/nss/lib/ckfw/builtins/certdata.txt \
+  -o .vega-local/license-review/ca-source/certdata.txt
+curl --proto '=https' --proto-redir '=https' -fsSL --max-time 25 \
+  https://raw.githubusercontent.com/curl/curl/a7342f165557f6889e6ba9ba193f0499b5084327/scripts/mk-ca-bundle.pl \
+  -o .vega-local/license-review/ca-source/mk-ca-bundle.pl
+curl --proto '=https' --proto-redir '=https' -fsSL --max-time 25 \
+  https://raw.githubusercontent.com/curl/curl/a7342f165557f6889e6ba9ba193f0499b5084327/COPYING \
+  -o .vega-local/license-review/ca-source/COPYING
+python3 scripts/verify-ca-source.py \
+  .vega-local/license-review/ca-source \
+  .vega-local/ImmichVegaTV/assets/immich-public-ca.pem \
+  .vega-local/license-review/ca-source-evidence
+(cd .vega-local/license-review/ca-source-evidence && shasum -a 256 -c SHA256SUMS)
+```
+
+The verifier checks all input hashes before invoking the unchanged Perl
+script with its offline -n option. A temporary copy of certdata.txt receives
+the modification timestamp recorded in the historical bundle header
+(2026-11-05 04:12:01 UTC). The output is byte-identical to the installed
+118-certificate bundle, SHA-256
+427c064216761a1e72a8b30f0d954d08cb6e4435a82091fb865afd20c8497285.
+This reconstructs the exact reviewed extract, not Mozilla's entire browser
+trust policy, and is not a CA update.
+
+The source draft collector now invokes the same verifier and embeds the
+source, converter, converter license, reproduced PEM and evidence
+manifest. Use the previous archive command with a fresh output filename,
+source-draft-v3-final.tar.gz. Two independent runs yielded identical
+57,063,237-byte archives with SHA-256
+8885fa5c6876cb06c114c5183c9b729ec453d3e55c7eb74e97ab836db61823cc.
+All 27 listed member digests were independently verified. Five new
+regression tests passed. No shipped trust asset, app binary or SDK was
+changed. The source availability mechanism for distribution, exact native
+runtime notices, complete corresponding source and Amazon terms remain
+unresolved. The local archive is still only a draft.

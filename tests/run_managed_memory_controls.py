@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Separate process memory controls for the same synthetic PNG."""
+import argparse
+from contextlib import ExitStack
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from run_native_lifecycle_probe import ROOT, MAIN, PROBE, LAUNCHER, SERIAL, command, device, state, until, stop, verify_managed_packages
+from vvd_memory_monitor import MemoryMonitor
+from vega_managed_image_fixture import FIRST, route, fixture_event, png
+from vega_response_cancel_fixture import read_events
+
+LABELS=["baseline","held-1","cleared-1","held-2","cleared-2","idle"]
+PROJECT="CaresManagedMemoryProbe"
+PORT="18786"
+
+def verify_messages(messages,mode):
+    if messages!=["START "+mode,*LABELS,"ALL PASS"]:
+        raise ValueError("Unexpected control phase sequence")
+
+def verify_requests(path,mode):
+    events=read_events(path)
+    expected=[{"event":"recovery","synthetic_key":True,"cookie_present":False},
+              *[fixture_event(route(FIRST,"preview")) for _ in range(2)]] if mode=="transport" else []
+    if events!=expected:
+        raise ValueError("Unexpected control fixture requests")
+
+def verify_assets():
+    with tempfile.TemporaryDirectory() as tmp:
+        target=Path(tmp)/"control.png"
+        for arch in ("aarch64","armv7","x86_64"):
+            pkg=ROOT/".vega-local"/PROJECT/f"build/{arch}-release/{PROJECT.lower()}_{arch}.vpkg"
+            target.unlink(missing_ok=True)
+            command("vega","exec","vpt","dump",str(pkg),"bundle/assets/ControlImage.png","--dest-path",str(target))
+            if target.read_bytes()!=png(1024,1024):
+                raise ValueError("Packaged PNG differs from network fixture")
+    print("PASS all packaged PNGs byte-identical to network fixture",flush=True)
+
+def preflight():
+    devices=[line.split() for line in command("vega","exec","vda","devices").splitlines()
+             if line.strip() and not line.startswith("List of devices")]
+    if devices!=[[SERIAL,"device"]]:raise RuntimeError("Only disposable VVD allowed")
+    import json
+    info=json.loads(device("info"))
+    if info.get("simulated") is not True or info.get("profile")!="tv":raise RuntimeError("Only simulated TV allowed")
+    installed=device("installed-apps").splitlines()
+    if PROBE in installed or MAIN not in installed or LAUNCHER not in installed:raise RuntimeError("Unexpected app set")
+    if device("is-port-forwarded","--port",PORT,"--forward","false")!="false":raise RuntimeError("Existing mapping")
+
+def run(output,mode):
+    preflight()
+    output.mkdir(parents=True,exist_ok=False)
+    fixture_log=output/"fixture.log"
+    log=output/"device.log"
+    main_pkg=ROOT/".vega-local/ImmichVegaTV/build/aarch64-release/immichvegatv_aarch64.vpkg"
+    pkg=ROOT/".vega-local"/PROJECT/f"build/aarch64-release/{PROJECT.lower()}_aarch64.vpkg"
+    if not main_pkg.is_file() or not pkg.is_file():raise RuntimeError("Missing package")
+    server=stream=keypress=None
+    install_attempted=owns_mapping=False
+    try:
+        # Keep the independent fixture running in both modes. Asset mode
+        # must issue no requests and deliberately has no reverse mapping.
+        with fixture_log.open("w") as out:
+            server=subprocess.Popen([sys.executable,"-u",str(ROOT/"tests/vega_managed_image_fixture.py"),"serve",
+                str(ROOT/".vega-local/cares-managed-formats-tls")],stdout=out,stderr=subprocess.STDOUT,start_new_session=True)
+        until(lambda: fixture_log.read_text().startswith("READY\n"),5,"Fixture not ready")
+        if mode=="transport":
+            device("start-port-forwarding","--port",PORT,"--forward","false")
+            owns_mapping=True
+        with log.open("w") as out:
+            stream=subprocess.Popen(["vega","exec","vda","shell","loggingctl log -f -v com.manantra.immichvegatv.netprobe"],stdout=out,stderr=subprocess.STDOUT,start_new_session=True)
+        time.sleep(1)
+        install_attempted=True
+        print(command("vega","run-app",str(pkg),PROBE,timeout=45),flush=True)
+        pid=until(lambda: (s[0] if (s:=state()) and s[1]=="VISIBLE" else None),15,"Probe not visible",.2)
+        print("Control",mode,"PID",pid,flush=True)
+        def messages():
+            return [m.group(1) for line in log.read_text(errors="replace").splitlines()
+                    if f"com.manantra.immichvegatv.netprobe[{pid}]" in line and (m:=re.search(r"'IMMICH_MEMORY_CONTROL', '([^']*)'",line))]
+        with MemoryMonitor(output/"memory",component=PROBE) as monitor:
+            def ready():
+                with monitor.lock:return sum(r["pid"]==pid for r in monitor.rows)>=3
+            until(ready,35,"No monitor samples",.2)
+            time.sleep(3)
+            if state()!=(pid,"VISIBLE"):raise RuntimeError("Lost foreground")
+            keypress=subprocess.Popen(["vega","exec","vda","shell","inputd-cli button_press KEY_ENTER"],
+                stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+            def next_label(i):
+                current=messages()
+                if any(m.startswith("FAIL") for m in current):raise RuntimeError("Control reported failure")
+                if current and current[0]!="START "+mode:raise RuntimeError("Wrong control selected")
+                return len(current)>i+1
+            for i,label in enumerate(LABELS):
+                until(lambda:next_label(i),25,"Missing control phase "+label,.1)
+                expected=["START "+mode,*LABELS[:i+1]]
+                if messages()!=expected or state()!=(pid,"VISIBLE"):raise RuntimeError("Phase/PID mismatch")
+                monitor.phase(label,5)
+                if messages()!=expected or monitor.phases[-1]["pid"]!=pid or state()!=(pid,"VISIBLE"):
+                    raise RuntimeError("Crossed phase or changed PID")
+            until(lambda:len(messages())>=len(LABELS)+2,20,"No control result",.2)
+            verify_messages(messages(),mode)
+        verify_requests(fixture_log,mode)
+        print("PASS",mode,"same-PID samples and exact independent fixture events",flush=True)
+    finally:
+        errors=[]
+        def cleanup(name,action):
+            try:action()
+            except Exception as e:errors.append(name+": "+str(e))
+        cleanup("input",lambda:stop(keypress))
+        cleanup("log",lambda:stop(stream))
+        if install_attempted:
+            def terminate():
+                if PROBE in device("running-apps").splitlines():device("terminate-app","--appName",PROBE)
+            def uninstall():
+                if PROBE in device("installed-apps").splitlines():device("uninstall-app","--appName",PROBE)
+            cleanup("terminate",terminate)
+            cleanup("uninstall",uninstall)
+        cleanup("fixture",lambda:stop(server))
+        if owns_mapping:cleanup("mapping",lambda:device("stop-port-forwarding","--port",PORT,"--forward","false"))
+        if install_attempted:cleanup("restore main",lambda:print(command("vega","run-app",str(main_pkg),MAIN,timeout=45),flush=True))
+        if errors:raise RuntimeError("Cleanup incomplete: "+"; ".join(errors))
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output",type=Path)
+    parser.add_argument("mode",choices=("transport","asset"))
+    args=parser.parse_args()
+    verify_managed_packages(managed_formats=True,managed_memory=True)
+    verify_assets()
+    run(args.output.resolve()/args.mode,args.mode)

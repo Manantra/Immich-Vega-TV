@@ -139,8 +139,8 @@ def verify_session_packages(main_pkg, probe_pkg):
                 raise ValueError("Native module differs from main app")
             print(f"PASS: {arch} package identities, identical session module and isolated CA assets", flush=True)
 
-def verify_managed_packages(managed_session=False, managed_adapter=False, managed_image=False, managed_formats=False):
-    project_name="CaresManagedFormatsProbe" if managed_formats else "CaresManagedImageProbe" if managed_image else "CaresManagedAdapterProbe" if managed_adapter else "CaresManagedSessionProbe" if managed_session else "CaresManagedProbe"
+def verify_managed_packages(managed_session=False, managed_adapter=False, managed_image=False, managed_formats=False, managed_memory=False):
+    project_name="CaresManagedMemoryProbe" if managed_memory else "CaresManagedFormatsProbe" if managed_formats else "CaresManagedImageProbe" if managed_image else "CaresManagedAdapterProbe" if managed_adapter else "CaresManagedSessionProbe" if managed_session else "CaresManagedProbe"
     module_name="CaresManagedFormatsTransportProbe" if managed_formats else "CaresManagedImageTransportProbe" if managed_image else "CaresManagedAdapterTransportProbe" if managed_adapter else "CaresManagedSessionTransportProbe" if managed_session else "CaresManagedTransportProbe"
     tls_name="cares-managed-formats-tls" if managed_formats else "cares-managed-image-tls" if managed_image else "cares-managed-adapter-tls" if managed_adapter else "cares-managed-session-tls" if managed_session else "cares-managed-tls"
     project=ROOT/".vega-local"/project_name

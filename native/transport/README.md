@@ -1940,3 +1940,108 @@ The final harness exited zero, uninstalled the diagnostic and
 restored the main app (PID 154631, VISIBLE). Only disposable probes
 use the documented Metro watchman setting. Production module,
 authentication gate and trust policy remain unchanged.
+
+### Isolating retained image memory: transport vs packaged renderer controls
+
+The prior full formats run retained 122573.5 PSS raw units above
+baseline after unmounting the image. Two disposable controls now
+use the exact same 3147060-byte, 1024x1024 PNG in separate app
+processes, with the same SDK-generated consumer and the previously
+validated 0.0.17 native module. The transport control initializes
+the managed session and retrieves a version response before its
+baseline. It then uses the actual ImmichClient.viewerImage path
+twice, verifies each returned URI fingerprint, holds the URI for a
+measurement window, and drops its reference without mounting an
+Image. The asset control mounts the byte-identical packaged PNG
+twice, requires Image onLoad and sufficient proportional dimensions,
+and unmounts it without invoking the native transport bridge or
+converting to a JS data URI. VPT checks the packaged PNG against
+the server fixture for all three architectures in addition to the
+existing package, module and isolated CA checks.
+
+Each phase is held for nine seconds (final idle: fifteen seconds).
+The same-PID scoped Vega Memory Monitor must be ready before input.
+The harness checks exact phase ordering and actual visibility before
+and after each five-second measurement window. An independent host
+fixture requires exactly one version and two preview requests in
+transport mode and zero requests in asset mode, where no reverse
+mapping is created. Both controls use synthetic data only. The
+first combined two-button probe did not start on remote input, so
+the final controls use a build-time mode and a single start button.
+The failed run did not yield comparable phase measurements.
+
+Reproduce with the previously verified 0.0.17 native module and
+the existing isolated formats TLS fixture:
+```bash
+vega project generate --template helloWorld --name CaresManagedMemoryProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/CaresManagedMemoryProbe
+(
+  cd .vega-local/CaresManagedMemoryProbe
+  mkdir -p assets
+  cp ../cares-managed-formats-tls/server.pem assets/transport-probe-ca.pem
+  cp ../../tests/NativeManagedMemoryProbe.tsx NativeModuleCheck.tsx
+  cp ../../tests/managedFormatDimensions.ts .
+  cp -R ../../src/immich immich
+  PYTHONPATH=../../tests python3 -c 'from pathlib import Path;from vega_managed_image_fixture import png,fingerprint;import json;data=png(1024,1024);Path("ControlImage.png").write_bytes(data);Path("ImageFixtureExpected.ts").write_text("export const expected="+json.dumps({"preview":fingerprint(data)})+" as const;\n")'
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  # Only in the disposable consumer, set metro.config.js's config to
+  # {resolver: {useWatchman: false}} as in earlier probes.
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransportprobe-0.0.17.tgz
+)
+for mode in transport asset; do
+  (
+    cd .vega-local/CaresManagedMemoryProbe
+    printf "export const controlMode: 'transport' | 'asset' = '%s';\n" "$mode" > ControlMode.ts
+    ./node_modules/.bin/tsc --noEmit --skipLibCheck
+    npm run build:release -- --reset-cache
+  )
+  python3 tests/run_managed_memory_controls.py .vega-local/cares-managed-memory-new "$mode"
+done
+```
+
+All 82 TypeScript tests, seven lifecycle-verifier cases, six
+memory-collector tests and two new control-verifier tests passed.
+The controls do not individually isolate libcurl, native base64,
+JS decode/re-encode or platform allocation; they compare the full
+network-to-URI route without rendering to packaged asset rendering
+without that route. The asset load path differs from rendering a
+data URI. Within-process deltas are more informative than absolute
+cross-process memory values; no forced GC, peak or physical hardware
+limit is established by these controls.
+
+Both final controls completed with exit code zero in distinct
+ARM64 VVD processes (transport PID 231986; packaged asset PID
+259683). All expected independent fixture events and on-device
+phase markers passed. The transport fixture saw exactly two
+authenticated PNG preview transfers and one version request;
+the asset fixture saw no requests. The main app was restored
+and confirmed VISIBLE (PID 282870).
+
+Official Vega Perf CLI phase medians (raw PSS monitor units):
+
+| Phase | Transport PSS | Samples | Packaged asset PSS | Samples |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline | 78238 | 15 | 70806 | 14 |
+| Held 1 | 124492 | 14 | 80694 | 15 |
+| Cleared 1 | 124508 | 14 | 80844.5 | 14 |
+| Held 2 | 144196 | 14 | 81038 | 15 |
+| Cleared 2 | 144206 | 14 | 81107 | 14 |
+| Final idle | 144217.5 | 14 | 81168 | 15 |
+
+The transport retained 65979.5 units (+84.3%) and the packaged
+asset retained 10362 units (+14.6%) above their respective
+baselines. The second transport cycle increased the held median
+by 19704 units; the second asset cycle increased it by 344.
+Native-heap medians rose only from 2894 to 2946 (transport) and
+2890 to 2958 (asset). These measurements establish that substantial
+retained process memory occurs before the renderer is invoked.
+They do not identify a specific allocator, establish a leak, or
+exclude additional costs of data URI rendering. Allocator caches,
+JS heap growth and multiple base64/byte representations remain
+possible explanations. Next evaluate direct reuse of the validated
+base64 envelope for image responses, with separate JS heap and
+transport controls; do not bypass endpoint, MIME, byte-length,
+cancellation or stale-session validation. Production login and
+transport selection remain unchanged.

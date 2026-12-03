@@ -4472,3 +4472,117 @@ changed. The next development target is a separate scoped JS
 adapter with bounded page ownership, followed by full-gallery
 rendering and memory measurement. No previously blocked cache
 investigation was repeated.
+
+### Scoped JS session and full-page gallery (host-tested; rendering package built)
+
+The new opt-in createScopedFileSession factory shares the existing
+managed file polling/queue engine with the previous unscoped
+adapter. FileImageLeases now has three explicit policies: the
+unchanged legacy viewer, scoped viewer, and scoped gallery.
+Each policy validates only the generated native path syntax
+and matching request serial in its fixed diagnostic namespace.
+The scoped viewer retains the previous two-file limits. The
+gallery tracks up to twelve leases and the 512 KiB per-file,
+4 MiB aggregate compressed byte budget; deferred releases
+remain charged until native release succeeds. The cap passed
+to a new request is reduced to the available remaining budget
+before admission. Local count/byte exhaustion rejects without
+starting a native request. Native checks remain authoritative.
+
+Each scoped source belongs to one generation. A different-scope
+transition aborts old image requests, synchronously notifies
+source subscribers, blocks new sources and requests, and queues
+the native switch after previously admitted work has settled.
+Existing metadata work can drain. Old image results are released
+or invalidated rather than delivered to a new scope. The native
+switch is responsible for checked final teardown, and only its
+success permits the JS owner to reset its path/lease registry.
+The monotonic request ID sequence is preserved. Failed native
+switch, release or uncertain terminal closes the adapter;
+same-scope selection is a no-op. The ordinary unscoped API and
+the existing two-image focus window remain available, with
+their regression tests passing. Generation notification clears
+logical sources; it is not synchronous renderer disposal and
+cannot revoke a URI string already copied by a consumer.
+
+createGalleryThumbnailPage reuses the serial thumbnail
+controller with all twelve page entries selected. Focus is
+prioritized on initial load, then the remaining IDs are loaded
+in page order; moving focus retains existing leases. A page
+change discards obsolete work before starting new transfers.
+Budget-exhausted or failed entries remain navigable placeholders
+without upgrading quality or repeatedly retrying. The controller's
+ready state means a file source arrived, not that onLoad has
+fired. This is a separate evaluation UI owner, not the existing
+production gallery component. Person/album tiles and application
+navigation remain to be integrated.
+
+Twelve new host integration tests cover full-page capacity,
+remaining-byte reservation down to one byte, metadata at
+capacity, generation-bound invalidation, active/queued abort,
+terminal delivery races, metadata drain, failed switches and
+release, malformed/oversized terminals, page replacement and
+focus changes. All 172 TypeScript tests, the installed SDK
+typecheck, scoped C++ test and 32 targeted Python tests passed.
+No native implementation or dependency was changed.
+
+The CaresManagedScopedGalleryProbe consumer uses the unchanged
+0.0.23 scoped native module, full-page owner, synthetic 4x3
+Image grid and actual application PhotoViewer. The harness
+requires all twelve matching thumbnail onLoad events per page,
+two preview readiness callbacks, 28 independent ordered HTTPS
+requests, 26 individual releases, two checked scope switches,
+and one successful session close. A native observation wrapper
+checks expected byte count/digest, generated-source uniqueness,
+budget, request replay and zero remaining leases at scope
+switch. The test uses two complete gallery displays separated
+by two viewer displays. The explicit PSS profile measures
+baseline, gallery-1, viewer-1, viewer-2, gallery-2, cleared
+and idle-late. The previous diagnostic PSS guard is unchanged.
+This finite test does not include background/warm return,
+real server thumbnails, pixel comparison, aggregate exhaustion
+over real HTTPS or cache inspection.
+
+Reproduce from the previously validated 0.0.23 module:
+```bash
+vega project generate --template helloWorld --name CaresManagedScopedGalleryProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/CaresManagedScopedGalleryProbe
+(
+  cd .vega-local/CaresManagedScopedGalleryProbe
+  mkdir -p assets ui
+  cp ../cares-managed-formats-tls/server.pem assets/transport-probe-ca.pem
+  cp ../../tests/NativeManagedScopedGalleryProbe.tsx NativeModuleCheck.tsx
+  cp ../../src/ui/{PhotoViewer.tsx,viewerLifecycle.ts,strings.ts,gallery.ts,galleryThumbnailWindow.ts} ui/
+  cp -R ../../src/immich .
+  python3 ../../tests/vega_scoped_fixture.py constants ScopedFixtureExpected.ts
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  # Only in the disposable consumer, set metro.config.js's config to
+  # {resolver: {useWatchman: false}} as in earlier probes.
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransportprobe-0.0.23.tgz
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release -- --reset-cache
+)
+PYTHONPATH=tests python3 -c 'from run_native_lifecycle_probe import verify_managed_packages;verify_managed_packages(managed_formats=True,managed_scoped_gallery=True)'
+```
+
+All three consumer release builds and VPT manifest/ABI/exact
+module/isolated CA checks passed. The Python verifier checks
+the exact 28-event rendering workload, explicit PSS profile,
+phase order, approval requirement and existing guard.
+The runtime test is prepared but not installed or executed.
+It requires separate approval for possible local main-app
+preference loss and restores the exact quality-enabled main
+package, not the older rollback. Intended command after approval:
+```bash
+python3 tests/run_managed_memory_controls.py .vega-local/scoped-gallery-render-run scoped-gallery-render pss --allow-main-reinstall
+```
+
+No emulator installation, real images, production app wiring,
+trust policy, native library, server configuration or live-login
+change was made. Main is still installed; no running main
+component was observed at the final check. No reverse mapping
+is present. Physical device behavior, actual decoded memory
+and renderer retention remain unresolved. No previously blocked
+cache test was repeated. Remote CI completion was not checked.

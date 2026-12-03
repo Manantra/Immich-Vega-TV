@@ -37,6 +37,11 @@ VERSION={"event":"recovery","synthetic_key":True,"cookie_present":False}
 def expected():
     return [VERSION,*[event(i,"thumbnail") for i in range(12)],VERSION,
             event(0,"preview"),event(1,"preview"),event(0,"thumbnail")]
+def expected_render():
+    gallery=[event(i,"thumbnail") for i in range(12)]
+    return [VERSION,*gallery,VERSION,event(0,"preview"),event(1,"preview"),*gallery]
+def verify_render(path):
+    if read_events(path)!=expected_render():raise ValueError("Unexpected scoped gallery rendering sequence")
 def verify(path):
     if read_events(path)!=expected():raise ValueError("Unexpected scoped fixture sequence")
 class ScopedHandler(Handler):

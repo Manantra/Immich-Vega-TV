@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Evaluation only: ownership bookkeeping for the verified two-file native store.
+// Evaluation only: ownership bookkeeping for bounded native image stores.
 // Not a network adapter. No caller-supplied paths or native filesystem access.
 import {ImmichError} from './client.ts';
 
@@ -13,8 +13,15 @@ type NativeOwner = {
   closeSession:(token:string)=>boolean;
 };
 type Active = {id:string; limit:number|null};
-type Owned = {id:string; released:boolean};
-const root='/tmp/immich-probe-store-v1/';
+type Owned = {id:string; released:boolean; bytes:number};
+export type FileLeaseProfile='legacy-viewer'|'scoped-viewer'|'scoped-gallery';
+export const GALLERY_FILE_BYTES=512*1024;
+export const GALLERY_PAGE_BYTES=4*1024*1024;
+const profiles={
+  'legacy-viewer':{root:'/tmp/immich-probe-store-v1/',directory:/^immich-probe-[A-Za-z0-9]{6}(?![\s\S])/,count:2},
+  'scoped-viewer':{root:'/tmp/immich-scoped-probe-v1/viewer/',directory:/^immich-probe-[A-Za-z0-9]{6}(?![\s\S])/,count:2},
+  'scoped-gallery':{root:'/tmp/immich-scoped-probe-v1/gallery/',directory:/^gallery-page-[A-Za-z0-9]{6}(?![\s\S])/,count:12},
+} as const;
 const extensions={'image/png':'.png','image/jpeg':'.jpg','image/webp':'.webp'} as const;
 
 export class FileImageLeases {
@@ -24,9 +31,27 @@ export class FileImageLeases {
   private directory='';
   private token:string;
   private clean:boolean|undefined;
-  constructor(token:string,private readonly native:NativeOwner){
-    if(typeof token!=='string'||!token)throw new ImmichError('config');
+  constructor(token:string,private readonly native:NativeOwner,private profile:FileLeaseProfile='legacy-viewer'){
+    if(typeof token!=='string'||!token||!Object.prototype.hasOwnProperty.call(profiles,profile))throw new ImmichError('config');
     this.token=token;
+  }
+  // Remaining compressed bytes. Released-but-not-yet-removed leases
+  // still count until the native worker has joined and removal succeeds.
+  imageLimit(requested:number):number{
+    if(!this.token)throw new ImmichError('network');
+    if(this.profile!=='scoped-gallery')return requested;
+    const used=[...this.leases.values()].reduce((sum,lease)=>sum+lease.bytes,0);
+    return Math.min(requested,GALLERY_FILE_BYTES,GALLERY_PAGE_BYTES-used);
+  }
+  // Native switching owns final teardown of the old scope. Never change
+  // profile or forget ownership until that switch has succeeded.
+  switchProfile(next:'scoped-gallery'|'scoped-viewer',transition:()=>boolean):boolean{
+    if(!this.token||this.active||this.profile==='legacy-viewer'||
+       (next!=='scoped-gallery'&&next!=='scoped-viewer')||next===this.profile)return false;
+    try{
+      if(!transition()){this.close();return false;}
+      this.leases.clear();this.directory='';this.profile=next;return true;
+    }catch{this.close();return false;}
   }
   // Reserve before EVERY native start, including metadata. The caller must
   // call finish only after a native terminal result has joined the worker.
@@ -37,8 +62,10 @@ export class FileImageLeases {
     if(typeof id!=='string')throw new ImmichError('config');
     const serial=Number(id.slice(7));
     if(!/^immich-[1-9][0-9]*(?![\s\S])/.test(id)||!Number.isSafeInteger(serial)||serial<=this.last||
-       (limit!==null&&limit!==2*1024*1024&&limit!==6*1024*1024))throw new ImmichError('config');
-    if(limit!==null&&this.leases.size>=2)return false;
+       (limit!==null&&(this.profile==='scoped-gallery'?
+         !Number.isSafeInteger(limit)||limit<1||limit>GALLERY_FILE_BYTES:
+         limit!==2*1024*1024&&limit!==6*1024*1024)))throw new ImmichError('config');
+    if(limit!==null&&(this.leases.size>=profiles[this.profile].count||limit>this.imageLimit(limit)))return false;
     this.last=serial;
     this.active={id,limit};
     return true;
@@ -58,6 +85,7 @@ export class FileImageLeases {
     try{
       if(job.limit===null||typeof raw!=='string'||raw.length>512||!raw.startsWith('file:'))throw Error();
       const v=JSON.parse(raw.slice(5));
+      const {root,directory,count}=profiles[this.profile];
       if(!v||typeof v!=='object'||Array.isArray(v)||
         Object.keys(v).sort().join(',')!=='byteLength,mime,path,sha256,status'||
         !Number.isInteger(v.status)||v.status<200||v.status>=300||v.status===204||v.status===205||
@@ -68,11 +96,12 @@ export class FileImageLeases {
       const mime=v.mime as keyof typeof extensions;
       const relative=v.path.slice(root.length);
       const dir=relative.slice(0,relative.indexOf('/'));
-      if(!/^immich-probe-[A-Za-z0-9]{6}(?![\s\S])/.test(dir)||
-        relative!==dir+'/'+id+extensions[mime]||
-        (this.directory&&this.directory!==dir)||this.leases.size>=2)throw Error();
+      const name=this.profile==='scoped-gallery'?'thumb-'+id.slice(7):id;
+      if(!directory.test(dir)||
+        relative!==dir+'/'+name+extensions[mime]||
+        (this.directory&&this.directory!==dir)||this.leases.size>=count)throw Error();
       this.directory=dir;
-      const owned:Owned={id,released:cancelled};
+      const owned:Owned={id,released:cancelled,bytes:v.byteLength};
       this.leases.set(id,owned);
       this.active=null;
       this.flush();

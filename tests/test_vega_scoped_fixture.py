@@ -2,7 +2,7 @@
 import hashlib,json,struct,tempfile,unittest,zlib
 from pathlib import Path
 from unittest.mock import patch
-from vega_scoped_fixture import IDS,thumbnail,image,route,expected,verify
+from vega_scoped_fixture import IDS,thumbnail,image,route,expected,verify,expected_render,verify_render
 from run_scoped_bridge_probe import MESSAGES,run,verify_messages
 
 class ScopedFixtureTests(unittest.TestCase):
@@ -38,6 +38,25 @@ class ScopedFixtureTests(unittest.TestCase):
                 with self.assertRaises(ValueError):verify(p)
             write(events)
             with self.assertRaises(ValueError):verify_messages(MESSAGES[:-1],p)
+    def test_render_sequence_and_guard(self):
+        from run_managed_memory_controls import labels_for,profile_for,verify_messages,verify_requests,run,check_memory_guard,SCOPED_RENDER,SCOPED_LABELS
+        mode=SCOPED_RENDER
+        self.assertEqual(labels_for(mode),SCOPED_LABELS)
+        self.assertFalse(profile_for(mode,"pss",False))
+        for profile in (None,"heap"):
+            with self.assertRaises(ValueError):profile_for(mode,profile,False)
+        with self.assertRaisesRegex(ValueError,"requires approval"):run(Path("unused"),mode)
+        verify_messages(["START "+mode,*SCOPED_LABELS,"ALL PASS"],mode)
+        with self.assertRaises(ValueError):verify_messages(["START "+mode,*SCOPED_LABELS[:-1],"ALL PASS"],mode)
+        events=expected_render();self.assertEqual(len(events),28)
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/"fixture.log"
+            def write(rows):p.write_text("READY\n"+"\n".join(map(json.dumps,rows))+"\n")
+            write(events);verify_render(p);verify_requests(p,mode)
+            for bad in (events[:-1],events+[events[-1]],events[:1]+events[2:3]+events[1:2]+events[3:]):
+                write(bad)
+                with self.assertRaises(ValueError):verify_requests(p,mode)
+        with self.assertRaises(RuntimeError):check_memory_guard(80000,230001)
     def test_approval_before_preflight(self):
         with patch("run_scoped_bridge_probe.preflight") as preflight:
             with self.assertRaisesRegex(ValueError,"explicit approval"):run(Path("unused"))

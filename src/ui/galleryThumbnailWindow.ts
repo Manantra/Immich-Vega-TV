@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Evaluation only: keep all page cards navigable, own at most two thumbnails.
+// Evaluation only: shared serial thumbnail owner for focus-window or full-page sources.
 // No reliance on renderer cache retention, no production gallery wiring.
 import {PAGE_SIZE} from './gallery.ts';
 import type {ViewerSource,ViewerSourceImage} from './viewerLifecycle.ts';
@@ -17,6 +17,17 @@ export function thumbnailWindow(ids:readonly string[],focus:number):string[]{
 type Callbacks={change:(tiles:readonly ThumbnailTile[])=>void;cleanupFailed:()=>void};
 type Pending={id:string;controller:AbortController};
 export function createGalleryThumbnailWindow(source:ViewerSource,callbacks:Callbacks){
+  return createThumbnailOwner(source,callbacks,thumbnailWindow);
+}
+// The full-page variant must receive the scoped gallery source; the native
+// and JS budgets, not the UI, determine whether each image can be admitted.
+export function createGalleryThumbnailPage(source:ViewerSource,callbacks:Callbacks){
+  return createThumbnailOwner(source,callbacks,(ids,focus)=>{
+    const targets=thumbnailWindow(ids,focus); // shared page and focus validation
+    return targets.length?[targets[0],...ids.filter(id=>id!==targets[0])]:[];
+  });
+}
+function createThumbnailOwner(source:ViewerSource,callbacks:Callbacks,select:(ids:readonly string[],focus:number)=>string[]){
   let ids:readonly string[]=[],desired:string[]=[],stopped=false,pumping=false,mutationDepth=0,cleanupReported=false;
   let pending:Pending|null=null,unsubscribe:(()=>void)|undefined;
   const held=new Map<string,ViewerSourceImage>(),failed=new Set<string>();
@@ -102,7 +113,7 @@ export function createGalleryThumbnailWindow(source:ViewerSource,callbacks:Callb
   return {
     show(page:readonly string[],focus:number){
       if(stopped)return;
-      const next=thumbnailWindow(page,focus);
+      const next=select(page,focus);
       mutationDepth++;
       try{ids=[...page];desired=next;removeOutside();}
       finally{mutationDepth--;}

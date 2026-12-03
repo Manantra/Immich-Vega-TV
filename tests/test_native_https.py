@@ -48,6 +48,9 @@ class Handler(BaseHTTPRequestHandler):
             body = b"x" * 8192
         elif self.path == "/slow":
             time.sleep(2)
+        elif self.path == "/anonymous" and any(self.headers.get(h) is not None
+                                               for h in ("x-api-key", "Authorization", "Cookie")):
+            status = 400
         elif self.path == "/direct" and self.headers.get("x-api-key") != KEY:
             status = 401
         try:
@@ -106,6 +109,9 @@ def main(executable):
                     assert int(output[2]) == size, (path, output)
                 checks += 1
             check("/direct", ["none", "200"], size=2)
+            check("/anonymous", ["none", "200"], method="ANONYMOUS", size=2)
+            check("/never", ["invalid_input", "0"], method="ANONYMOUS_WITH_KEY", size=0)
+            check("/never", ["invalid_input", "0"], method="MISSING_KEY", size=0)
             check("/direct", ["none", "200"], base=second_origin, size=2)
             for scope in ("same", "cross", "downgrade"):
                 for code in (301, 302, 303, 307, 308):

@@ -44,7 +44,17 @@ Promise ImmichTransportProbe::runProbe(std::string id, std::string scenario) {
             "immich-vega-synthetic-network-test", "/pkg/assets/transport-probe-ca.pem",
             false, "", 4096, 5000};
         bool recognized = true;
-        if (scenario == "slow") request.path = "/slow";
+        if (scenario == "public-trusted" || scenario == "public-untrusted") {
+            request.origin = "https://curl.se";
+            request.path = "/robots.txt";
+            request.apiKey.clear();
+            request.anonymous = true;
+            request.caFile = scenario == "public-trusted"
+                ? "/pkg/assets/immich-public-ca.pem"
+                : "/pkg/assets/transport-probe-wrong-ca.pem";
+            request.timeoutMs = 12000;
+        }
+        else if (scenario == "slow") request.path = "/slow";
         else if (scenario == "timeout") { request.path = "/slow"; request.timeoutMs = 500; }
         else if (scenario == "large") request.path = "/large";
         else if (scenario == "large-exact") { request.path = "/large"; request.maxBytes = 8192; }

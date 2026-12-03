@@ -15,6 +15,7 @@ struct Request {
     std::string json;
     std::size_t maxBytes = 65536;
     long timeoutMs = 5000;
+    bool anonymous = false; // explicit opt-in; must not carry a key
 };
 struct Response {
     Error error = Error::setup;

@@ -10,6 +10,9 @@ int main(int argc, char** argv) {
     Request r{argv[1], argv[2], "immich-vega-synthetic-network-test", argv[3],
               std::string(argv[4]) == "POST", "", std::stoul(argv[5]), std::stol(argv[6])};
     if (r.post) r.json = "{}";
+    const std::string mode = argv[4];
+    if (mode == "ANONYMOUS" || mode == "MISSING_KEY") r.apiKey.clear();
+    if (mode == "ANONYMOUS" || mode == "ANONYMOUS_WITH_KEY") r.anonymous = true;
     std::atomic_bool cancelled{false};
     const int cancelMs = std::stoi(argv[7]);
     std::thread canceller;

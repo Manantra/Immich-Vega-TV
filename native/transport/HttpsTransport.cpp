@@ -19,7 +19,8 @@ bool valid(const Request& r) {
         r.path.empty() || r.path.size() > 4096 || r.path[0] != '/' ||
         r.path.rfind("//", 0) == 0 || !printableAscii(r.path) ||
         r.path.find_first_of("#\\") != std::string::npos ||
-        r.apiKey.empty() || r.apiKey.size() > 512 || !printableAscii(r.apiKey) ||
+        (r.anonymous ? !r.apiKey.empty() : r.apiKey.empty()) ||
+        r.apiKey.size() > 512 || !printableAscii(r.apiKey) ||
         r.caFile.empty() || r.caFile.find('\0') != std::string::npos ||
         r.maxBytes == 0 || r.maxBytes > maxBody ||
         r.timeoutMs < 100 || r.timeoutMs > 30000 ||
@@ -85,7 +86,7 @@ Response perform(const Request& r, const std::atomic_bool& cancelled) {
         return {Error::invalid_input, 0, {}};
     Headers headers;
     const auto key = "x-api-key: " + r.apiKey;
-    if (!headers.append(key.c_str()) || !headers.append("Accept: application/json") ||
+    if ((!r.anonymous && !headers.append(key.c_str())) || !headers.append("Accept: application/json") ||
         (r.post && !headers.append("Content-Type: application/json"))) return {};
     Buffer buffer{{}, r.maxBytes};
     std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> easy(curl_easy_init(), curl_easy_cleanup);

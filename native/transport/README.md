@@ -1623,3 +1623,93 @@ ManagedSession on VVD, including authenticated fixture responses
 and background close. The current native probe is not yet a full
 implementation of this JS-facing contract. No production transport,
 trust policy or live-login gate has changed.
+
+### Full managed JavaScript adapter / native session — Vega diagnostic
+
+The new ManagedAdapterProbe implements the exact start/take/cancel/close
+contract of createManagedSession using the host-tested ManagedSession.
+The worker uses the same pinned c-ares and libcurl candidate. Only the
+synthetic loopback origin, API prefix, credential and two GET endpoints
+are permitted. The native terminal result uses the tagged JSON envelope
+and OpenSSL base64 encoding; the real JavaScript transport and
+ImmichClient decode and validate it. No arbitrary origin or credential
+can reach the diagnostic transport.
+
+The disposable app submits one partial albums request and queues a
+version request. The independent fixture confirms the first request
+and sends an incomplete HTTPS body before the harness backgrounds
+the app. Closing through the JavaScript adapter must invalidate the
+active and queued promises, cancel the pending timer and close the
+native session. Both JS rejections must be network errors; no queued
+request may enter native. After same-PID warm return, old token and
+adapter access and additional stale polling must fail, and a fresh
+adapter must retrieve and parse the exact version response. The
+existing lifecycle verifier requires the session-close log and
+independent peer closure before return.
+
+Reproduce from the previously verified 0.0.14 native probe:
+```bash
+python3 scripts/stage-vega-managed-adapter-probe.py
+(
+  cd .vega-local/CaresManagedAdapterTransportProbe
+  npm ci --no-audit --no-fund
+  npm run kepler-codegen
+  cp ../../tests/cares-vega/ManagedAdapterProbe.h kepler/turbo-modules/ImmichTransportProbe.h
+  cp ../../tests/cares-vega/ManagedAdapterProbe.cpp kepler/turbo-modules/ImmichTransportProbe.cpp
+  npm version 0.0.15 --no-git-tag-version
+  vega build -b Release \
+    --cmakeFlags="-DIMMICH_TRANSPORT_SOURCES=$(cd ../transport-upstream && pwd)" \
+    --cmakeFlags="-DIMMICH_CARES_ARCHIVE=$(cd ../cares-evaluation && pwd)/c-ares-1.34.9.tar.gz" \
+    --cmakeFlags=-DIMMICH_OPENSSL_NO_DSO=ON
+  npm run build:js
+  npm pack --ignore-scripts --pack-destination ../transport-module-package
+)
+vega project generate --template helloWorld --name CaresManagedAdapterProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/CaresManagedAdapterProbe
+python3 tests/vega_https_probe_server.py prepare .vega-local/cares-managed-adapter-tls
+(
+  cd .vega-local/CaresManagedAdapterProbe
+  mkdir -p assets
+  cp ../cares-managed-adapter-tls/server.pem assets/transport-probe-ca.pem
+  cp ../../tests/NativeManagedAdapterProbe.tsx NativeModuleCheck.tsx
+  cp -R ../../src/immich immich
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  # Only in the disposable consumer, set metro.config.js's config to
+  # {resolver: {useWatchman: false}} as in the previous probes.
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransportprobe-0.0.15.tgz
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release -- --reset-cache
+)
+python3 tests/run_native_lifecycle_probe.py .vega-local/cares-managed-adapter-background-new --managed-adapter
+```
+
+All 80 TypeScript regressions, seven lifecycle-verifier cases and
+five response-fixture tests passed locally.
+
+The native release build, SDK typecheck, all three consumer builds,
+VPT package/module/isolated CA identity checks and dynamic-loader
+import checks passed. The SDK's dladdr introspection import is
+reported separately. The ARM64 VVD run succeeded: PID 31028
+reported REQUEST STARTED at 14:51:44.890869, SESSION CLOSED
+background 13ms at 14:51:45.730136 and ALL PASS at
+14:51:47.706791. The harness independently verified the same PID
+NOT_VISIBLE and then VISIBLE, with the session closure and peer
+end observed before warm return. The fixture sent 1024 of 65536
+declared bytes and observed peer closure 0.811 seconds after the
+partial write. Exactly one successful recovery request followed,
+using the synthetic credential and no cookies. The app verified
+active and queued rejection, no additional native request or
+stale poll before recovery, native close acceptance, old token
+rejection and the new version response. Exit code was zero; the
+diagnostic was uninstalled and the main app PID 31745 was
+restored and confirmed VISIBLE.
+
+The 13 ms is the JS adapter close-call duration in this particular
+simulation, not a physical hardware performance guarantee. This
+test exercises the full adapter with the two synthetic JSON GET
+endpoints, not real-server authentication, image responses,
+module unloading or platform DNS compatibility. Only the disposable
+consumer uses the documented Metro useWatchman=false setting.
+No production module, live-login gate or trust policy was changed.

@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
-c++ -std=c++17 -Wall -Wextra -Werror $(pkg-config --cflags libcurl) \
+c++ -std=c++17 -Wall -Wextra -Werror -Inative/transport $(pkg-config --cflags libcurl) \
   native/transport/HttpsTransport.cpp tests/managed-worker-test.cpp \
   $(pkg-config --libs libcurl) -pthread -o "$scratch/worker-test"
 # Bound a failed concurrency test; no dependency on GNU timeout on macOS.

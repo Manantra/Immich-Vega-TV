@@ -25,6 +25,16 @@ class LifecycleVerifierTest(unittest.TestCase):
             with self.subTest(messages=messages), self.assertRaises(ValueError):
                 verify_events(logs(messages))
 
+    def test_managed_destruction_log(self):
+        good=["REQUEST STARTED","WORKER DESTROYED background 25ms","ALL PASS"]
+        verify_events(logs(good),managed=True)
+        for bad in (good[:-1], list(reversed(good)), good+["FAIL"],
+                    [good[0],"WORKER DESTROYED background 1000ms",good[2]],
+                    [good[0],"WORKER DESTROYED inactive 25ms",good[2]],
+                    [good[0],"WORKER DESTROYED background -1ms",good[2]]):
+            with self.subTest(messages=bad), self.assertRaises(ValueError):
+                verify_events(logs(bad),managed=True)
+
     def test_diagnostic_identity_is_not_main(self):
         manifest = """
 [package]

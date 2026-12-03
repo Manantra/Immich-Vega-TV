@@ -1222,3 +1222,108 @@ bound are unchanged. Four new unit tests cover terminal and
 non-terminal/error outcomes. No production transport code or
 candidate transfer driver was changed. The Mac host regressions
 and pinned static-candidate regressions were repeated before pushing.
+
+## Owned worker lifecycle with the multi HTTPS candidate — December 3, 2026
+
+After correcting the Linux fixture regression (both Actions runs for
+d3f55bd succeeded), the host-only WorkerPrototype was extracted
+unchanged into tests/cares-vega/ManagedWorker.h. The host tests now
+compile this same class. The isolated ManagedProbe SDK module uses
+the previously tested multi HTTPS implementation and pinned c-ares
+backend. Its generated interface exposes only synchronous string
+and boolean control operations; the worker does not hold a JS
+Promise, JS handle or runtime callback. The owner serializes
+control calls separately from the worker mailbox. Only two fixed
+synthetic requests are accepted. Explicit destruction cancels and
+joins the owned worker and discards unconsumed results. A weak
+reference to a task capture must expire before success is reported.
+Polling a ready result joins the worker before consuming it; this
+is not a guaranteed nonblocking production interface.
+
+Reproduce in fresh diagnostic directories with the verified
+source archives and the prior CaresMultiTransportProbe project:
+```bash
+python3 scripts/stage-vega-managed-probe.py
+(
+  cd .vega-local/CaresManagedTransportProbe
+  npm ci --no-audit --no-fund
+  npm run kepler-codegen
+  cp ../../tests/cares-vega/ManagedProbe.h kepler/turbo-modules/ImmichTransportProbe.h
+  cp ../../tests/cares-vega/ManagedProbe.cpp kepler/turbo-modules/ImmichTransportProbe.cpp
+  cp ../../tests/cares-vega/ManagedWorker.h kepler/turbo-modules/
+  npm version 0.0.12 --no-git-tag-version
+  vega build -b Release \
+    --cmakeFlags="-DIMMICH_TRANSPORT_SOURCES=$(cd ../transport-upstream && pwd)" \
+    --cmakeFlags="-DIMMICH_CARES_ARCHIVE=$(cd ../cares-evaluation && pwd)/c-ares-1.34.9.tar.gz" \
+    --cmakeFlags=-DIMMICH_OPENSSL_NO_DSO=ON
+  npm run build:js
+  npm pack --ignore-scripts --pack-destination ../transport-module-package
+)
+vega project generate --template helloWorld --name CaresManagedProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/CaresManagedProbe
+python3 tests/vega_https_probe_server.py prepare .vega-local/cares-managed-tls
+(
+  cd .vega-local/CaresManagedProbe
+  mkdir -p assets
+  cp ../cares-managed-tls/server.pem assets/transport-probe-ca.pem
+  cp ../../tests/NativeManagedWorkerProbe.tsx NativeModuleCheck.tsx
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransportprobe-0.0.12.tgz
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release
+)
+python3 tests/run_native_lifecycle_probe.py .vega-local/cares-managed-background-new --managed
+```
+
+All three native builds, the dynamic-loader-import check and SDK
+typecheck succeeded. The first consumer build and retry with
+--reset-cache failed Metro resolution of react/jsx-runtime even
+though the file existed and was byte-identical to the previous
+successful consumer. Watchman reported 51 recrawls. The documented
+Metro resolver.useWatchman setting was changed to false only in the
+disposable CaresManagedProbe/metro.config.js (const config =
+{resolver: {useWatchman: false}};), and the build was repeated
+with npm run build:release -- --reset-cache. All three release
+packages then built successfully. No React package was patched,
+no global Watchman watch was removed, and the main consumer
+configuration was untouched.
+
+The existing lifecycle runner gained a separate --managed mode,
+requiring an exact diagnostic package identity, all three VPT
+validations, byte-identical embedded candidate modules, one isolated
+fixture certificate and no private-key or production module assets.
+The host fixture initiates the launcher transition only after a
+successful TLS connection and partial response write. Peer closure
+must be observed while the same process is still NOT_VISIBLE,
+before requesting the warm return. The app asserts single-slot
+admission and wrong-ID rejection, explicit owned-worker destruction,
+release of a task capture, stale result rejection, and an exact
+successful version response from a fresh worker after foreground.
+
+ARM64 VVD PID 4520 reported REQUEST STARTED at 13:48:39.345442,
+WORKER DESTROYED background 28ms at 13:48:40.179696, and ALL PASS
+at 13:48:42.027441. The independent fixture sent 1024 of 65536
+declared bytes, recorded connection closure after 0.817490333 s
+from the partial write, and observed one subsequent recovery
+request without cookies. The 28 ms measures the synchronous
+worker object's destruction/join path, not a general bound on
+module teardown or all DNS/OS scheduling. Harness exit code was
+zero; main app PID 5268 was restored and confirmed VISIBLE.
+The diagnostic package, owned reverse mapping and test processes
+were removed. The six native host worker cases, both host HTTPS
+controls, both 46-case host multi matrix variants, the related
+Python verifier tests, and all 66 TypeScript cases passed.
+
+Limitations: explicit worker-object destruction within a live
+TurboModule is not proof of actual SDK module unloading or native
+global cleanup. The probe tests partial HTTPS over loopback, not
+an outstanding DNS lookup during owned-worker destruction. The
+synchronous test shutdown intentionally measures blocking time on
+the owner; the observed 28 ms is not a guaranteed maximum or an
+approval of a synchronous production JS teardown API. Production
+session/queue integration, platform resolver compatibility,
+real-server/hardware tests and distribution review remain open.
+No production transport, credentials, trust policy or live-login
+gate was changed.

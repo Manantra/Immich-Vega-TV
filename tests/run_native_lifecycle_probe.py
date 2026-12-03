@@ -74,7 +74,7 @@ def verify_fixture(path):
         raise ValueError("Unexpected handshake observations")
     print("PASS: one terminated TLS handshake; no synthetic key", flush=True)
 
-def verify_events(lines, response=False):
+def verify_events(lines, response=False, managed=False):
     messages = []
     for line in lines:
         match = re.search(r"'IMMICH_LIFECYCLE_PROBE', '([^']*)'", line)
@@ -83,6 +83,13 @@ def verify_events(lines, response=False):
         messages.append(match[1])
     if messages[:1] == ["READY"]:
         messages = messages[1:]
+    if managed:
+        if len(messages)!=3 or messages[0]!="REQUEST STARTED" or messages[-1]!="ALL PASS":
+            raise ValueError("Unexpected owned-worker events")
+        match=re.fullmatch(r"WORKER DESTROYED background (\d+)ms",messages[1])
+        if not match or int(match[1])>=1000:
+            raise ValueError("Missing or slow worker destruction")
+        return
     expected = (["REQUEST STARTED", "CANCEL ACCEPTED background", "PARTIAL DISCARDED", "ALL PASS"]
                 if response else ["REQUEST STARTED", "CLOSED background", "CANCELLED AND DISPOSED", "ALL PASS"])
     if messages != expected:
@@ -130,6 +137,37 @@ def verify_session_packages(main_pkg, probe_pkg):
                 raise ValueError("Native module differs from main app")
             print(f"PASS: {arch} package identities, identical session module and isolated CA assets", flush=True)
 
+def verify_managed_packages():
+    project=ROOT/".vega-local/CaresManagedProbe"
+    module=ROOT/".vega-local/CaresManagedTransportProbe"
+    cert=(ROOT/".vega-local/cares-managed-tls/server.pem").read_bytes()
+    if cert.count(b"-----BEGIN CERTIFICATE-----")!=1 or cert.count(b"-----END CERTIFICATE-----")!=1 or b"PRIVATE KEY" in cert:
+        raise ValueError("Unexpected fixture certificate")
+    with tempfile.TemporaryDirectory() as tmp:
+        root=Path(tmp)
+        for arch in ("aarch64","armv7","x86_64"):
+            pkg=project/f"build/{arch}-release/caresmanagedprobe_{arch}.vpkg"
+            lib=f"lib/{arch}/libImmichTransportProbe.so"
+            asset="assets/transport-probe-ca.pem"
+            validation=command("vega","exec","vpt","validate",str(pkg),timeout=45)
+            if "ABI validation passed" not in validation or "dlopen usage" in validation.lower():
+                raise ValueError("Unexpected package validation")
+            contents=command("vega","exec","vpt","show-contents",str(pkg)).splitlines()
+            if lib not in contents or any("libImmichTransport.so" in line or line.lower().endswith((".key",".p12",".pfx")) for line in contents):
+                raise ValueError("Unexpected library or key asset")
+            if {line for line in contents if line.lower().endswith((".pem",".crt",".cer"))}!={asset}:
+                raise ValueError("Unexpected certificate assets")
+            for member,name in (("manifest.toml","manifest.toml"),(lib,"module.so"),(asset,"fixture.pem")):
+                destination=root/name
+                destination.unlink(missing_ok=True)
+                command("vega","exec","vpt","dump",str(pkg),member,"--dest-path",str(destination))
+            verify_identity((root/"manifest.toml").read_text(),PROBE)
+            if (root/"module.so").read_bytes()!=(module/f"build/{arch}-release/lib/libImmichTransportProbe.so").read_bytes():
+                raise ValueError("Module bytes mismatch")
+            if (root/"fixture.pem").read_bytes()!=cert:
+                raise ValueError("Fixture CA mismatch")
+            print("PASS",arch,"owned-worker package and isolated CA",flush=True)
+
 def terminate_during_response(fixture_log, initial_pid):
     from vega_response_cancel_fixture import read_events, verify_partial, verify_termination
     pids = []
@@ -170,10 +208,10 @@ def terminate_during_response(fixture_log, initial_pid):
     # Logs can be dropped on process death; they are evidence, not a destructor trace.
     print("PASS: process termination controls; module destructor not independently observed", flush=True)
 
-def run(output, response=False, session_response=False, terminate=False):
+def run(output, response=False, session_response=False, terminate=False, managed=False):
     if terminate:
         session_response = True
-    port = "18786" if response or session_response else PORT
+    port = "18786" if response or session_response or managed else PORT
     attached = command("vega", "exec", "vda", "devices").splitlines()
     devices = [line.split() for line in attached if line.strip() and not line.startswith("List of devices")]
     if devices != [[SERIAL, "device"]]:
@@ -197,10 +235,16 @@ def run(output, response=False, session_response=False, terminate=False):
         probe_pkg = ROOT / ".vega-local/SessionResponseProbe/build/aarch64-release/sessionresponseprobe_aarch64.vpkg"
         fixture_command = [sys.executable, "-u", str(ROOT / "tests/vega_response_cancel_fixture.py"),
                            "serve", str(ROOT / ".vega-local/session-response-tls")]
+    if managed:
+        probe_pkg=ROOT/".vega-local/CaresManagedProbe/build/aarch64-release/caresmanagedprobe_aarch64.vpkg"
+        fixture_command=[sys.executable,"-u",str(ROOT/"tests/vega_response_cancel_fixture.py"),
+                         "serve",str(ROOT/".vega-local/cares-managed-tls")]
     if not main_pkg.is_file() or not probe_pkg.is_file():
         raise RuntimeError("Required local release package missing")
     if session_response:
         verify_session_packages(main_pkg, probe_pkg)
+    if managed:
+        verify_managed_packages()
     output.mkdir(parents=True, exist_ok=False)
     fixture_log = output / "fixture.log"
     log = output / "device.log"
@@ -246,7 +290,12 @@ def run(output, response=False, session_response=False, terminate=False):
         print("Launcher command returned after", round(time.monotonic()-started,3), "s", flush=True)
         until(lambda: state() == (pid, "NOT_VISIBLE"), 10, "No same-PID background", .2)
         print("PASS: same PID background", flush=True)
-        time.sleep(1)
+        if managed:
+            until(lambda: '"event": "closed"' in fixture_log.read_text(),5,"No peer end before warm return",.1)
+            if state()!=(pid,"NOT_VISIBLE"):
+                raise RuntimeError("Probe lost background before peer end")
+        else:
+            time.sleep(1)
         command("vega", "exec", "vda", "shell", "vmsgr send orpheus://" + PROBE)
         until(lambda: state() == (pid, "VISIBLE"), 10, "No same-PID foreground", .2)
         print("PASS: same PID warm return", flush=True)
@@ -254,8 +303,8 @@ def run(output, response=False, session_response=False, terminate=False):
               20, "No terminal probe result", .2)
         observed = events()
         print("\n".join(observed), flush=True)
-        verify_events(observed, response)
-        if response or session_response:
+        verify_events(observed, response, managed)
+        if response or session_response or managed:
             from vega_response_cancel_fixture import verify
             verify(fixture_log)
         else:
@@ -295,5 +344,6 @@ if __name__ == "__main__":
     mode.add_argument("--response", action="store_true")
     mode.add_argument("--session-response", action="store_true")
     mode.add_argument("--terminate", action="store_true")
+    mode.add_argument("--managed", action="store_true")
     args = parser.parse_args()
-    run(args.output.resolve(), args.response, args.session_response, args.terminate)
+    run(args.output.resolve(), args.response, args.session_response, args.terminate, args.managed)

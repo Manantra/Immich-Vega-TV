@@ -28,7 +28,7 @@ else
     exit 2
 fi
 build_runner() {
-    c++ -std=c++17 -Wall -Wextra -Werror "${cflags[@]}" \
+    c++ -std=c++17 -Wall -Wextra -Werror -Inative/transport "${cflags[@]}" \
         "$scratch/candidate/HttpsTransport.cpp" "$1" \
         "${libs[@]}" -pthread -o "$2"
 }

@@ -3784,3 +3784,76 @@ recovery host tests passed. The adapter is not used by the installed
 main app. This is not yet a real native/JS integration test.
 No new cache investigation, server configuration, live login,
 native dependencies or permission changes were made.
+
+### Managed file adapter rendering integration package (built, not run)
+
+The new disposable CaresManagedFileAdapterProbe uses the actual
+createManagedFileSession adapter with the unchanged 0.0.21 native
+recovery module. The test consumer draws the same six synthetic
+1024-square PNGs as the earlier file-render control. A narrow
+observation wrapper checks native admission, terminal request IDs,
+replay refusal, expected response hashes and byte lengths, and
+counts native releases and closes. It does not expose credentials
+or file paths in logs. The actual adapter performs the existing
+queue, lease and terminal validation; the Image component receives
+only its returned local source.
+
+After display 2, the consumer holds two leases and requires a
+third viewer request to be rejected locally without native admission.
+It starts a metadata version request, releases the previous lease
+while that native job is active, and requires deferred removal
+after terminal completion. The previous capability is then inactive.
+After display 3 the existing harness performs a real background/
+warm-return transition, with the old adapter invalidated and
+a fresh session opened. Six successful onLoad callbacks, nine
+terminal responses (six images, three versions), four individual
+releases, two closes and exact independent fixture events are
+required. The previous PSS diagnostic guard remains unchanged.
+No cache-specific examination is included.
+
+Build from the previously validated 0.0.21 native module:
+```bash
+vega project generate --template helloWorld --name CaresManagedFileAdapterProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/CaresManagedFileAdapterProbe
+(
+  cd .vega-local/CaresManagedFileAdapterProbe
+  mkdir -p assets
+  cp ../cares-managed-formats-tls/server.pem assets/transport-probe-ca.pem
+  cp ../../tests/NativeManagedFileAdapterRenderProbe.tsx NativeModuleCheck.tsx
+  cp ../../tests/managedFormatDimensions.ts .
+  cp -R ../../src/immich .
+  python3 ../../tests/vega_managed_render_fixture.py file-constants FileFixtureExpected.ts
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  # Only in the disposable consumer, set metro.config.js's config to
+  # {resolver: {useWatchman: false}} as in earlier probes.
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransportprobe-0.0.21.tgz
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release -- --reset-cache
+)
+PYTHONPATH=tests python3 -c 'from run_native_lifecycle_probe import verify_managed_packages;verify_managed_packages(managed_formats=True,managed_file_adapter=True)'
+```
+
+All 133 TypeScript tests, the SDK typecheck, all three release
+builds and VPT manifest/ABI/native module/isolated CA checks
+passed. The first SDK typecheck caught a test-only TypeScript
+control-flow narrowing error in a release counter, corrected
+before the successful build. The new Python verifier tests the
+exact nine-request sequence and rejects missing or reordered
+events and execution without explicit approval.
+
+The diagnostic is not installed or run yet. A previous diagnostic
+lifecycle unexpectedly removed the main component. The new mode
+explicitly requires approval for possible local preference loss
+and verifies the SHA-256 of the current quality-enabled main
+package (not the older rollback) before starting. Its cleanup
+restores that exact main package. The prior consent to install
+the updated main build did not cover this new diagnostic run.
+After approval, the intended command is:
+```bash
+python3 tests/run_managed_memory_controls.py .vega-local/file-adapter-render-run file-adapter-render pss --allow-main-reinstall
+```
+This is a prepared runtime test, not a passed runtime test.
+No main-app installation, permissions, native implementation,
+server configuration, personal images or live-login flag changed.

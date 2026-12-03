@@ -8,7 +8,7 @@ import struct
 import zlib
 from vega_managed_render_fixture import picture, event, ORDER, verify
 from vega_managed_image_fixture import fingerprint
-from run_managed_memory_controls import verify_messages, labels_for, profile_for, verify_requests
+from run_managed_memory_controls import verify_messages, labels_for, profile_for, verify_requests, run
 
 class RenderFixtureTest(unittest.TestCase):
     def test_equal_size_distinct_valid_pngs(self):
@@ -97,6 +97,24 @@ class RenderFixtureTest(unittest.TestCase):
             events[1]=event(0)
             p.write_text("READY\n"+"\n".join(map(json.dumps,events))+"\n")
             with self.assertRaises(ValueError):verify_requests(p,mode)
+
+    def test_adapter_control_requires_extra_metadata_and_exact_phase_order(self):
+        mode="file-adapter-render"
+        with self.assertRaisesRegex(ValueError,"requires approval"):run(Path("unused"),mode)
+        self.assertEqual(labels_for(mode),labels_for("file-render"))
+        self.assertFalse(profile_for(mode,"pss",False))
+        for profile in (None,"heap"):
+            with self.assertRaises(ValueError):profile_for(mode,profile,False)
+        verify_messages(["START "+mode,*labels_for(mode),"ALL PASS"],mode)
+        recovery={"event":"recovery","synthetic_key":True,"cookie_present":False}
+        expected=[recovery,event(0),event(1),recovery,event(2),recovery,event(0),event(1),event(2)]
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/"fixture.log"
+            def write(events):p.write_text("READY\n"+"\n".join(map(json.dumps,events))+"\n")
+            write(expected);verify_requests(p,mode)
+            for bad in (expected[:3]+expected[4:],expected+[event(0)],expected[:3]+[event(2),recovery]+expected[5:]):
+                write(bad)
+                with self.assertRaises(ValueError):verify_requests(p,mode)
 
     def test_exact_profile_and_phases(self):
         for mode in ("split-render","asset-render","file-render"):

@@ -3341,3 +3341,122 @@ monitor remained, and the main app was confirmed VISIBLE
 crash residue on physical hardware, or long-running rendering
 memory. No production transport, credentials, personal photos
 or trust settings were changed; the live-login gate stays closed.
+
+### Positive offline recovery fixture on Vega
+
+The official termination control returned zero stale files
+on restart, so it could not positively demonstrate removal
+of stale files on Vega. The test-only 0.0.22 module adds a
+no-argument recoveryFixture() method using the unchanged
+ImageRecoveryRoot and RecoverablePrivateImages implementation
+from 0.0.21. It creates a new random private /tmp fixture
+directory, with an isolated recovery store and a foreign
+sibling sentinel. It does not use or scan the actual session
+store, or accept any path or data from JS.
+
+With the owner lock held, the fixture seeds a correctly named
+session with one three-byte synthetic file and one zero-byte
+incomplete file. The same recoverable store must refuse a
+concurrent owner without changing either file. After releasing
+the lock, a deliberately unexpected sentinel inside the session
+must cause recovery to fail without deleting any of the three
+entries. The fixture removes only its own sentinel and then
+opens the same recoverable store. It requires exactly two
+recovered files, verifies both paths and their old session
+directory are absent via lstat/ENOENT, and verifies the foreign
+sibling still contains its original bytes. A fresh lease must
+write and read back the expected bytes, normal clear must remove
+it, and clean reopen must return a recovery count of zero.
+The fixture removes only its exact known names on teardown;
+it does not recurse, follow links, or scan unrelated /tmp
+entries. A successful result also requires the isolated fixture
+directory to be gone.
+
+The host and Vega tests invoke precisely the same native test
+function. These are deliberately seeded residue cases, not a
+real crash or proof of behavior after a physical power failure.
+The host SIGKILL and _exit controls remain separate evidence.
+The fixture does not exercise renderer-managed caches or
+personal photos. The native module still contains the prior
+synthetic network methods, but the offline entrypoint calls
+only the recovery fixture method. The harness requires an
+exact positive two-file recovery marker from the visible test
+PID, zero independent HTTPS fixture events, and no existing
+reverse mapping. It does not create a mapping in fixture-only
+mode. The earlier terminate/restart mode remains available.
+
+Reproduce from the verified 0.0.21 recovery module:
+```bash
+bash scripts/test-recovery-fixture.sh
+python3 scripts/stage-vega-managed-recovery-fixture-probe.py
+(
+  cd .vega-local/CaresManagedRecoveryFixtureTransportProbe
+  npm ci --no-audit --no-fund
+  npm run kepler-codegen
+  cp ../../tests/cares-vega/ManagedRecoveryFixtureProbe.h kepler/turbo-modules/ImmichTransportProbe.h
+  cp ../../tests/cares-vega/ManagedRecoveryFixtureProbe.cpp kepler/turbo-modules/ImmichTransportProbe.cpp
+  cp ../../tests/cares-vega/RecoveryFixture.h kepler/turbo-modules/
+  npm version 0.0.22 --no-git-tag-version
+  vega build -b Release \
+    --cmakeFlags="-DIMMICH_TRANSPORT_SOURCES=$(cd ../transport-upstream && pwd)" \
+    --cmakeFlags="-DIMMICH_CARES_ARCHIVE=$(cd ../cares-evaluation && pwd)/c-ares-1.34.9.tar.gz" \
+    --cmakeFlags=-DIMMICH_OPENSSL_NO_DSO=ON
+  npm run build:js
+  npm pack --ignore-scripts --pack-destination ../transport-module-package
+)
+vega project generate --template helloWorld --name CaresManagedRecoveryFixtureProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/CaresManagedRecoveryFixtureProbe
+(
+  cd .vega-local/CaresManagedRecoveryFixtureProbe
+  mkdir -p assets
+  cp ../cares-managed-formats-tls/server.pem assets/transport-probe-ca.pem
+  cp ../../tests/NativeManagedRecoveryFixtureProbe.tsx NativeModuleCheck.tsx
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  # Only in the disposable consumer, set metro.config.js's config to
+  # {resolver: {useWatchman: false}} as in earlier probes.
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransportprobe-0.0.22.tgz
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release -- --reset-cache
+)
+python3 tests/run_managed_recovery_probe.py .vega-local/cares-managed-recovery-fixture-new --fixture-only
+```
+
+All 103 TypeScript, 24 Python and four C++ host tests in the
+targeted regression suite passed. The new native fixture is
+included in CI, as is the strict offline marker/zero-requests
+verifier.
+
+The consumer SDK typecheck, release packages for all three
+architectures, VPT ABI/module/CA/manifest checks and native
+dynamic-loader import checks passed. SDK dladdr address
+introspection is reported separately. The ARM64 VVD offline
+control completed with exit code zero (PID 1471162):
+
+```text
+FIXTURE START
+PASS recovered 2; partial removed; live owner and unknown refused; foreign unchanged; clean reopen
+```
+
+The two log markers occurred at 18:57:19.270491 and
+18:57:19.273285 on 2026-12-03. Their separation is not a
+controlled storage benchmark. The independent fixture recorded
+zero requests and no reverse mapping was created. The positive
+recovery result verifies removal of the two deliberately seeded
+residue files on Vega, including the incomplete zero-byte file,
+rather than inferring deletion from a process restart. The
+test also required the foreign sentinel to remain byte-identical,
+the newly created lease to be removed and the dedicated fixture
+root to be absent on successful completion.
+
+The diagnostic was removed; no scoped monitor or reverse port
+remained. The main app was confirmed VISIBLE (PID 1471665).
+The remaining limitations are physical-device crash/power-loss
+behavior, native renderer cache retention, and longer distinct
+image workloads. No real photos, credentials, production
+transport or trust settings were changed. The live-login
+gate remains closed. The next controlled step is to investigate
+the documented image-cache behavior and repeated file-source
+rendering using synthetic data, keeping the existing memory
+guard and recovery store.

@@ -23,14 +23,21 @@ def verify_requests(path):
     if read_events(path)!=[event(0),event(1),event(0),event(1)]:
         raise ValueError("Unexpected recovery fixture sequence")
 
-def run(output):
+FIXTURE_PASS="PASS recovered 2; partial removed; live owner and unknown refused; foreign unchanged; clean reopen"
+
+def verify_fixture_only(messages,path):
+    if messages!=["FIXTURE START",FIXTURE_PASS] or read_events(path)!=[]:
+        raise ValueError("Unexpected offline recovery fixture result")
+
+def run(output,fixture_only=False):
     preflight()
-    verify_managed_packages(managed_formats=True,managed_recovery=True)
+    verify_managed_packages(managed_formats=True,managed_recovery=not fixture_only,managed_recovery_fixture=fixture_only)
     output.mkdir(parents=True,exist_ok=False)
     fixture_log=output/"fixture.log"
     log=output/"device.log"
     main_pkg=ROOT/".vega-local/ImmichVegaTV/build/aarch64-release/immichvegatv_aarch64.vpkg"
-    pkg=ROOT/".vega-local/CaresManagedRecoveryProbe/build/aarch64-release/caresmanagedrecoveryprobe_aarch64.vpkg"
+    project="CaresManagedRecoveryFixtureProbe" if fixture_only else "CaresManagedRecoveryProbe"
+    pkg=ROOT/".vega-local"/project/f"build/aarch64-release/{project.lower()}_aarch64.vpkg"
     if not main_pkg.is_file() or not pkg.is_file():raise RuntimeError("Missing package")
     server=stream=keypress=None
     install_attempted=owns_mapping=False
@@ -39,8 +46,9 @@ def run(output):
             server=subprocess.Popen([sys.executable,"-u",str(ROOT/"tests/vega_managed_render_fixture.py"),"serve",
               str(ROOT/".vega-local/cares-managed-formats-tls")],stdout=out,stderr=subprocess.STDOUT,start_new_session=True)
         until(lambda:fixture_log.read_text().startswith("READY\n"),5,"Fixture not ready")
-        device("start-port-forwarding","--port",PORT,"--forward","false")
-        owns_mapping=True
+        if not fixture_only:
+            device("start-port-forwarding","--port",PORT,"--forward","false")
+            owns_mapping=True
         with log.open("w") as out:
             stream=subprocess.Popen(["vega","exec","vda","shell","loggingctl log -f -v com.manantra.immichvegatv.netprobe"],
                                     stdout=out,stderr=subprocess.STDOUT,start_new_session=True)
@@ -61,6 +69,13 @@ def run(output):
                                     stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
         time.sleep(5)
         keypress=enter(first)
+        if fixture_only:
+            until(lambda:expect(first,2),15,"Offline fixture result missing",.2)
+            stop(keypress);keypress=None
+            if state()!=(first,"VISIBLE"):raise RuntimeError("Lost fixture process")
+            verify_fixture_only(messages(first),fixture_log)
+            print("PASS offline recovery PID",first,messages(first),flush=True)
+            return
         until(lambda:expect(first,2),25,"First file leases missing",.2)
         if messages(first)!=["RECOVERED 0","HELD 2"] or read_events(fixture_log)!=[event(0),event(1)]:
             raise RuntimeError("Unexpected first leases")
@@ -102,4 +117,6 @@ def run(output):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output",type=Path)
-    run(parser.parse_args().output.resolve())
+    parser.add_argument("--fixture-only",action="store_true")
+    args=parser.parse_args()
+    run(args.output.resolve(),args.fixture_only)

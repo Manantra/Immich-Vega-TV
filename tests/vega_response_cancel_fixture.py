@@ -51,20 +51,36 @@ class Handler(BaseHTTPRequestHandler):
             pass
         print(json.dumps({"event": "closed", "closed": closed, "elapsed": time.monotonic()-started}), flush=True)
 
-def verify(path):
+def read_events(path):
     lines = path.read_text().splitlines()
     if not lines or lines[0] != "READY":
         raise ValueError("Missing fixture readiness")
-    events = [json.loads(line) for line in lines[1:]]
-    if len(events) != 3 or events[0] != {
+    return [json.loads(line) for line in lines[1:]]
+
+def verify_partial(start, close):
+    if start != {
         "event": "start", "tls": True, "sent": 1024, "declared": TOTAL,
         "synthetic_key": True, "cookie_present": False,
-    } or events[2] != {"event": "recovery", "synthetic_key": True, "cookie_present": False}:
-        raise ValueError("Unexpected response fixture sequence")
-    close = events[1]
+    }:
+        raise ValueError("Unexpected partial response")
     if close.get("event") != "closed" or close.get("closed") is not True or not 0 <= close["elapsed"] < 5:
         raise ValueError("Peer did not close within five-second observation bound")
+
+def verify(path):
+    events = read_events(path)
+    if len(events) != 3 or events[2] != {"event": "recovery", "synthetic_key": True, "cookie_present": False}:
+        raise ValueError("Unexpected response fixture sequence")
+    verify_partial(events[0], events[1])
     print("PASS: incomplete TLS response closed within five-second observation bound; subsequent HTTPS response succeeded", flush=True)
+
+def verify_termination(path, cycles=2):
+    events = read_events(path)
+    if len(events) != 2 * cycles:
+        raise ValueError("Unexpected termination fixture event count")
+    for i in range(cycles):
+        verify_partial(events[2*i], events[2*i+1])
+    print(f"PASS: {cycles} incomplete TLS responses closed after process termination", flush=True)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

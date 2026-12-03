@@ -3,6 +3,8 @@
 #include <cassert>
 #include <cstring>
 #include <iostream>
+#include <future>
+#include <memory>
 #include <limits>
 #include <thread>
 using immich::transport::Session;
@@ -65,5 +67,36 @@ int main() {
     s.shutdown();
     assert(last.job->cancelled && !s.finish(last.job));
     assert(s.open("https://example.test","/api","dummy").empty());
+    // Model module-owner destruction while a worker still owns the
+    // session/job. Barriers avoid using sleeps to assert ordering.
+    auto owner=std::make_shared<Session>();
+    auto shutdownToken=owner->open("https://example.test","/api","synthetic");
+    auto admitted=owner->begin(shutdownToken,"worker","/albums","GET","",65536);
+    assert(admitted.job);
+    std::weak_ptr<Session> weak=owner;
+    std::promise<void> workerStarted, allowFinish;
+    auto ready=workerStarted.get_future();
+    auto proceed=allowFinish.get_future();
+    std::thread worker([session=owner,job=admitted.job,&workerStarted,proceed=std::move(proceed)]() mutable {
+        workerStarted.set_value();
+        proceed.get();
+        assert(job->cancelled.load());
+        assert(!session->finish(job));
+        assert(!session->finish(job));
+        assert(session->open("https://example.test","/api","synthetic").empty());
+    });
+    ready.get();
+    owner->shutdown();
+    owner->shutdown(); // idempotent and permanently closed
+    assert(admitted.job->cancelled.load());
+    assert(!owner->begin(shutdownToken,"queued","/albums","GET","",65536).job);
+    assert(!owner->close(shutdownToken));
+    owner.reset();
+    admitted.job.reset();
+    assert(!weak.expired());
+    allowFinish.set_value();
+    worker.join();
+    assert(weak.expired());
+    std::cout << "PASS concurrent shutdown: worker ownership retained until completion, stale delivery blocked\n";
     std::cout << "PASS native session policy, origin binding, stale tokens, cancellation and shutdown\n";
 }

@@ -395,3 +395,63 @@ request against a real publicly trusted Immich installation. Native
 worker lifetime on module destruction, physical device behavior,
 and real-server compatibility remain separate release gates. The
 main app binary and live-login restriction remain unchanged.
+
+## Forced process termination during a trusted response — December 3, 2026
+
+The existing SessionResponseProbe and main packages from the previous
+test were reused without rebuilding or changing any native code. The
+new termination control runs the same preflight (six package validations,
+three native-library byte comparisons, distinct component IDs, pinned
+main CA and separate fixture CA). It uses the official Vega CLI
+terminate-app rather than a custom signal or device-internal command.
+
+```bash
+python3 tests/run_native_lifecycle_probe.py .vega-local/session-terminate-new --terminate
+```
+
+Only run on the isolated simulated TV with a valid temporary fixture
+certificate, as described above. The harness requires an independent
+partial HTTP response marker before stopping the probe, absence from
+both LCM and the running-app list, and a new visible PID before the
+second cycle. The server must see exactly two ordered partial-response
+and peer-closure pairs, no recovery request and no cookies. Both peer
+closures must occur within the five-second observation bound; the
+production request deadline remains unchanged at twelve seconds.
+
+Observed ARM64 VVD results:
+
+| Cycle | Probe PID | Server elapsed from partial write to closure |
+| --- | --- | --- |
+| 1 | 531191 | 0.747978 s |
+| 2 | 531494 | 0.685060 s |
+
+Both cycles used successful TLS and HTTP with 1024 bytes written of
+65536 declared. The harness exited zero. The probe was uninstalled,
+the reverse mapping removed, the fixture and log stream stopped, and
+the main app restored. All ten lifecycle/response verifier tests passed.
+
+The official CLI explicitly reports Force stopping. These observations
+demonstrate process-level socket closure and a fresh process, NOT that
+the native module destructor ran, joined threads or cleansed every key
+copy. The SDK's documented threading model permits background workers
+and promise settlement from those workers:
+https://developer.amazon.com/docs/vega/2.0/advanced-turbo-module-topics
+https://developer.amazon.com/docs/vega/2.0/types-in-native-code
+
+The host C++ session test now uses two promise barriers and a real
+worker thread to exercise owner shutdown during an admitted request.
+It verifies permanent session invalidation, cancellation flag, refusal
+of stale admission and delivery, and retention of the session object
+until the worker finishes, even after the owning reference is dropped.
+This is a deterministic session ownership test, not a TurboModule
+destructor, network-I/O or runtime-unload test.
+
+The remaining native architecture concern is explicit: the current
+module destructor signals shutdown, but request workers are detached.
+Shared Session/Job/Promise ownership alone does not establish that
+the module's executable code remains loaded until every worker exits.
+A managed worker lifetime with a shutdown barrier should be evaluated
+without blocking ordinary JS requests or introducing a teardown
+deadlock. The SDK runtime's actual unload/Promise teardown ordering
+remains unverified. No production code, trust policy, live-login gate
+or release status was changed in this test commit.

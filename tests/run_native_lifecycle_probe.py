@@ -130,7 +130,49 @@ def verify_session_packages(main_pkg, probe_pkg):
                 raise ValueError("Native module differs from main app")
             print(f"PASS: {arch} package identities, identical session module and isolated CA assets", flush=True)
 
-def run(output, response=False, session_response=False):
+def terminate_during_response(fixture_log, initial_pid):
+    from vega_response_cancel_fixture import read_events, verify_partial, verify_termination
+    pids = []
+    pid = initial_pid
+    for cycle in range(2):
+        if pid in pids:
+            raise RuntimeError("Expected a fresh process for termination control")
+        pids.append(pid)
+        time.sleep(5)
+        if state() != (pid, "VISIBLE"):
+            raise RuntimeError("Probe lost foreground before input")
+        keypress = subprocess.Popen(
+            ["vega", "exec", "vda", "shell", "inputd-cli button_press KEY_ENTER"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        try:
+            until(lambda: fixture_log.read_text().count('"event": "start"') == cycle + 1,
+                  8, "No partial HTTP response observed")
+            started = time.monotonic()
+            print(device("terminate-app", "--appName", PROBE), flush=True)
+            until(lambda: state() is None and PROBE not in device("running-apps").splitlines(),
+                  10, "Probe still running after terminate-app", .2)
+            print(f"PASS: terminated PID {pid}; command and observation {time.monotonic()-started:.3f}s", flush=True)
+            until(lambda: fixture_log.read_text().count('"event": "closed"') == cycle + 1,
+                  8, "No peer closure observed")
+            events = read_events(fixture_log)
+            if len(events) != (cycle + 1) * 2:
+                raise RuntimeError("Unexpected request after process termination")
+            verify_partial(events[cycle*2], events[cycle*2+1])
+            print("Peer closure seconds", events[-1]["elapsed"], flush=True)
+        finally:
+            stop(keypress)
+        if cycle == 0:
+            device("launch-app", "--appName", PROBE)
+            pid = until(lambda: s[0] if (s := state()) and s[1] == "VISIBLE" and s[0] not in pids else None,
+                        15, "No fresh process after termination", .2)
+            print("PASS: fresh probe process", pid, flush=True)
+    verify_termination(fixture_log)
+    # Logs can be dropped on process death; they are evidence, not a destructor trace.
+    print("PASS: process termination controls; module destructor not independently observed", flush=True)
+
+def run(output, response=False, session_response=False, terminate=False):
+    if terminate:
+        session_response = True
     port = "18786" if response or session_response else PORT
     attached = command("vega", "exec", "vda", "devices").splitlines()
     devices = [line.split() for line in attached if line.strip() and not line.startswith("List of devices")]
@@ -181,6 +223,9 @@ def run(output, response=False, session_response=False):
                         15, "Probe not visible", .2)
         pid = initial[0]
         print("Probe PID", pid, flush=True)
+        if terminate:
+            terminate_during_response(fixture_log, pid)
+            return
         def events():
             return [line for line in log.read_text(errors="replace").splitlines()
                     if f"com.manantra.immichvegatv.netprobe[{pid}]" in line and "IMMICH_LIFECYCLE_PROBE" in line]
@@ -249,5 +294,6 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--response", action="store_true")
     mode.add_argument("--session-response", action="store_true")
+    mode.add_argument("--terminate", action="store_true")
     args = parser.parse_args()
-    run(args.output.resolve(), args.response, args.session_response)
+    run(args.output.resolve(), args.response, args.session_response, args.terminate)

@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from run_native_lifecycle_probe import verify_events
-from vega_response_cancel_fixture import verify
+from vega_response_cancel_fixture import verify, verify_termination
 
 EVENTS = [
     {"event":"start","tls":True,"sent":1024,"declared":65536,
@@ -31,6 +31,17 @@ class ResponseVerifierTest(unittest.TestCase):
         for start in (dict(EVENTS[0],cookie_present=True),dict(EVENTS[0],sent=65536)):
             with self.assertRaises(ValueError):
                 self.check([start,*EVENTS[1:]])
+    def test_termination_requires_two_exact_pairs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp)/"fixture.log"
+            pairs = EVENTS[:2] * 2
+            log.write_text("READY\n"+"\n".join(map(json.dumps,pairs))+"\n")
+            verify_termination(log)
+            for bad in (pairs[:-1], pairs + [EVENTS[2]],
+                        [*pairs[:3],dict(pairs[3],elapsed=5)]):
+                log.write_text("READY\n"+"\n".join(map(json.dumps,bad))+"\n")
+                with self.assertRaises(ValueError):
+                    verify_termination(log)
     def test_response_lifecycle_order(self):
         logs=lambda messages:[f"test 'IMMICH_LIFECYCLE_PROBE', '{m}'" for m in messages]
         verify_events(logs(MESSAGES),response=True)

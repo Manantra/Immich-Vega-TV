@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Separate process memory controls for the same synthetic PNG."""
 import argparse
-from contextlib import ExitStack
 from pathlib import Path
 import re
 import subprocess
@@ -26,12 +25,16 @@ def check_memory_guard(baseline, measured):
 
 BRIDGE_MODES=("bridge-raw","js-raw","bridge-parse","bridge-uri")
 PROJECT="CaresManagedMemoryProbe"
+SPLIT_PROJECT="CaresManagedSplitMemoryProbe"
+NETWORK_MODES=("transport","encoded","encoded-long","split")
 PORT="18786"
 
 def profile_for(mode,profile,legacy_heap):
-    if mode in BRIDGE_MODES:
+    if mode in (*BRIDGE_MODES,"split"):
         if profile not in ("pss","heap") or legacy_heap:
-            raise ValueError("Bridge controls require an explicit pss or heap profile")
+            raise ValueError("Bridge and split controls require an explicit pss or heap profile")
+        return profile=="heap"
+    if mode=="encoded" and profile in ("pss","heap") and not legacy_heap:
         return profile=="heap"
     if profile is not None or (legacy_heap and mode!="encoded-long"):
         raise ValueError("Unexpected memory profile")
@@ -54,15 +57,15 @@ def verify_messages(messages,mode):
 def verify_requests(path,mode):
     events=read_events(path)
     expected=[{"event":"recovery","synthetic_key":True,"cookie_present":False},
-              *[fixture_event(route(FIRST,"preview")) for _ in range(6 if mode=="encoded-long" else 2)]] if mode in ("transport","encoded","encoded-long") else []
+              *[fixture_event(route(FIRST,"preview")) for _ in range(6 if mode=="encoded-long" else 2)]] if mode in NETWORK_MODES else []
     if events!=expected:
         raise ValueError("Unexpected control fixture requests")
 
-def verify_assets():
+def verify_assets(project=PROJECT):
     with tempfile.TemporaryDirectory() as tmp:
         target=Path(tmp)/"control.png"
         for arch in ("aarch64","armv7","x86_64"):
-            pkg=ROOT/".vega-local"/PROJECT/f"build/{arch}-release/{PROJECT.lower()}_{arch}.vpkg"
+            pkg=ROOT/".vega-local"/project/f"build/{arch}-release/{project.lower()}_{arch}.vpkg"
             target.unlink(missing_ok=True)
             command("vega","exec","vpt","dump",str(pkg),"bundle/assets/ControlImage.png","--dest-path",str(target))
             if target.read_bytes()!=png(1024,1024):
@@ -91,7 +94,7 @@ def run(output,mode,heap=False):
     fixture_log=output/"fixture.log"
     log=output/"device.log"
     main_pkg=ROOT/".vega-local/ImmichVegaTV/build/aarch64-release/immichvegatv_aarch64.vpkg"
-    project="CaresManagedBridgeProbe" if mode in BRIDGE_MODES else PROJECT
+    project="CaresManagedBridgeProbe" if mode in BRIDGE_MODES else SPLIT_PROJECT if mode=="split" else PROJECT
     pkg=ROOT/".vega-local"/project/f"build/aarch64-release/{project.lower()}_aarch64.vpkg"
     if not main_pkg.is_file() or not pkg.is_file():raise RuntimeError("Missing package")
     server=stream=keypress=None
@@ -103,7 +106,7 @@ def run(output,mode,heap=False):
             server=subprocess.Popen([sys.executable,"-u",str(ROOT/"tests/vega_managed_image_fixture.py"),"serve",
                 str(ROOT/".vega-local/cares-managed-formats-tls")],stdout=out,stderr=subprocess.STDOUT,start_new_session=True)
         until(lambda: fixture_log.read_text().startswith("READY\n"),5,"Fixture not ready")
-        if mode in ("transport","encoded","encoded-long"):
+        if mode in NETWORK_MODES:
             device("start-port-forwarding","--port",PORT,"--forward","false")
             owns_mapping=True
         with log.open("w") as out:
@@ -136,7 +139,7 @@ def run(output,mode,heap=False):
                 monitor.phase(label,5)
                 if messages()!=expected or monitor.phases[-1]["pid"]!=(None if heap else pid) or state()!=(pid,"VISIBLE"):
                     raise RuntimeError("Crossed phase or changed PID")
-                if (mode=="encoded-long" or mode in BRIDGE_MODES) and not heap:
+                if (mode in ("encoded","encoded-long","split") or mode in BRIDGE_MODES) and not heap:
                     check_memory_guard(monitor.phases[0]["TOTAL_Pss"],monitor.phases[-1]["TOTAL_Pss"])
             until(lambda:len(messages())>=len(labels)+2,20,"No control result",.2)
             verify_messages(messages(),mode)
@@ -164,7 +167,7 @@ def run(output,mode,heap=False):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output",type=Path)
-    parser.add_argument("mode",choices=("transport","encoded","encoded-long","asset",*BRIDGE_MODES))
+    parser.add_argument("mode",choices=(*NETWORK_MODES,"asset",*BRIDGE_MODES))
     parser.add_argument("profile",nargs="?",choices=("pss","heap"))
     parser.add_argument("--heap",action="store_true")
     args=parser.parse_args()
@@ -172,6 +175,9 @@ if __name__=="__main__":
     except ValueError as e:parser.error(str(e))
     if args.mode in BRIDGE_MODES:
         verify_managed_packages(managed_formats=True,managed_bridge=True)
+    elif args.mode=="split":
+        verify_managed_packages(managed_formats=True,managed_split_memory=True)
+        verify_assets(SPLIT_PROJECT)
     else:
         verify_managed_packages(managed_formats=True,managed_memory=True)
         verify_assets()

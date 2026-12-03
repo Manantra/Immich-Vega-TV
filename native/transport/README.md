@@ -2629,3 +2629,119 @@ but still allocate base64 and data URI strings. Production login,
 transport selection, credential policy and public trust remain
 unchanged. All timings and memory observations are emulator
 measurements, not guarantees on physical Fire TV devices.
+
+### Matched two-cycle transport-only comparison: encoded JSON vs split delivery
+
+The full formats comparison had lower PNG/JPEG medians with
+split delivery but a higher cleared median. To reduce renderer
+and format-related confounding, the transport-only control now
+supports split mode with the existing byte-identical synthetic
+3147060-byte PNG, two preview requests, and the same phase
+durations, content fingerprint checks, explicit reference
+release, session close and idle window as encoded mode.
+No Image is mounted in either network control. The prior
+encoded control was rebuilt with the same current JS sources.
+Encoded uses the validated 0.0.17 formats module and split uses
+the validated 0.0.19 split module, so this compares complete
+candidate paths, not two identical native binaries. The SDK,
+pinned curl/c-ares, loopback HTTPS fixture, trust, size budget
+and app test logic are unchanged. Split mode cannot silently
+accept a successful legacy JSON image envelope.
+
+Both variants can select the official PSS or Hermes profile
+explicitly. Run each PSS control first, and only proceed to
+its separate heap control if it passes the existing conservative
+phase-median guard (150000 raw units above baseline or three
+times baseline). The heap records have no PID; component PID
+and visibility are independently checked in each sample window.
+The fixture must observe exactly one version and two preview
+requests per run. VPT verifies all three architectures, the
+exact native module and isolated CA, and the unused packaged
+control PNG is checked byte-for-byte against the server fixture.
+No concurrent scoped monitor or pre-existing reverse mapping
+is allowed. Production code is unchanged in this comparison.
+
+Reproduce from the staged memory consumer and verified native
+module packages 0.0.17 and 0.0.19:
+```bash
+(
+  cd .vega-local/CaresManagedMemoryProbe
+  cp ../../tests/NativeManagedMemoryProbe.tsx NativeModuleCheck.tsx
+  cp ../../src/immich/{client,nativeTransport,managedSession}.ts immich/
+  printf '%s\n' "export const controlMode = 'encoded' as const;" > ControlMode.ts
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release -- --reset-cache
+)
+vega project generate --template helloWorld --name CaresManagedSplitMemoryProbe \
+  --packageId com.manantra.immichvegatv.netprobe \
+  --outputDir .vega-local/CaresManagedSplitMemoryProbe
+(
+  cd .vega-local/CaresManagedSplitMemoryProbe
+  mkdir -p assets
+  cp ../cares-managed-formats-tls/server.pem assets/transport-probe-ca.pem
+  cp ../../tests/NativeManagedMemoryProbe.tsx NativeModuleCheck.tsx
+  cp ../../tests/managedFormatDimensions.ts .
+  cp -R ../../src/immich immich
+  PYTHONPATH=../../tests python3 -c 'from pathlib import Path;from vega_managed_image_fixture import png,fingerprint;import json;data=png(1024,1024);Path("ControlImage.png").write_bytes(data);Path("ImageFixtureExpected.ts").write_text("export const expected="+json.dumps({"preview":fingerprint(data)})+" as const;\n")'
+  printf '%s\n' "export {default, default as App} from '../NativeModuleCheck';" > src/App.tsx
+  vega project update-manifest --os-min 2.0 --os-version 2.0
+  printf '%s\n' "export const controlMode = 'split' as const;" > ControlMode.ts
+  # Only in the disposable consumer, set metro.config.js's config to
+  # {resolver: {useWatchman: false}} as in earlier probes.
+  npm install --no-audit --no-fund ../transport-module-package/amazon-devices-immichtransportprobe-0.0.19.tgz
+  ./node_modules/.bin/tsc --noEmit --skipLibCheck
+  npm run build:release -- --reset-cache
+)
+for mode in encoded split; do
+  python3 tests/run_managed_memory_controls.py .vega-local/cares-managed-compare-pss-new "$mode" pss || break
+  python3 tests/run_managed_memory_controls.py .vega-local/cares-managed-compare-heap-new "$mode" heap || break
+done
+```
+
+All 103 TypeScript tests, five memory-control and seven lifecycle
+verifier tests passed. The encoded profile selection remains
+backwards compatible with its original default PSS invocation;
+split requires explicit pss or heap. Both consumers passed
+SDK typechecking and release builds for ARM64, ARMv7 and x86_64.
+
+All four ARM64 VVD controls completed with exit code zero.
+Each observed exactly one version and two authenticated
+preview requests, matched every image fingerprint and passed
+the ordered phase/PID visibility checks. The PSS controls used
+PIDs 1293065 (encoded, 84 phase samples) and 1318350 (split,
+86 phase samples). Separate Hermes controls used externally
+verified PIDs 1306044 and 1330788, respectively (28 phase
+samples each). Each recorded the explicit profile.
+
+| Phase | Encoded PSS | Split PSS | Encoded external bytes | Split external bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline | 78260 | 78363.5 | 661 | 661 |
+| Held 1 | 104297 | 87976 | 25176645 | 8392182 |
+| Cleared 1 | 104315 | 88012 | 25176645 | 8392182 |
+| Held 2 | 124027 | 103202 | 29372706 | 16784364 |
+| Cleared 2 | 124018.5 | 103239 | 29372706 | 16784364 |
+| Idle | 124051.5 | 103296 | 29372706 | 16784364 |
+
+PSS is in raw monitor units. The encoded idle delta is 45791.5
+(+58.5%), reproducing the earlier 45541.5-unit result. The
+split idle delta is 24932.5 (+31.8%), 45.6% lower than the
+encoded delta. The split path also reduces the idle externally
+accounted Hermes bytes from about 28 MiB to about 16 MiB
+(42.9% lower, after subtracting the identical 661-byte baseline).
+Idle allocated JS bytes were 992792 and 1064424; GC event
+counts were 12 and 6. Native heap medians in both PSS controls
+were 2894 at baseline and 2946 at idle. The split control
+still accumulates additional process memory and external bytes
+in its second cycle. These four runs establish a transport-only
+improvement in this specific workload, not bounded long-term
+memory, a peak measurement, allocator attribution or an
+overall renderer/application benefit. The full-format result
+remains mixed. Next exercise the split path over six transfers
+and longer idle windows using the same PSS guard, followed by
+independent Hermes measurement only if the PSS test passes.
+No production transport or live-login gate changes are made.
+
+The final regression rerun passed all 103 TypeScript tests,
+18 Python control/lifecycle/collector tests and the C++ split
+session test. No diagnostic app or scoped monitor remained;
+the main app was confirmed VISIBLE (PID 1343175).

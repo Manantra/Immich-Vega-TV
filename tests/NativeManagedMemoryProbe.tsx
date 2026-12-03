@@ -10,7 +10,7 @@ import {expected} from './ImageFixtureExpected';
 import {controlMode} from './ControlMode';
 type Probe=typeof import('@amazon-devices/immichtransportprobe').ImmichTransportProbe;
 type Session=ReturnType<typeof createManagedSession>;
-type Mode='transport'|'encoded'|'encoded-long'|'asset';
+type Mode='transport'|'encoded'|'encoded-long'|'split'|'asset';
 const delay=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
 const id='12345678-1234-4234-8234-123456789002';
 function check(uri:string){
@@ -49,7 +49,7 @@ export default function App(){
       if(mode!=='asset'){
         const p=(require('@amazon-devices/immichtransportprobe') as {ImmichTransportProbe:Probe}).ImmichTransportProbe;
         if(p.resolverVersion()!=='curl 8.23.0 c-ares 1.34.9')throw Error('resolver');
-        session.current=createManagedSession('https://127.0.0.1:18786','immich-vega-synthetic-network-test',p,undefined,{encodedImages:mode==='encoded'||mode==='encoded-long'});
+        session.current=createManagedSession('https://127.0.0.1:18786','immich-vega-synthetic-network-test',p,undefined,{encodedImages:mode==='encoded'||mode==='encoded-long'||mode==='split',splitImages:mode==='split'});
         if(await session.current.client.version()!==2)throw Error('version');
       }
       await phase('baseline');

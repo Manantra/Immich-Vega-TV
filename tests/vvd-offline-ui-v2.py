@@ -152,8 +152,9 @@ def run(driver):
         print(f"PASS: six {mode} native media cycles", flush=True)
         return
 
-    if os.environ.get("IMMICH_UI_SCENARIO") == "quality-probe":
-        # Separate package identity; never alter the main app's preferences.
+    if os.environ.get("IMMICH_UI_SCENARIO") in ("quality-probe", "quality-main"):
+        # quality-main requires explicit consent to change local demo preferences.
+        # Both scenarios finish with the default server preview selected.
         def open_settings(quality):
             visible("open-demo", enabled=True)
             click("open-settings", (103,))

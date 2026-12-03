@@ -809,3 +809,40 @@ The old VPKG is a binary rollback, not a backup of preferences.
 No physical device or actual Immich server was contacted.
 Live login remains disabled; the recoverable file transport
 is still an isolated evaluation candidate, not integrated.
+
+### Updated main-app quality build installed on VVD
+
+After explicit user approval of possible local demo preference
+loss, the previously validated aarch64 package from
+ImmichVegaTV-quality-8a76d6a was installed using the official
+Vega CLI on the simulated TV device emulator-5554. The new
+and rollback package SHA-256 values and main manifest identity
+were checked before installation. The same main component
+launched successfully and was VISIBLE (PID 1554820).
+
+The new quality-main scenario reuses the quality-probe
+remote-navigation checks against the actual main component:
+
+```bash
+IMMICH_UI_SCENARIO=quality-main IMMICH_UI_NO_SCREENSHOTS=1 bash scripts/run-vvd-ui.sh
+```
+
+This scenario changes the local image quality preference and
+finishes with the default server preview selected. Run it only
+with authorization on the offline simulated device. Both
+Economy and Server preview were selected using the remote
+and both ready/quality labels were verified in the offline
+favorites viewer. The Appium scenario passed with exit code
+zero. All 107 TypeScript tests passed again.
+
+The final main component was VISIBLE (PID 1555402). No
+diagnostic app, fixture reverse mapping or Appium listener
+remained. The original and updated package hashes still match
+their recorded values; the local build provenance now records
+installation and the successful UI test. The original package
+is retained for binary rollback. Preservation of the previous
+local preference values was not independently verified, nor
+was quality preference persistence tested after a cold restart.
+No physical device, real Immich server or personal photos were
+used. Native private-file delivery is not integrated into this
+main binary; the live-login gate remains closed.

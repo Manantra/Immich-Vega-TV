@@ -1,13 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Offline large-string controls. No network request, JSON parsing, URI or Image.
+// Offline large-string controls. No network request or Image.
 import React,{useEffect,useRef,useState} from 'react';
 import {Pressable,Text,View} from 'react-native';
 import {useKeplerAppStateManager} from '@amazon-devices/react-native-kepler';
-import {makeSyntheticEnvelope,checkSyntheticEnvelope} from './syntheticBridgeEnvelope';
+import {makeSyntheticEnvelope,checkSyntheticEnvelope,parseSyntheticBody,checkSyntheticBody,syntheticUri,checkSyntheticUri} from './syntheticBridgeEnvelope';
 import {controlMode} from './ControlMode';
 type Probe=typeof import('@amazon-devices/immichtransportprobe').ImmichTransportProbe;
-type Mode='bridge-raw'|'js-raw';
+type Mode='bridge-raw'|'js-raw'|'bridge-parse'|'bridge-uri';
 const delay=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
+// Keep raw/parsed intermediates in this synchronous scope, not the
+// suspended async phase loop. Only the result is explicitly retained.
+function createValue(mode:Mode,p:Probe):string{
+  const raw=mode==='js-raw'?makeSyntheticEnvelope():p.syntheticEnvelope();
+  if(!checkSyntheticEnvelope(raw))throw Error('integrity');
+  if(mode==='bridge-parse'||mode==='bridge-uri'){
+    const body=parseSyntheticBody(raw);
+    return mode==='bridge-uri'?syntheticUri(body):body;
+  }
+  return raw;
+}
+function checkValue(mode:Mode,value:unknown):boolean{
+  return mode==='bridge-parse'?checkSyntheticBody(value):
+    mode==='bridge-uri'?checkSyntheticUri(value):checkSyntheticEnvelope(value);
+}
+
 export default function App(){
   const manager=useKeplerAppStateManager();
   const foreground=useRef(manager.getCurrentState()==='active'),mounted=useRef(true),started=useRef(false);
@@ -37,10 +53,10 @@ export default function App(){
       await phase('baseline');
       for(let cycle=1;cycle<=2;cycle++){
         guard();
-        held.current=mode==='bridge-raw'?p.syntheticEnvelope():makeSyntheticEnvelope();
-        if(!checkSyntheticEnvelope(held.current))throw Error('integrity');
+        held.current=createValue(mode,p);
+        if(!checkValue(mode,held.current))throw Error('integrity');
         await phase('held-'+cycle);
-        if(!checkSyntheticEnvelope(held.current))throw Error('integrity after hold');
+        if(!checkValue(mode,held.current))throw Error('integrity after hold');
         held.current=null;
         await phase('cleared-'+cycle);
       }

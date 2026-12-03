@@ -24,7 +24,7 @@ def check_memory_guard(baseline, measured):
     if measured-baseline>150000 or measured>3*baseline:
         raise RuntimeError("Long control exceeded conservative PSS guard")
 
-BRIDGE_MODES=("bridge-raw","js-raw")
+BRIDGE_MODES=("bridge-raw","js-raw","bridge-parse","bridge-uri")
 PROJECT="CaresManagedMemoryProbe"
 PORT="18786"
 

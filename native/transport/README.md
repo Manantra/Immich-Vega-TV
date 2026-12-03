@@ -2382,3 +2382,101 @@ data-transfer interfaces. The release gate remains closed.
 After the final run, no scoped monitor or diagnostic app remained;
 the main app was restored and confirmed VISIBLE (PID 1219215).
 No production transport, credentials or trust settings were changed.
+
+### Isolating JSON parsing and data URI construction
+
+Two additional offline bridge controls reuse the identical 0.0.18
+native module and its fixed synthetic envelope. In bridge-parse,
+the app validates the raw envelope, parses it using JSON.parse,
+checks the expected metadata and every base64 character, and
+explicitly retains only the body string. In bridge-uri it also
+prepends the same data:image/png;base64, prefix used by the
+client and retains only that result. The raw and parsed
+intermediates are confined to a synchronous helper, not held
+across the asynchronous measurement windows. The retained result
+is checked before and after each hold and its explicit reference
+is cleared. Runtime-internal references, representations, caches
+and collection timing are not controlled. The two cycles and
+six measurement phases are unchanged from bridge-raw. No session,
+network connection, renderer or real image is used. The fixture
+must record zero requests, with no reverse mapping. The new
+modes require explicit pss/heap selection and no other scoped
+monitor may be active before a run.
+
+The checks in the additional processing modes also read the
+parsed string and, where applicable, the prefixed URI; therefore
+the measurements include validation and possible string
+materialization, not exclusively the cost of JSON.parse or
+concatenation. The previous native raw control is a historical
+comparison, not a simultaneous measurement. Synthetic repetitive
+content and separate processes limit allocator attribution.
+No production parser, transport, limits or trust settings change.
+
+Reproduce from the previously staged CaresManagedBridgeProbe:
+```bash
+(
+  cd .vega-local/CaresManagedBridgeProbe
+  cp ../../tests/NativeManagedBridgeMemoryProbe.tsx NativeModuleCheck.tsx
+  cp ../../tests/syntheticBridgeEnvelope.ts .
+)
+for mode in bridge-parse bridge-uri; do
+  (
+    cd .vega-local/CaresManagedBridgeProbe
+    printf "export const controlMode = '%s' as const;\n" "$mode" > ControlMode.ts
+    ./node_modules/.bin/tsc --noEmit --skipLibCheck
+    npm run build:release -- --reset-cache
+  )
+  python3 tests/run_managed_memory_controls.py .vega-local/cares-managed-bridge-processing-pss-new "$mode" pss
+  python3 tests/run_managed_memory_controls.py .vega-local/cares-managed-bridge-processing-heap-new "$mode" heap
+done
+```
+
+All 93 TypeScript tests and five memory-control verifier tests
+passed, including new checks for wrong metadata, truncated JSON,
+wrong base64 contents and malformed synthetic URIs.
+
+Both new controls passed SDK typechecking and release builds
+for all three architectures; VPT validation, module identity,
+isolated CA and manifest checks passed before each run. All four
+ARM64 VVD runs completed with exit code zero and zero fixture
+requests. The actual component remained visible with the same
+PID through each sample window. The PSS runs used PIDs 1223355
+and 1248594 (86 and 87 phase samples), the separate heap runs
+used externally verified PIDs 1235832 and 1261072 (29 and 27
+phase samples; heap JSON PID remains null).
+
+| Phase | Parse PSS | URI PSS | Parse external bytes | URI external bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline | 73480 | 73537 | 628 | 628 |
+| Held 1 | 86496 | 94748 | 12588298 | 20980502 |
+| Cleared 1 | 86738 | 94971 | 12588298 | 20980502 |
+| Held 2 | 111416 | 107347.5 | 25176596 | 20980502 |
+| Cleared 2 | 111428 | 107359.5 | 25176596 | 20980502 |
+| Idle | 111444 | 107375.5 | 25176596 | 20980502 |
+
+The retained PSS deltas were 37964 (+51.7%) for parse and
+33838.5 (+46.0%) for URI, compared with the earlier clean native
+raw delta of 13155 (+17.9%). The external-byte medians at idle
+were approximately 24 MiB and 20 MiB, versus 8 MiB for native
+raw. The allocated JS bytes at idle were 1002544 and 944024,
+with four and seven GC events respectively. The URI mode had
+a larger first-cycle increase but a lower idle median than
+parse, so these independent measurements do not support
+additive attribution or a claim that URI creation reduces
+memory. Collection timing and validation differ, and the
+test is not a controlled allocator or leak measurement.
+
+The results motivate evaluating a documented native return
+contract that keeps the large payload outside JSON parsing,
+for example separate small metadata and a one-shot string
+delivery, or a codegen-supported typed return. First validate
+the SDK-supported interface and lifetime/ownership semantics
+in an isolated probe; do not weaken endpoint, status, MIME,
+length, cancellation, stale-session or trust checks. The
+production release gate remains closed pending further evidence.
+
+The final regression rerun passed all 93 TypeScript tests,
+18 Python control/lifecycle/collector tests and the C++ host
+envelope test. The diagnostic was removed; no scoped Perf CLI
+process remained and the main app was confirmed VISIBLE
+(PID 1273419).

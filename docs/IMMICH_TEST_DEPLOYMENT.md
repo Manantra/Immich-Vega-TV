@@ -118,3 +118,59 @@ media and a dedicated non-admin account only. The existing app
 and production live-login gate are unchanged. No server, test
 account, API key, HTTPS endpoint or media data exists yet.
 See LIVE_CONNECTION_GATE.md for the integration test plan.
+
+## Conditional no-ML startup: resource gate did not pass
+
+2026-12-04: user authorized the resource-saving isolated test
+server without ML, conditional on adequate resources. Existing
+containers must remain untouched. Rechecked four running
+containers (4.668, 916.6, 189.9 and 15.51 MiB, total about
+1.10 GiB), 7.748 GiB Docker VM limit, 114 GiB free disk,
+no project resources or port 18283 collision. The upstream
+latest release API still reports v3.4.2. The system-wide
+memory-free indicator fluctuated (30–37%) but the macOS
+kernel reported elevated memory pressure via
+kern.memorystatus_vm_pressure_level=2 (warning).
+Three repeat samples at two-second intervals were all 2.
+The percentage alone does not establish available RAM or
+Docker guest headroom. There is no measured actual free
+guest memory. Do not equate aggregate docker stats with
+the complete VM memory footprint.
+
+Prepared a separate local compose.no-ml.yaml derived from
+the validated full configuration; full compose.yaml and
+.env unchanged. Removed the ML service and model-cache
+volume; mounted a dedicated read-only immich-no-ml.json
+via IMMICH_CONFIG_FILE with {"machineLearning":{"enabled":false}}.
+The documented config-file mode also disables editing
+other system settings through the web UI. No model download
+or ML container is needed in this variant. Resource caps:
+server 2 GiB and 2 CPUs, PostgreSQL 2 GiB and 1.5 CPUs,
+Valkey 256 MiB and 0.5 CPUs (aggregate 4.25 GiB and 4 CPUs).
+Each memswap_limit equals its mem_limit. These are conservative
+test limits, not established performance or sizing guarantees.
+PostgreSQL meets the documented minimum for a limited service.
+Sources:
+https://docs.immich.app/install/requirements/
+https://docs.immich.app/install/config-file/
+https://docs.docker.com/engine/containers/resource_constraints/
+
+Compose config rendered in a clean environment and verified
+exact three services, both project-owned volumes, project
+bridge, sole loopback port, no additional host mounts except
+read-only config and original localtime, no privilege or host
+network, exact resource limits, matching database secret,
+and no restart. Resolved secret-bearing JSON deleted after
+validation. Redacted validation-no-ml.json retained locally.
+No actual runtime verification of the config file, limits,
+server health or API access yet.
+
+Startup intentionally blocked by persistent host memory
+warning. No image pulls, containers, networks or volumes
+created; all four pre-existing containers remain running.
+No application or emulator changes, no Docker VM setting
+changes. Recheck normal host pressure and sufficient actual
+Docker VM headroom before startup; obtain separate approval
+before stopping the Vega simulator or other workloads.
+Keep the Android simulator and existing Docker workloads
+unchanged. The user can also choose a dedicated test host.

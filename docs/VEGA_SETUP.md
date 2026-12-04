@@ -1632,3 +1632,53 @@ live package/lifecycle logs and screenshots where possible.
 No simulator restart, app launch, installation, settings
 change or native modification performed during this
 read-only investigation.
+
+### Approved Vega Virtual Device restart and baseline recovery
+
+On 2026-12-04 the user explicitly approved an ordinary
+Vega simulator restart without reset, followed by testing
+the already installed previous fullscreen version. The
+official CLI stopped the old VVD (QEMU PID 11838) and
+started it with GUI and a 120-second startup bound.
+The new QEMU PID was 70613. SDK 2.0.15159 and the Vega
+ARM64 TV OS 2.0 identity remained unchanged; guest uptime
+was under one minute and emulator-5554 passed the serial
+admission check. Android emulator-5556 remained attached
+with the same transport ID 7 during stop and after start.
+No app reinstallation, wipe, resize or setting modification.
+
+The installed fullscreen rollback component launched
+successfully (PID 3221, VISIBLE), remained VISIBLE with
+the same PID after a further 12 seconds, and had no
+entries in the new boot's LCM crash history. The previous
+crash history was preserved before restart. The existing
+fullscreen Appium scenario subsequently completed with
+exit zero (69.43 seconds including initial launch and
+test setup). It opened the expanded offline library,
+verified image readiness, fullscreen entry, OK and Back
+control reveal, slideshow advance, continued playback,
+pause and gallery return. The initial local Appium health
+poll preceded server readiness and was retried successfully.
+The test runner cold-started the existing component without
+clearing preferences. The final component was VISIBLE
+(PID 3836); LCM crash history remained empty after the
+test and final inspection. No local Appium listener or
+scoped memory fixture mapping remained.
+
+The host window capture again succeeded, using the
+window identified from the new official VVD QEMU PID
+and title. The 2320x1136 actual window image was visually
+inspected: synthetic timeline tiles and restored focus
+were visible, with virtual remote. ImageMagick reported
+a PNG color-profile warning during the copy; raw capture
+retained and the resulting image decoded and displayed.
+Local logs, before/after crash history and screenshot:
+.vega-local/vvd-recovery-20261204/.
+This establishes recovery of the previous baseline in
+the fresh emulator, not the underlying cause of the
+earlier lifecycle timeouts or the new slideshow-options
+candidate's stability. No candidate retest, new memory
+profile or real-device test performed. Obtain separate
+approval for candidate installation and test preference
+changes, collect bounded live package/lifecycle logs,
+and stop on any renewed ANR. Production login unchanged.

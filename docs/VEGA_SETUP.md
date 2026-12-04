@@ -1390,3 +1390,60 @@ replacement or remote input performed. Separate approval
 is required before installing the candidate with possible
 preference loss. Real-server access, renderer memory
 retention and physical-device verification remain open.
+
+### Fullscreen photo and slideshow: runtime and visual result
+
+With explicit approval, both the fullscreen candidate and
+the previous pinned-browse rollback ARM64 hashes matched;
+the official VPT ABI check, serial-bound install and launch
+succeeded on the simulated Vega TV. The fullscreen Appium
+scenario completed on its first attempt with exit zero
+(63.02 seconds including setup/install). It used the
+expanded offline timeline with 12 loaded synthetic photos.
+It confirmed initial image readiness, fullscreen entry,
+preferred focus on the reveal target, OK revealing the
+same image and restoring next-photo focus, Back revealing
+controls, starting the slideshow, automatic advancement
+to photo 2 while fullscreen, continued playback after
+revealing controls, pausing and returning to the gallery.
+Both emulators were attached, but only the Vega TV serial
+was targeted.
+
+Manual device-bound remote navigation and host-window
+captures verified the ordinary and fullscreen views of
+the same portrait and landscape, restoration of the
+ordinary controls and the square fullscreen layout.
+The landscape filled the TV display area; portrait and
+square used aspect-preserving dark margins. The hint and
+position remained visible. A manual slideshow capture
+sequence did not produce the intended states; its three
+incorrectly labeled gallery/library captures were excluded
+from the reviewed collection and preserved separately.
+A second execution of the successful automated scenario
+with a temporary host-window capture hook passed (42.00
+seconds including setup), capturing fullscreen photo 2,
+the still-running slideshow with controls revealed and
+the paused slideshow. The temporary hook was reverted;
+no app source or binary was changed. The transient first
+Appium health request failed before server startup on
+both runs; subsequent checks passed.
+
+Ten actual visually inspected screenshots are available
+in .vega-local/fullscreen-reviewed-screenshots. They were
+captured only from the verified running SDK QEMU window
+and cropped to the nontransparent 1512x760 window bounds
+including the virtual remote. SHA256SUMS.txt covers all ten;
+the original raw captures remain local. The reviewed
+captures show English labels; the previously observed
+German preference was not retained or was reset during
+the test setup, so its retention is not established.
+No personal images or other desktop windows were captured.
+
+The fullscreen candidate remains installed and VISIBLE;
+the previous rollback package is intact. No Appium server
+or scoped memory fixture mapping remains. This step did
+not repeat the general full regression or background
+lifecycle scenario, measure renderer memory or source
+acquisitions, visually validate German fullscreen labels
+or exercise actual Fire TV hardware. Real-server access
+and the existing release gates remain unchanged.

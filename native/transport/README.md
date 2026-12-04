@@ -5369,3 +5369,78 @@ python3 tests/compare_scoped_renderer_memory.py \
 No production source, server configuration, native module,
 trust policy, persistent cache or login gate changed.
 Physical-device and remote CI results remain unverified.
+
+### Bounded focus-window control: Vega runtime result
+
+The approved scoped-gallery-focus-long run completed on
+the verified ARM64 simulated TV (PID 1973139; runner exit
+zero; 312.21 seconds including setup and teardown). All
+three VPT checks passed. The independent fixture confirmed
+42 ordered requests (28 thumbnails, 12 previews and two
+version requests). The consumer confirmed 40 unique paths
+and individual releases, twelve scope switches and one
+close. All 22 phase labels and terminal ALL PASS marker
+were reverified with the offline comparison tool, with
+314 phase samples from the same process.
+
+| Phase | Full gallery PSS | Focus-window PSS |
+| --- | ---: | ---: |
+| Baseline | 91786 | 91815 |
+| Gallery 1 | 102632 | 98797 |
+| Viewer 1 | 109512 | 105827 |
+| Viewer 2 | 111398.5 | 107734 |
+| Gallery 2 | 115508.5 | 109484.5 |
+| Viewer 3 | 118977 | 112941 |
+| Viewer 4 | 121240.5 | 115204 |
+| Gallery 3 | 124756.5 | 117554 |
+| Viewer 5 | 127932.5 | 124477 |
+| Viewer 6 | 135080 | 126785 |
+| Gallery 4 | 135440 | 128143.5 |
+| Viewer 7 | 138657 | 131142 |
+| Viewer 8 | 142201 | 133240 |
+| Gallery 5 | 143015.5 | 133462 |
+| Viewer 9 | 146605 | 137037.5 |
+| Viewer 10 | 150156.5 | 139072 |
+| Gallery 6 | 150700.5 | 139290 |
+| Viewer 11 | 153921 | 142860.5 |
+| Viewer 12 | 154013 | 144534 |
+| Gallery 7 | 154940 | 144749.5 |
+| Cleared | 154957 | 144760 |
+| Idle late | 154957 | 144760 |
+
+Raw monitor units. Baseline PSS differs by 29. Idle-late
+growth is 52945 (+57.7%) for the focus window, versus
+63171 (+68.8%) for the full gallery: a reduction of 10226
+raw units (16.2% of full-gallery growth), despite 58.3%
+fewer acquired image paths. Native heap growth is 2288
+versus 2204 (84 greater for focus). OTHER_Uss and OTHER_Rss
+growth are 52804 and 53420, respectively. Neither guard
+triggered. Both retain memory after sources are cleared.
+A focus shift loads two fresh sources, so the results do
+not represent arbitrary remote navigation.
+
+The focus-window UX tradeoff is not recommended as the
+default: ten placeholders and fewer loaded thumbnails
+do not eliminate the retained-memory problem. Preserve
+the full-gallery candidate, without promoting it into
+production. The unchanged twelve preview loads appear
+worth investigating separately; this different-workload
+comparison cannot attribute all residual growth to previews.
+The next design review should assess an explicit
+thumbnail-quality viewer comparison, with the same full
+gallery, source ownership and request count, before
+any change to default image quality. Lower-quality viewing
+may be undesirable, and no renderer eviction or safe
+memory plateau has been established.
+
+All five completed runs were reverified, totaling 110
+phase summaries and 1572 phase samples. Machine-readable
+comparison: .vega-local/scoped-five-memory-comparison.json.
+The exact main package was restored; independent checks
+confirmed main VISIBLE (PID 2029847), no installed
+diagnostic, no reverse mapping, no running memory monitor
+and both original emulators connected. Demo preference
+retention was not independently checked. No production
+code, server settings, trust policy, native library or
+login gate changed. No cache-specific blocked experiment
+was repeated. Real hardware and remote CI remain unverified.

@@ -4,7 +4,7 @@ This document describes the intended independent Immich Vega TV client and the c
 
 ## English
 
-The offline demo uses synthetic images and does not connect to a real Immich server. The app is designed without project-operated analytics, advertising, tracking or cloud relays.
+The offline demo uses synthetic images and does not connect to a real Immich server. The server setup walkthrough uses fixed example addresses for local format checks only. It accepts no real server address or key while the login release gate is closed. The app is designed without project-operated analytics, advertising, tracking or cloud relays.
 
 The application stores language, slideshow duration, shuffle, repeat, fullscreen start, fullscreen hint and image quality preference on the device using local, unencrypted preference storage. These preferences can be reset in Settings. Do not store API credentials in this storage. The current prototype disables real server login; any future enabled connection will send requests directly to the server selected by the user, and the server operator may retain access logs under their own policy. Future credential persistence, image caching and retention must be reviewed separately.
 
@@ -12,7 +12,7 @@ Amazon and the operating system may process data independently according to thei
 
 ## Deutsch
 
-Die Offline-Demo nutzt künstliche Bilder und verbindet sich nicht mit einem echten Immich-Server. Die App ist ohne eigene Analyse-, Werbe-, Tracking- oder Cloud-Vermittlungsdienste geplant.
+Die Offline-Demo nutzt künstliche Bilder und verbindet sich nicht mit einem echten Immich-Server. Der Einrichtungsassistent verwendet feste Beispieladressen ausschließlich zur lokalen Formatprüfung. Solange die Anmeldefreigabe geschlossen ist, nimmt er keine echte Serveradresse und keinen echten Schlüssel an. Die App ist ohne eigene Analyse-, Werbe-, Tracking- oder Cloud-Vermittlungsdienste geplant.
 
 Sprache, Diashow-Dauer, Zufallsreihenfolge, Wiederholung, Vollbildstart, Vollbild-Hinweis und die Bildqualitätseinstellung werden lokal auf dem Gerät unverschlüsselt gespeichert und können in den Einstellungen zurückgesetzt werden. Zugangsdaten gehören nicht in diesen Speicher. Im aktuellen Prototyp ist die echte Serveranmeldung deaktiviert. Bei einer später freigegebenen Verbindung kommuniziert die App direkt mit dem vom Nutzer gewählten Server; dessen Betreiber kann nach eigenen Vorgaben Zugriffsprotokolle speichern. Eine spätere Speicherung von Zugangsdaten, Bilddaten und deren Aufbewahrungsdauer müssen gesondert geprüft werden.
 

@@ -23,10 +23,12 @@ import {tvColors as colors, tvLayout} from './ui/tvTheme';
 import WelcomeArtwork from './ui/WelcomeArtwork';
 import {viewerPresentation} from './ui/viewerPresentation';
 import {shuffledSlides, nextSlide} from './ui/slideshow';
+import {checkServer, validSetupKey, mayConnect, setupExamples, SERVER_INPUT_LIMIT, KEY_INPUT_LIMIT} from './ui/serverSetup';
+import type {SetupExample} from './ui/serverSetup';
 
 // Release gate: keep disabled until actual Immich and lifecycle tests pass.
 const LIVE_CONNECTIONS_ENABLED = false;
-type Screen = 'setup' | 'albums' | 'photos' | 'preview' | 'settings' | 'people' | 'videos' | 'video';
+type Screen = 'setup' | 'server-setup' | 'albums' | 'photos' | 'preview' | 'settings' | 'people' | 'videos' | 'video';
 const preferenceStore = createPreferenceStore(AsyncStorage);
 type Copy = typeof strings.en;
 type GallerySource = {kind: 'album'; album: Album} | {kind: 'person'; person: Person} | {kind: 'timeline' | 'favorites'};
@@ -114,8 +116,10 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   };
   const [server, setServer] = useState('');
   const [key, setKey] = useState('');
+  const [setupStep, setSetupStep] = useState<1|2>(1);
+  const [setupExample, setSetupExample] = useState<SetupExample>('secure');
   const [screen, setScreen] = useState<Screen>('setup');
-  const [settingsFrom, setSettingsFrom] = useState<'setup' | 'albums' | 'photos' | 'people' | 'videos'>('setup');
+  const [settingsFrom, setSettingsFrom] = useState<'setup' | 'server-setup' | 'albums' | 'photos' | 'people' | 'videos'>('setup');
   const [albumPage, setAlbumPage] = useState(0);
   const [libraryFocus, setLibraryFocus] = useState<LibraryFocus>('open-timeline');
   const [personFocus, setPersonFocus] = useState<string | null>(null);
@@ -270,6 +274,11 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   const back = () => {
     generation.current++; setBusy(false); setError(null);
     if (screen === 'settings') {setScreen(settingsFrom);}
+    else if (screen === 'server-setup') {
+      connections.clear(); setKey('');
+      if (setupStep === 2) setSetupStep(1);
+      else {setServer(''); setSetupExample('secure'); setScreen('setup');}
+    }
     else if (screen === 'video') {setScreen('videos');}
     else if (screen === 'videos') {setVideos([]); setVideoPage(1); setVideoNext(null); setVideoBlocked(false); setScreen('albums');}
     else if (screen === 'preview') {
@@ -286,7 +295,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', back);
     return () => subscription.remove();
-  }, [screen, index, photos.length, settingsFrom, selected, fullscreen]);
+  }, [screen, index, photos.length, settingsFrom, selected, fullscreen, setupStep]);
   // Keep the latest disconnect callback without repeatedly registering listeners.
   const disconnectRef = useRef(disconnect);
   disconnectRef.current = disconnect;
@@ -313,7 +322,10 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   }, [connections]);
 
   const connect = (demo = false, extendedDemo = false) => run(async active => {
-    if (!demo && (!liveEnabled || !openNative)) throw new ImmichError('unsupported');
+    if (!demo) {
+      if (!liveEnabled || !openNative || !foreground.current) throw new ImmichError('unsupported');
+      if (checkServer(server).kind !== 'ready' || !validSetupKey(key)) throw new ImmichError('config');
+    }
     connections.clear();
     setKey('');
     const connection = demo
@@ -424,6 +436,12 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   const galleryTitle = selected?.kind === 'album' ? albumName(selected.album) : selected?.kind === 'person' ? personName(selected.person) : selected?.kind === 'favorites' ? copy.favorites : copy.timeline;
   const dateLabel = (p: Photo) => p.takenAt ? p.takenAt.slice(0,10) : copy.dateUnknown;
 
+  const setupCheck = screen === 'server-setup'
+    ? checkServer(liveEnabled ? server : setupExamples[setupExample]) : {kind:'empty' as const};
+  const setupFeedback = setupCheck.kind === 'ready' ? copy.setupFormatOk
+    : setupCheck.kind === 'https' ? copy.setupHttpsOnly
+    : setupCheck.kind === 'path' ? copy.setupInvalidPath
+    : setupCheck.kind === 'empty' ? copy.setupEnterAddress : copy.setupInvalidAddress;
   const full = screen === "preview" && fullscreen;
   return <View style={[styles.root, {paddingHorizontal: layout.gutter}, layout.compact && styles.compactRoot, full && styles.fullscreenRoot]}>
     {!full && <View style={styles.header}>
@@ -491,20 +509,64 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
             <Action testID="open-demo" variant="primary" label={copy.demo} first onPress={() => connect(true)} disabled={busy}/>
             <Action testID="open-extended-demo" label={copy.extendedDemo} onPress={() => connect(true,true)} disabled={busy}/>
           </View>
+          <View style={styles.welcomeActions}>
+            <Action testID="open-server-setup" label={copy.setupOpen} onPress={() => {
+              setServer(''); setKey(''); setSetupStep(1); setSetupExample('secure'); setError(null); setScreen('server-setup');
+            }} disabled={busy}/>
+          </View>
           {!liveEnabled && <Text testID="login-disabled-note" style={styles.muted}>{copy.disabled}</Text>}
         </View>
         {layout.showArtwork && <WelcomeArtwork compact={layout.compact}/>}
       </View>
-      {liveEnabled && <>
-        <Text style={styles.body}>{copy.https}</Text>
-        <TextInput accessibilityLabel={copy.server} autoCapitalize="none" autoCorrect={false}
-          keyboardType="url" placeholder="https://photos.example.com" placeholderTextColor="#a0a9ba"
-          value={server} onChangeText={setServer} editable={!busy} style={styles.input}/>
-        <TextInput accessibilityLabel={copy.key} autoCapitalize="none" autoCorrect={false}
-          secureTextEntry placeholder={copy.key} placeholderTextColor="#a0a9ba"
-          value={key} onChangeText={setKey} editable={!busy} style={styles.input}/>
-        <Action label={copy.connect} onPress={() => connect()} disabled={busy || !server.trim() || !key.trim()}/>
-      </>}
+    </ScrollView>}
+    {screen === 'server-setup' && <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+      <Text testID="server-setup-heading" style={styles.heading}>{copy.setupTitle}</Text>
+      <Text testID={`setup-step-${setupStep}`} style={styles.eyebrow}>{copy.setupStep} {setupStep}/2 · {setupStep === 1 ? copy.server : copy.key}</Text>
+      {!liveEnabled && <Text testID="setup-offline-note" style={styles.muted}>{copy.setupOffline}</Text>}
+      <View style={styles.setupCard}>
+        {setupStep === 1 ? <>
+          <Text style={styles.body}>{copy.setupAddressHelp}</Text>
+          {liveEnabled ? <TextInput testID="setup-server-input" accessibilityLabel={copy.server}
+            autoCapitalize="none" autoCorrect={false} keyboardType="url" maxLength={SERVER_INPUT_LIMIT}
+            placeholder="https://photos.example.com" placeholderTextColor={colors.muted}
+            value={server} onChangeText={value => {setServer(value); setError(null);}} editable={!busy} style={styles.input}/>
+            : <>
+              <Text style={styles.muted}>{copy.setupChooseExample}</Text>
+              <View style={styles.controls}>
+                {(['secure','insecure','extra'] as const).map((example,i) =>
+                  <Action key={example} testID={`setup-example-${example}`} selected={setupExample===example}
+                    label={copy[example==='secure'?'setupExampleSecure':example==='insecure'?'setupExampleInsecure':'setupExampleExtra']}
+                    first={i===0} onPress={() => setSetupExample(example)}/>)}
+              </View>
+              <Text testID="setup-example-address" style={styles.body}>{setupExamples[setupExample]}</Text>
+            </>}
+          <Text testID={`setup-address-${setupCheck.kind}`} style={setupCheck.kind==='ready' ? styles.statusLabel : styles.error}>{setupFeedback}</Text>
+          {setupCheck.kind==='ready' && <Text testID="setup-api-root" style={styles.muted}>{copy.setupApiRoot}: {setupCheck.api}</Text>}
+          <Text style={styles.muted}>{copy.setupNotVerified}</Text>
+          <View style={styles.controls}>
+            <Action testID="setup-next" variant="primary" label={copy.setupNext} disabled={busy || setupCheck.kind!=='ready'} onPress={() => {setSetupStep(2); setError(null);}}/>
+            <Action testID="setup-cancel" label={copy.back} onPress={back}/>
+          </View>
+        </> : <>
+          <Text style={styles.body}>{copy.setupKeyHelp}</Text>
+          <Text style={styles.muted}>{copy.setupPermissions}</Text>
+          <Text style={styles.muted}>{copy.setupKeyPrivacy}</Text>
+          {liveEnabled ? <>
+            <TextInput testID="setup-key-input" accessibilityLabel={copy.key} autoCapitalize="none" autoCorrect={false}
+              secureTextEntry maxLength={KEY_INPUT_LIMIT} placeholder={copy.key} placeholderTextColor={colors.muted}
+              value={key} onChangeText={value => {setKey(value); setError(null);}} editable={!busy} style={styles.input}/>
+            {!!key && !validSetupKey(key) && <Text testID="setup-key-invalid" style={styles.error}>{copy.setupInvalidKey}</Text>}
+            <Action testID="setup-connect" variant="primary" label={copy.connect} disabled={!mayConnect(liveEnabled,isForeground,busy,server,key)} onPress={() => connect()}/>
+          </> : <>
+            <Text testID="setup-login-locked" style={styles.statusLabel}>{copy.setupLocked}</Text>
+            <Text style={styles.muted}>{copy.setupLockedHelp}</Text>
+            <Action testID="setup-demo" variant="primary" label={copy.demo} first onPress={() => {setServer(''); setKey(''); connect(true);}} disabled={busy}/>
+          </>}
+          <View style={styles.controls}>
+            <Action testID="setup-previous" label={copy.setupPrevious} onPress={back}/>
+          </View>
+        </>}
+      </View>
     </ScrollView>}
     {screen === 'albums' && <BrowsePane pinned={layout.pinBrowseControls} pageStart={albumRange.start} toolbarID="album-toolbar" toolbar={<>
       <Text testID="library-heading" style={styles.heading}>{copy.library}</Text>
@@ -663,6 +725,7 @@ const styles = StyleSheet.create({
   welcomeTitleCompact: {fontSize: 36, lineHeight: 43},
   welcomeIntro: {fontSize: 19, lineHeight: 26, color: colors.muted},
   welcomeActions: {flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 6},
+  setupCard: {backgroundColor: colors.surface, borderRadius: 16, borderWidth: 1, borderColor: colors.border, padding: 18, marginVertical: 8, gap: 8},
   input: {color: colors.text, fontSize: 22, backgroundColor: colors.elevated, padding: 16, marginBottom: 12, borderRadius: 8},
   button: {backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 3, borderRadius: 12,
     paddingHorizontal: 12, paddingVertical: 9, minHeight: 42, justifyContent: 'center'},

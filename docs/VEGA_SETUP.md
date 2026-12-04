@@ -1734,3 +1734,86 @@ no long-running memory, physical-device, production login
 or German fullscreen-option runtime verification was
 performed. The reviewed UI is English. No application
 source or package changes were needed for the retest.
+
+## Guided server setup (2026-12-04)
+
+The new Server setup / Server einrichten action opens a
+two-step TV walkthrough, separate from the existing demos.
+Step 1 explains HTTPS and locally validates a selected
+fixed reserved-domain example. A valid example displays
+the expected normalized API address; HTTP and a query
+parameter example show different error feedback and
+disable Continue. The result explicitly describes syntax
+only, not reachability, certificates, permissions or version.
+Step 2 explains a dedicated minimally privileged read-only
+API key and offers the offline demo instead of a connection.
+Both steps have localized labels and Back navigation.
+
+LIVE_CONNECTIONS_ENABLED remains false. While the gate
+is closed, the walkthrough has no editable server or key
+field and no Connect action. The existing actual login
+fields are prepared behind the same gate, including local
+format checks before a future connection. The native
+transport remains an independent security boundary.
+The helper requires explicit HTTPS, rejects ambiguous
+authority, credentials, query, fragment, encoded and
+relative path syntax, and checks canonical origin/path
+length and syntax against the existing native Session.cpp
+policy. Local key admission requires nonempty printable
+ASCII after trimming and a maximum of 512 characters.
+The checks make no requests and do not verify a real
+key or server. No new persistence, external service,
+credential storage, trust policy or native change.
+The bilingual draft privacy notice was updated.
+
+All 209 TypeScript tests passed (five new setup policy
+tests), including normalized example/valid origin syntax,
+ambiguous and disallowed address forms, key constraints,
+and fail-closed gate/foreground/busy checks. Python UI
+scenario syntax, serial admission regression and read-only
+simulator preflight passed. The new server-setup Appium
+scenario checks example feedback, disabled progression,
+absence of real input/connect controls, step navigation
+and offline fallback. It has not been run on this build;
+D-pad routes, native URL parsing and the German layout
+remain to be confirmed in the simulator. The additional
+welcome action may require updated focus routes in
+existing offline scenarios.
+
+Official SDK-generated candidate:
+.vega-local/ImmichVegaTV-server-setup
+SDK typecheck, release build and strict VPT validation
+passed for all three architectures. Source copies matched;
+VPT unpack confirmed byte-identical manifest, native
+transport, CA and bundled video, plus unchanged component
+identity compared with the installed slideshow-options
+candidate.
+
+Candidate SHA-256:
+- aarch64: ed8985b873d08c4adbed64d389a5bb51edeb5adf13ac5c10c2bb5b5d12f0ecab
+- armv7: c3d77a6efd7c749103c60f1f34f747c80339c9f51c1d72ce428a1a3b69b69f9d
+- x86_64: 8d830f185854ff92e79144445bd4fdc8513d616ff1d7b133f2c73bb1e34e0c38
+
+Existing installed slideshow-options rollback ARM64:
+43e228738ce8c954b81c86c08db8ad9f8e32c8d3345efaa34024475c8de39270.
+
+The final read-only simulator inspection found the
+same QEMU PID 70613, uptime 27 minutes, the installed
+component still present in the package list, but neither
+the main app nor launcher in the running component list.
+LCM crash history remained empty; display 0 reported
+currDisplayPowerState=SLEEP, previous ACTIVE, an empty
+primary backstack and a resetTimeout of 900000 ms.
+LCM status reported BOOTING and systemctl bus errors;
+the exact reason for that status is not established.
+Do not infer a new crash or blame the uninstalled build.
+Before installing, restore the active display via
+documented remote/device controls and verify the current
+baseline is VISIBLE; stop if lifecycle recovery fails.
+Separate approval is needed for app replacement and
+possible loss of local preferences. No remote input,
+restart, installation, network request to Immich or
+actual credential entry in this step. Android emulator
+remained attached unchanged. Production login, trust
+verification, long-run memory and physical hardware
+remain open.

@@ -241,6 +241,60 @@ def run(driver):
         visible("welcome-title")
         visible("login-disabled-note")
     visible("open-demo", enabled=True)
+    if scenario == "server-setup":
+        def absent(test_id):
+            try:
+                driver.find_element("UiSelector",json.dumps({"args":{"test_id":test_id}}))
+            except WebDriverException as error:
+                if "No element found using the selector UiSelector" in str(error):
+                    return
+                raise
+            raise AssertionError(f"Unexpected element in locked setup: {test_id}")
+        initial=app_state()
+        assert initial and initial[1]=="VISIBLE",initial
+        click("open-server-setup",(108,106,108))
+        visible("server-setup-heading")
+        visible("setup-step-1")
+        visible("setup-offline-note")
+        visible("setup-address-ready")
+        visible("setup-api-root")
+        absent("setup-server-input")
+        absent("setup-key-input")
+        absent("setup-connect")
+        screenshot(driver,"setup-01-valid-example")
+        click("setup-example-insecure",(106,))
+        visible("setup-address-https")
+        assert not visible("setup-next").is_enabled()
+        absent("setup-api-root")
+        screenshot(driver,"setup-02-http-rejected")
+        click("setup-example-extra",(106,))
+        visible("setup-address-format")
+        assert not visible("setup-next").is_enabled()
+        absent("setup-api-root")
+        click("setup-example-secure",(105,105))
+        visible("setup-address-ready")
+        click("setup-next",(108,))
+        visible("setup-step-2")
+        visible("setup-login-locked")
+        absent("setup-key-input")
+        absent("setup-connect")
+        screenshot(driver,"setup-03-key-help")
+        key(158)
+        visible("setup-step-1")
+        visible("setup-address-ready")
+        key(158)
+        visible("open-demo",enabled=True)
+        click("open-server-setup",(108,106,108))
+        visible("setup-address-ready")
+        click("setup-next",(108,))
+        visible("setup-step-2")
+        click("setup-demo")
+        visible("library-heading")
+        assert app_state()==initial
+        key(158)
+        visible("open-demo",enabled=True)
+        print("PASS: locked server setup examples, step navigation and offline fallback",flush=True)
+        return
     if scenario in ("slideshow-options", "slideshow-options-repeat", "slideshow-options-default"):
         def present(test_id):
             try:

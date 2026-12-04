@@ -262,7 +262,7 @@ def run(driver):
         key(158)
         visible("library-heading")
         focus("album-card-12")
-        click("album-previous-page", (103,))
+        click("album-previous-page", (103, 106, 106, 106, 108))
         focus("album-card-0")
         click("album-card-0")
         visible("gallery-heading")

@@ -1169,3 +1169,64 @@ visually check loaded pages, portrait/square preview,
 German layout, and any focus or renderer failures. Do not
 treat the larger fixture as a resolution or memory guarantee.
 Remote CI, physical hardware and real login remain unverified.
+
+### Extended demo runtime and visual validation
+
+With explicit approval, the reviewed extended-demo ARM64
+package and previous design rollback package were hash
+checked. VPT validation and the serial-bound installation
+succeeded on the simulated Vega TV. The first Appium run
+failed at the test's assumed one-step route to the previous
+album page: Up from album 13 focuses the timeline, rather
+than the page button. The preceding page switch, opening
+album 13 and focus return had already passed. Corrected
+the route to Up, Right x3, Down, without modifying or
+rebuilding the app.
+
+The second extended-demo Appium run completed with exit
+zero (49.79 seconds including setup). It validated album
+page 1 -> 2, opening album 13 and returning to it, album
+page 2 -> 1, the all-photos album, loading 12 + 6 photos,
+preferred focus on photo 13, image readiness at position
+13, return focus and page 2 -> 1, image readiness at
+position 1 and return to the first album. The transient
+initial Appium health poll failed before startup completed;
+the retry succeeded. Screenshots from Appium were disabled
+due to the previously observed stale-frame behavior.
+
+For visual evidence, a one-off opt-in capture hook used
+the actual macOS VVD window ID independently matched to
+the running SDK QEMU PID and window title. Five captures
+were taken during the successful scenario; the temporary
+host-capture hook was removed afterward, retaining the
+corrected remote route. Additional device-bound remote
+navigation and window captures confirmed the lower eight
+album cards, lower eight photo cards of the first page,
+all six cards on the second photo page, and square and
+portrait previews. Together with the upper-row captures
+this visually covers all 13 album cards and all 18 photos.
+The landscape, square and portrait viewer layouts were
+visually checked, with aspect-preserving dark margins.
+No claim of all 18 viewer images individually opened.
+
+The ten reviewed PNGs in
+.vega-local/extended-demo-reviewed-screenshots
+are actual host window captures, cropped only to the
+nontransparent 1512x760 bounds including virtual remote;
+originals remain local. SHA256SUMS.txt covers all ten.
+No other desktop windows or personal media were captured.
+The first full album/photo page needs vertical scrolling;
+focus reached the last tile of each first page and the
+last photo of the second page. Page heading and controls
+scroll out of view, while the app header stays visible.
+This is a usability improvement opportunity rather than
+a failing navigation test. The screenshot language was
+English; German visual verification remains open.
+
+The extended build remains installed and VISIBLE, with
+all 18 synthetic photos loaded and focus on the last
+photo. No test server or scoped fixture mapping remains.
+The original design rollback package is intact. No
+further app installation, memory profiling, legacy full
+offline regression, video playback, real-server login,
+physical device or remote CI test in this step.

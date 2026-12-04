@@ -1447,3 +1447,80 @@ lifecycle scenario, measure renderer memory or source
 acquisitions, visually validate German fullscreen labels
 or exercise actual Fire TV hardware. Real-server access
 and the existing release gates remain unchanged.
+
+## Slideshow playback options (2026-12-04)
+
+Settings now offer four independent local preferences:
+shuffle (default off), repeat (default on), start in full
+screen (default off), and show fullscreen hint (default on).
+Existing preference JSON migrates through the same key with
+strict boolean defaults. Reset restores the previous behavior.
+The preference-store allowlist and bilingual draft privacy
+notice cover these four additional non-sensitive booleans.
+No credentials, album identifiers, images or slideshow order
+are persisted.
+
+Shuffle creates a Fisher-Yates permutation of loaded photo
+indexes anchored at the selected starting photo; automatic
+playback visits each loaded index once per cycle. Repeat
+reuses that permutation, not a new random order each cycle.
+Sequential playback with repeat disabled stops at the last
+loaded photo. At the end, controls are revealed and playback
+is marked finished; explicit replay begins from the start
+of the sequence (fresh shuffled permutation when applicable).
+Manual previous/next remains chronological and wraps as
+before, even when automatic repeat is disabled. A deliberate
+manual seek during shuffled playback creates a new cycle;
+pause/resume preserves an existing order unless manually
+seeking. No extra image acquisition, prefetch, cache or
+network pagination is introduced by this policy. The shuffle
+plan is transient numeric state cleared on leaving the
+viewer or disconnecting.
+
+Direct fullscreen start applies to Start slideshow in a
+gallery, after the first image is ready and only while
+foregrounded. Backgrounding, failure, leaving or pausing
+before readiness cancels the pending fullscreen request.
+When the hint is disabled, the full-stage focusable target
+and accessible label remain; OK or Back still reveals
+controls. Natural completion also reveals controls. Existing
+foreground gating, quality selection and timer interval
+are unchanged. There is no automatic idle screen takeover,
+screen saver integration or guarantee of indefinite playback.
+
+Validation: 204 TypeScript tests passed, including three
+new playback-policy tests (permutation uniqueness across
+counts/anchors/random samples, repeat and sequential end
+behavior, invalid/empty/single orders), strict preference
+migration and allowlist persistence/reset tests. Python
+scenario syntax, serial admission regression and read-only
+preflight passed. The new slideshow-options scenario
+prepares a six-favorite shuffled one-pass cycle, replay,
+direct fullscreen start and hidden-hint OK reveal.
+It assumes a fresh demo preference state and 5-second
+interval. The D-pad routes, timing, actual settings storage,
+visual layout, and runtime behavior are not yet verified.
+
+Official SDK-generated candidate:
+.vega-local/ImmichVegaTV-slideshow-options
+SDK typecheck, release build and strict VPT validation
+passed for all three architectures. Source-copy comparison
+and VPT unpack confirmed unchanged component identity,
+manifest, native transport library, CA and bundled video.
+
+Candidate SHA-256:
+- aarch64: 43e228738ce8c954b81c86c08db8ad9f8e32c8d3345efaa34024475c8de39270
+- armv7: 855b1a0496b1925d700751137bc170cbe15c1d92c91ee85e8393903f5ac3048d
+- x86_64: 85c0cd83276a86ed0eab5732cbdee937b203fda7bc42dc4a94de4982f90f90f4
+
+Existing fullscreen rollback ARM64 SHA-256:
+c67c54389c3d243ddf0a7430e2edb9b50c7d3aefa5b1e73708ee8377afcdd4f1.
+The installed app remained VISIBLE, PID 2406645. No
+replacement, restart, remote input or setting change was
+performed. Separate user approval is required for
+installation with possible local preference loss and
+runtime tests that deliberately change demo settings.
+Verify preference reset/default slideshow, background
+pause and German layout before accepting the new candidate.
+No memory measurement, live-server, physical-device or
+remote CI verification. Release gates remain unchanged.

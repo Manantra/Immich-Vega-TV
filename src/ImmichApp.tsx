@@ -22,6 +22,7 @@ import type {Language} from './ui/strings';
 import {tvColors as colors, tvLayout} from './ui/tvTheme';
 import WelcomeArtwork from './ui/WelcomeArtwork';
 import {viewerPresentation} from './ui/viewerPresentation';
+import {shuffledSlides, nextSlide} from './ui/slideshow';
 
 // Release gate: keep disabled until actual Immich and lifecycle tests pass.
 const LIVE_CONNECTIONS_ENABLED = false;
@@ -88,7 +89,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   const [preferencesReady, setPreferencesReady] = useState(false);
   const [storageError, setStorageError] = useState(false);
   const writeGeneration = useRef(0);
-  const {language, seconds, viewerQuality} = prefs;
+  const {language, seconds, viewerQuality, shuffle, repeat, startFullscreen, showFullscreenHint} = prefs;
   const copy = strings[language];
   useEffect(() => {
     let active = true;
@@ -135,6 +136,14 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [slideshowFinished, setSlideshowFinished] = useState(false);
+  const slideOrder = useRef<number[] | null>(null);
+  const pendingFullscreen = useRef(false);
+  const clearSlideSession = () => {
+    pendingFullscreen.current = false;
+    slideOrder.current = null;
+    setSlideshowFinished(false);
+  };
   // Vega's public component-specific lifecycle API (RN 0.83).
   const appStateManager = useKeplerAppStateManager();
   const foreground = useRef(appStateManager.getCurrentState() === 'active');
@@ -227,11 +236,16 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     if (screen !== 'preview' || !playing || !ready || !isForeground || photos.length < 2) return;
     const timer = setTimeout(() => {
       if (!foreground.current) return;
-      setReady(false);
-      setIndex(previous => stepPhoto(previous, photos.length, 1));
+      const next = nextSlide(index, photos.length, slideOrder.current, repeat);
+      if (next === null) {
+        pendingFullscreen.current = false;
+        setPlaying(false); setFullscreen(false); setSlideshowFinished(true);
+      } else {
+        setReady(false); setIndex(next);
+      }
     }, seconds * 1000);
     return () => clearTimeout(timer);
-  }, [screen, playing, ready, seconds, index, photos.length, isForeground]);
+  }, [screen, playing, ready, seconds, index, photos.length, isForeground, repeat]);
 
   const run = async (work: (active: () => boolean) => Promise<void>) => {
     const current = ++generation.current;
@@ -250,7 +264,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     setLibraryFocus('open-timeline'); setPersonFocus(null);
     setPeople([]); setPeoplePage(1); setPeopleNext(null); setPortraits({});
     setVideos([]); setVideoPage(1); setVideoNext(null); setVideoBlocked(false);
-    setFullscreen(false); setPlaying(false); setReady(false); setIndex(0); setPage(0);
+    clearSlideSession(); setFullscreen(false); setPlaying(false); setReady(false); setIndex(0); setPage(0);
     setBusy(false); setError(null); setScreen('setup');
   };
   const back = () => {
@@ -259,8 +273,9 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     else if (screen === 'video') {setScreen('videos');}
     else if (screen === 'videos') {setVideos([]); setVideoPage(1); setVideoNext(null); setVideoBlocked(false); setScreen('albums');}
     else if (screen === 'preview') {
+      pendingFullscreen.current = false;
       if (fullscreen) {setFullscreen(previous => viewerPresentation(previous, 'reveal')); return true;}
-      setFullscreen(false); setPlaying(false); setReady(false); setPage(galleryPage(index, photos.length)); setScreen('photos');
+      clearSlideSession(); setFullscreen(false); setPlaying(false); setReady(false); setPage(galleryPage(index, photos.length)); setScreen('photos');
     } else if (screen === 'photos') {
       setPhotos([]); setSelected(null); setNextPage(null); setPage(0); setScreen(selected?.kind === 'person' ? 'people' : 'albums');
     } else if (screen === 'people') {setPeople([]); setPeopleNext(null); setPeoplePage(1); setPersonFocus(null); setScreen('albums');}
@@ -281,6 +296,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       foreground.current = state === 'active';
       setIsForeground(foreground.current);
       if (!foreground.current) {
+        pendingFullscreen.current = false;
         setFullscreen(previous => viewerPresentation(previous, 'background')); setPlaying(false); setKey('');
         if (connections.hasLiveConnection) disconnectRef.current();
       }
@@ -366,11 +382,42 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   });
   const openPhoto = (i: number, auto = false) => {
     if (!photos[i]) return;
-    setFullscreen(false); setIndex(i); setReady(false); setPlaying(auto && foreground.current && photos.length > 1); setScreen('preview');
+    const play = auto && foreground.current && photos.length > 1;
+    clearSlideSession();
+    slideOrder.current = play && shuffle ? shuffledSlides(photos.length, i) : null;
+    pendingFullscreen.current = play && startFullscreen;
+    setFullscreen(false); setIndex(i); setReady(false); setPlaying(play); setScreen('preview');
   };
   const move = (delta: number) => {
     const next = stepPhoto(index, photos.length, delta);
-    if (next >= 0 && next !== index) {setReady(false); setIndex(next);}
+    if (next >= 0 && next !== index) {
+      // Manual previous/next always follows the library order. A deliberate
+      // seek starts a fresh shuffled cycle if automatic playback is active.
+      pendingFullscreen.current = false;
+      slideOrder.current = playing && shuffle ? shuffledSlides(photos.length, next) : null;
+      setSlideshowFinished(false); setReady(false); setIndex(next);
+    }
+  };
+  const toggleSlideshow = () => {
+    if (playing) {
+      pendingFullscreen.current = false;
+      setPlaying(false);
+      return;
+    }
+    if (!foreground.current || !ready || photos.length < 2) return;
+    const restart = slideshowFinished ? (slideOrder.current?.[0] ?? 0) : index;
+    if (shuffle && (slideOrder.current === null || slideshowFinished)) {
+      slideOrder.current = shuffledSlides(photos.length, restart);
+    }
+    if (restart !== index) {setReady(false); setIndex(restart);}
+    setSlideshowFinished(false); setPlaying(true);
+  };
+  const viewerReady = () => {
+    setReady(true);
+    if (pendingFullscreen.current) {
+      pendingFullscreen.current = false;
+      if (foreground.current) setFullscreen(true);
+    }
   };
   const albumName = (a: Album) => session.current?.extendedDemo ? extendedAlbumName(a.id,language) ?? a.albumName : session.current?.demo ? copy.demoAlbum : a.albumName;
   const personName = (person: Person) => person.name.trim() || copy.unnamed;
@@ -407,6 +454,22 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       <Text style={styles.body}>{copy.interval}</Text>
       <View style={styles.controls}>{SLIDE_SECONDS.map(s => <Action key={s} label={(seconds === s ? '✓ ' : '') + s + ' ' + copy.seconds} selected={seconds === s}
         onPress={() => persist({...preferenceRef.current, seconds: s})}/>)}</View>
+      <Text style={styles.body}>{copy.slideshowOptions}</Text>
+      <View style={styles.controls}>
+        <Action testID={`shuffle-${shuffle ? 'on' : 'off'}`} selected={shuffle}
+          label={copy.shuffle + ': ' + (shuffle ? copy.on : copy.off)}
+          onPress={() => persist({...preferenceRef.current, shuffle: !preferenceRef.current.shuffle})}/>
+        <Action testID={`repeat-${repeat ? 'on' : 'off'}`} selected={repeat}
+          label={copy.repeat + ': ' + (repeat ? copy.on : copy.off)}
+          onPress={() => persist({...preferenceRef.current, repeat: !preferenceRef.current.repeat})}/>
+        <Action testID={`auto-fullscreen-${startFullscreen ? 'on' : 'off'}`} selected={startFullscreen}
+          label={copy.startFullscreen + ': ' + (startFullscreen ? copy.on : copy.off)}
+          onPress={() => persist({...preferenceRef.current, startFullscreen: !preferenceRef.current.startFullscreen})}/>
+        <Action testID={`fullscreen-hint-${showFullscreenHint ? 'on' : 'off'}`} selected={showFullscreenHint}
+          label={copy.fullscreenHintSetting + ': ' + (showFullscreenHint ? copy.on : copy.off)}
+          onPress={() => persist({...preferenceRef.current, showFullscreenHint: !preferenceRef.current.showFullscreenHint})}/>
+      </View>
+      <Text style={styles.muted}>{copy.slideshowOptionsHelp}</Text>
       <Text style={styles.body}>{copy.viewerQuality}</Text>
       <View style={styles.controls}>
         <Action testID="quality-preview" selected={viewerQuality === 'preview'} label={(viewerQuality === 'preview' ? '✓ ' : '') + copy.qualityPreview}
@@ -536,14 +599,14 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     {screen === 'preview' && photo && session.current && <View testID={ready ? "viewer-image-ready" : "viewer-image-pending"} style={styles.viewer}>
       <View style={[styles.photoStage, full && styles.fullscreenStage]}>
         <PhotoViewer key={photo.id+":"+viewerQuality} source={session.current.client} photoId={photo.id} copy={copy} quality={viewerQuality}
-          hideQualityLabel={full} onReady={() => setReady(true)}
-          onFailed={() => {setFullscreen(previous => viewerPresentation(previous, 'failed')); setReady(false); setPlaying(false);}}/>
-        {full && <Pressable testID="fullscreen-reveal" accessibilityRole="button" accessibilityLabel={copy.showControls}
+          hideQualityLabel={full} onReady={viewerReady}
+          onFailed={() => {pendingFullscreen.current = false; setFullscreen(previous => viewerPresentation(previous, 'failed')); setReady(false); setPlaying(false);}}/>
+        {full && <Pressable testID="fullscreen-reveal" accessibilityRole="button" accessibilityLabel={copy.showControls + ' · ' + (index+1) + '/' + photos.length}
           hasTVPreferredFocus onPress={() => setFullscreen(previous => viewerPresentation(previous, 'reveal'))}
           style={styles.fullscreenTarget}>
-          <View pointerEvents="none" style={styles.fullscreenHint}>
+          {showFullscreenHint && <View pointerEvents="none" style={styles.fullscreenHint}>
             <Text testID={`fullscreen-position-${index+1}`} style={styles.fullscreenHintText}>{index+1}/{photos.length} · {copy.fullscreenHint}</Text>
-          </View>
+          </View>}
         </Pressable>}
       </View>
       {!full && <View style={styles.viewerInfo}>
@@ -552,15 +615,15 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
           <Text numberOfLines={1} style={styles.muted}>{galleryTitle} · {dateLabel(photo)}</Text>
         </View>
         <View style={[styles.stateBadge, playing && styles.stateBadgePlaying]}>
-          <Text testID={playing ? "slideshow-playing" : "slideshow-paused"} style={styles.stateText}>
-            {playing ? copy.slideshowRunning : copy.slideshowStopped} · {seconds} {copy.seconds}
+          <Text testID={playing ? "slideshow-playing" : slideshowFinished ? "slideshow-finished" : "slideshow-paused"} style={styles.stateText}>
+            {playing ? copy.slideshowRunning : slideshowFinished ? copy.slideshowFinished : copy.slideshowStopped} · {seconds} {copy.seconds}
           </Text>
         </View>
       </View>}
       {!full && <View style={styles.controls}>
         <Action testID="previous-photo" label={copy.previous} onPress={() => move(-1)} disabled={photos.length < 2}/>
-        <Action testID="slideshow-toggle" variant="primary" label={playing ? copy.pause : copy.resume}
-          onPress={() => setPlaying(p => !p && foreground.current)} disabled={!isForeground || photos.length < 2 || (!playing && !ready)}/>
+        <Action testID="slideshow-toggle" variant="primary" label={playing ? copy.pause : slideshowFinished ? copy.replay : copy.resume}
+          onPress={toggleSlideshow} disabled={!isForeground || photos.length < 2 || (!playing && !ready)}/>
         {/* Prefer a control that is enabled even while the viewer image loads. */}
         <Action testID="next-photo" label={copy.next} first={photos.length > 1} onPress={() => move(1)} disabled={photos.length < 2}/>
         <Action testID="return-gallery" label={copy.returnGallery} first={photos.length < 2} onPress={back}/>

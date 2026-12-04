@@ -3,8 +3,8 @@ import type {Language} from './strings';
 import type {SlideSeconds} from './gallery';
 import type {ViewerQuality} from '../immich/client';
 
-export type Preferences = {language: Language; seconds: SlideSeconds; viewerQuality: ViewerQuality};
-export const DEFAULT_PREFERENCES: Preferences = {language: 'en', seconds: 5, viewerQuality:'preview'};
+export type Preferences = {language: Language; seconds: SlideSeconds; viewerQuality: ViewerQuality; shuffle: boolean; repeat: boolean; startFullscreen: boolean; showFullscreenHint: boolean};
+export const DEFAULT_PREFERENCES: Preferences = {language: 'en', seconds: 5, viewerQuality:'preview', shuffle:false, repeat:true, startFullscreen:false, showFullscreenHint:true};
 export const PREFERENCES_KEY = '@immich-vega-tv/preferences-v1';
 export type PreferenceStorage = {
   getItem(key: string): Promise<string | null>;
@@ -16,7 +16,9 @@ export function decodePreferences(raw: string | null): Preferences {
     const v = JSON.parse(raw ?? 'null');
     return {language: v?.language === 'de' ? 'de' : 'en',
       seconds: v?.seconds === 10 || v?.seconds === 15 ? v.seconds : 5,
-      viewerQuality: v?.viewerQuality === 'thumbnail' ? 'thumbnail' : 'preview'};
+      viewerQuality: v?.viewerQuality === 'thumbnail' ? 'thumbnail' : 'preview',
+      shuffle: v?.shuffle === true, repeat: v?.repeat !== false,
+      startFullscreen: v?.startFullscreen === true, showFullscreenHint: v?.showFullscreenHint !== false};
   } catch {return {...DEFAULT_PREFERENCES};}
 }
 export function createPreferenceStore(storage: PreferenceStorage) {
@@ -35,6 +37,8 @@ export function createPreferenceStore(storage: PreferenceStorage) {
       // Explicit allowlist: no credentials, server URL or image data.
       const serialized = JSON.stringify(decodePreferences(JSON.stringify({
         language: value.language, seconds: value.seconds, viewerQuality:value.viewerQuality,
+        shuffle:value.shuffle, repeat:value.repeat, startFullscreen:value.startFullscreen,
+        showFullscreenHint:value.showFullscreenHint,
       })));
       return enqueue(() => storage.setItem(PREFERENCES_KEY, serialized));
     },

@@ -241,14 +241,87 @@ def run(driver):
         visible("welcome-title")
         visible("login-disabled-note")
     visible("open-demo", enabled=True)
+    if scenario == "slideshow-options":
+        # Explicit test of local preferences, intended for a fresh demo
+        # installation with defaults. The real D-pad routes need validation.
+        click("open-settings", (103, 106))
+        click("shuffle-off", (108, 108))
+        visible("shuffle-on")
+        click("repeat-on", (106,))
+        visible("repeat-off")
+        click("auto-fullscreen-off", (106,))
+        visible("auto-fullscreen-on")
+        visible("fullscreen-hint-on")
+        key(158)
+        visible("open-demo", enabled=True)
     screenshot(driver, "01-start")
-    if scenario in ("extended-demo", "pinned-browse", "fullscreen"):
+    if scenario in ("extended-demo", "pinned-browse", "fullscreen", "slideshow-options"):
         click("open-extended-demo", (106, 108))
     else:
         click("open-demo")
     visible("library-heading")
     print("PASS: opened offline library via remote select", flush=True)
     screenshot(driver, "02-library")
+    if scenario == "slideshow-options":
+        click("open-favorites", (106,))
+        visible("gallery-heading")
+        visible("photo-card-0")
+        visible("slide-duration-5")
+        click("start-slideshow", (103,105))
+        visible("fullscreen-position-1")
+        focus("fullscreen-reveal")
+        visible("viewer-image-ready")
+        # Six loaded favorites, each must be seen once, then stop.
+        def current_slide():
+            for n in range(1,7):
+                try:
+                    el=driver.find_element("UiSelector",json.dumps({"args":{"test_id":f"fullscreen-position-{n}"}}))
+                except WebDriverException as error:
+                    if "No element found using the selector UiSelector" in str(error):
+                        continue
+                    raise
+                if el.is_displayed():
+                    return n
+            return None
+        seen=[1]
+        for _ in range(5):
+            n=wait.until(lambda _: (n if (n:=current_slide()) and n!=seen[-1] else False),
+                         message="Expected next fullscreen slide")
+            assert n not in seen, f"Repeated photo before cycle completed: {seen}, {n}"
+            seen.append(n)
+            visible("viewer-image-ready")
+        assert sorted(seen)==list(range(1,7)),seen
+        visible("slideshow-finished")
+        visible(f"viewer-position-{seen[-1]}")
+        visible("viewer-image-ready")
+        print("PASS: shuffled no-repeat cycle",seen,flush=True)
+        click("slideshow-toggle",(105,))
+        visible("slideshow-playing")
+        visible("viewer-position-1")
+        visible("viewer-image-ready")
+        click("slideshow-toggle",(105,106))
+        visible("slideshow-paused")
+        key(158)
+        visible("gallery-heading")
+        # Preferences can be altered only outside the viewer.
+        click("open-settings",(103,103,103,106))
+        click("fullscreen-hint-on",(108,108,106,106,106))
+        visible("fullscreen-hint-off")
+        key(158)
+        visible("gallery-heading")
+        click("start-slideshow",(103,105))
+        focus("fullscreen-reveal")
+        visible("viewer-image-ready")
+        # No hint/position text should be exposed when disabled.
+        assert current_slide() is None
+        key(96)
+        visible("slideshow-playing")
+        click("slideshow-toggle",(105,))
+        visible("slideshow-paused")
+        key(158)
+        visible("gallery-heading")
+        print("PASS: hidden fullscreen hint retains OK reveal",flush=True)
+        return
     if scenario == "fullscreen":
         click("open-timeline")
         visible("gallery-heading")

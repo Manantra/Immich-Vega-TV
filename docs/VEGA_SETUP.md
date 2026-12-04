@@ -1817,3 +1817,67 @@ actual credential entry in this step. Android emulator
 remained attached unchanged. Production login, trust
 verification, long-run memory and physical hardware
 remain open.
+
+### Guided server setup: bilingual runtime verification
+
+With explicit approval on 2026-12-04 the existing Vega
+simulator was woken with one serial-bound KEY_HOME event
+using Amazon's documented inputd-cli interface. Display
+state changed SLEEP to ACTIVE, launcher became VISIBLE,
+and LCM crash history remained empty. No simulator
+restart or reset was needed. The installed slideshow
+baseline was launched and remained VISIBLE with PID
+19213 across a further 12 seconds. Candidate and rollback
+ARM64 hashes matched, VPT validation passed and the
+server-setup candidate was installed and launched with
+the official CLI. PID 19651 was VISIBLE after 12 seconds;
+no new LCM crash entries.
+
+The first two English attempts reached the correct HTTP
+error, but failed the test's disabled-button assertions.
+The driver logged UiObject:enabled=false, while the
+client-facing is_enabled and attribute calls did not
+produce the expected false value. Both attempts left
+the app VISIBLE with empty crash history. The corrected
+scenario uses the officially documented UiSelector
+enabled=false filter and asserts that enabled=true
+matches no Continue button:
+https://developer.amazon.com/docs/vega/2.0/appium-locator-strategies
+No app source or binary changes or reinstallation
+were needed. Both corrected bilingual scenarios completed
+with exit zero (English 47.74s; German 44.59s including
+test setup). Each deliberately selected its language in
+Settings through the remote, checked the HTTPS example
+and canonical API address, rejected HTTP and query
+examples, checked disabled Continue and absent API-root
+on invalid inputs, advanced to read-only-key guidance,
+verified absence of live inputs and Connect, navigated
+back through both steps, reopened setup, entered the
+offline library and returned to welcome within the
+same visible component process. Neither test entered
+real addresses or credentials or enabled live login.
+The screenshot language was confirmed visually rather
+than by a localized-text assertion in Appium.
+
+Fourteen actual host window captures (seven per language)
+in .vega-local/server-setup-runtime/reviewed were visually
+inspected, covering language selection, welcome, all
+three example outcomes, key guidance and offline library.
+They are 2320x1136 including the verified virtual remote.
+The step-two focus scrolls its heading out of view, while
+the step marker, guidance and actions are visible.
+ImageMagick reported the known PNG profile warning;
+originals retained, reviewed PNGs decoded correctly and
+their SHA256SUMS.txt passed. Temporary host-window capture
+was replaced with the existing optional Appium screenshot
+helper in the retained two UI scenarios; use verified host
+captures when Appium returns stale frames. Exact exercised
+script, raw images and failed test logs are retained locally.
+Final LCM state VISIBLE (PID 22408), crash history empty,
+no Appium listener or scoped fixture mapping remains.
+Android simulator transport ID 7 remained unchanged.
+The new app stays installed with German selected.
+209 TypeScript tests passed. No general full regression,
+real-server connectivity or TLS verification, memory
+stress, physical device or remote CI test in this step.
+The live-login gate remains closed.

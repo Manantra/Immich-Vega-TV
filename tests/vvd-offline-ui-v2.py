@@ -241,7 +241,18 @@ def run(driver):
         visible("welcome-title")
         visible("login-disabled-note")
     visible("open-demo", enabled=True)
-    if scenario == "server-setup":
+    if scenario in ("server-setup","server-setup-de"):
+        def capture(name):
+            screenshot(driver, scenario+"-"+name)
+        click("open-settings",(103,106))
+        time.sleep(1)
+        if scenario=="server-setup":
+            key(106)
+        key(96)
+        capture("00-language")
+        key(158)
+        visible("open-demo",enabled=True)
+        capture("01-welcome")
         def absent(test_id):
             try:
                 driver.find_element("UiSelector",json.dumps({"args":{"test_id":test_id}}))
@@ -261,16 +272,25 @@ def run(driver):
         absent("setup-server-input")
         absent("setup-key-input")
         absent("setup-connect")
-        screenshot(driver,"setup-01-valid-example")
+        capture("02-valid-example")
         click("setup-example-insecure",(106,))
         visible("setup-address-https")
-        assert not visible("setup-next").is_enabled()
+        # Query the native enabled filter directly: the driver serializes
+        # a false attribute as null in this SDK/driver combination.
+        disabled=driver.find_element("UiSelector",json.dumps({"args":{"test_id":"setup-next","enabled":False}}))
+        assert disabled.is_displayed()
+        assert not driver.find_elements("UiSelector",json.dumps({"args":{"test_id":"setup-next","enabled":True}}))
         absent("setup-api-root")
-        screenshot(driver,"setup-02-http-rejected")
+        capture("03-http-rejected")
         click("setup-example-extra",(106,))
         visible("setup-address-format")
-        assert not visible("setup-next").is_enabled()
+        # Query the native enabled filter directly: the driver serializes
+        # a false attribute as null in this SDK/driver combination.
+        disabled=driver.find_element("UiSelector",json.dumps({"args":{"test_id":"setup-next","enabled":False}}))
+        assert disabled.is_displayed()
+        assert not driver.find_elements("UiSelector",json.dumps({"args":{"test_id":"setup-next","enabled":True}}))
         absent("setup-api-root")
+        capture("04-query-rejected")
         click("setup-example-secure",(105,105))
         visible("setup-address-ready")
         click("setup-next",(108,))
@@ -278,7 +298,7 @@ def run(driver):
         visible("setup-login-locked")
         absent("setup-key-input")
         absent("setup-connect")
-        screenshot(driver,"setup-03-key-help")
+        capture("05-key-help")
         key(158)
         visible("setup-step-1")
         visible("setup-address-ready")
@@ -291,6 +311,7 @@ def run(driver):
         click("setup-demo")
         visible("library-heading")
         assert app_state()==initial
+        capture("06-offline-library")
         key(158)
         visible("open-demo",enabled=True)
         print("PASS: locked server setup examples, step navigation and offline fallback",flush=True)

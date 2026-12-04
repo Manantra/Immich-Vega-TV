@@ -5,8 +5,8 @@ import {createPreferenceStore, DEFAULT_PREFERENCES} from './ui/preferences';
 import type {Preferences} from './ui/preferences';
 import {useKeplerAppStateManager} from '@amazon-devices/react-native-kepler';
 import {ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View} from 'react-native';
-import {ImmichClient, ImmichError} from './immich/client';
-import type {Album, Photo, Person, VideoAsset} from './immich/client';
+import {ImmichClient, ImmichError, searchPageNumber} from './immich/client';
+import type {Album, Photo, Person, VideoAsset, SearchPage} from './immich/client';
 import {ConnectionSlot} from './immich/connectionSlot';
 import type {ConnectionHandle} from './immich/connectionSlot';
 import {demoFetch, DEMO_VIDEO_ID} from './immich/demo';
@@ -125,8 +125,8 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   const [personFocus, setPersonFocus] = useState<string | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
   const [videos, setVideos] = useState<VideoAsset[]>([]);
-  const [videoPage, setVideoPage] = useState(1);
-  const [videoNext, setVideoNext] = useState<number | null>(null);
+  const [videoPage, setVideoPage] = useState<SearchPage>(1);
+  const [videoNext, setVideoNext] = useState<SearchPage | null>(null);
   const [videoBlocked, setVideoBlocked] = useState(false);
   const [peoplePage, setPeoplePage] = useState(1);
   const [peopleNext, setPeopleNext] = useState<number | null>(null);
@@ -135,7 +135,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   const [albums, setAlbums] = useState<Album[]>([]);
   const [selected, setSelected] = useState<GallerySource | null>(null);
   const [photos, setPhotos] = useState<Photo[]>([]);
-  const [nextPage, setNextPage] = useState<number | null>(null);
+  const [nextPage, setNextPage] = useState<SearchPage | null>(null);
   const [page, setPage] = useState(0);
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -346,13 +346,17 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       if (!established) connections.clearIfOwned(handle);
     }
   });
-  const openVideos = (page = 1) => run(async active => {
+  const openVideos = (page:SearchPage = 1) => run(async active => {
     const s = session.current;
     if (!s) return;
     const result = await s.client.libraryVideos(page);
     if (!active()) return;
     setVideos(result.videos.slice(0,12)); setVideoPage(page); setVideoNext(result.nextPage); setVideoBlocked(false); setLibraryFocus('open-videos'); setScreen('videos');
   });
+  const previousVideoPage = () => {
+    const previous=session.current?.client.previousSearchPage(videoPage);
+    if(previous!==null&&previous!==undefined)openVideos(previous);
+  };
   const openVideo = (video: VideoAsset) => {
     if (!demoVideoSource(session.current?.demo === true, video.id, DEMO_VIDEO_ID)) {setVideoBlocked(true);return;}
     setVideoBlocked(false); setScreen('video');
@@ -364,7 +368,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     if (!active()) return;
     setPeople(result.people.slice(0,12)); setPeoplePage(page); setPeopleNext(result.nextPage); setPersonFocus(null); setLibraryFocus('open-people'); setScreen('people');
   });
-  const fetchGallery = (s: Session, source: GallerySource, page = 1) => source.kind === 'album'
+  const fetchGallery = (s: Session, source: GallerySource, page:SearchPage = 1) => source.kind === 'album'
     ? s.client.albumPhotos(source.album.id, s.major, page)
     : source.kind === 'person' ? s.client.personPhotos(source.person.id, page)
     : s.client.libraryPhotos(source.kind === 'favorites', page);
@@ -603,7 +607,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     </BrowsePane>}
     {screen === 'videos' && <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
       <Text testID="videos-heading" style={styles.heading}>{copy.videos}</Text>
-      <Text style={styles.muted}>{copy.page} {videoPage}</Text>
+      <Text style={styles.muted}>{copy.page} {searchPageNumber(videoPage)}</Text>
       {videoBlocked && <Text accessibilityRole="alert" style={styles.error}>{copy.videoBlocked}</Text>}
       {!videos.length && <Text style={styles.body}>{copy.noVideos}</Text>}
       <View style={gridLayout}>{videos.map((v,i)=><Action key={v.id} testID={`video-card-${i}`} tile width={layout.tileWidth} label={v.originalFileName}
@@ -612,7 +616,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
           <Text style={styles.muted}>{v.duration ?? '—'}</Text></View>
       </Action>)}</View>
       <View style={styles.controls}>
-        {videoPage>1&&<Action label={copy.previousPage} onPress={()=>openVideos(videoPage-1)} disabled={busy}/>}
+        {searchPageNumber(videoPage)>1&&<Action label={copy.previousPage} onPress={previousVideoPage} disabled={busy}/>}
         {videoNext!==null&&<Action label={copy.nextPage} onPress={()=>openVideos(videoNext)} disabled={busy}/>}
       </View>
     </ScrollView>}

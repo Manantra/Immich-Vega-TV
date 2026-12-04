@@ -73,3 +73,53 @@ test('session close discards queued requests before reaching native module',asyn
   finish(ok);
   await assert.rejects(active,{message:'network'});
 });
+
+test('modern cursor search stays inside the original native session and its read limits',async()=>{
+  const requests:{path:string;body:string}[]=[];
+  const id='12345678-1234-4234-8234-123456789012';
+  const cursor='opaque-next+/_=';
+  const envelope=(value:unknown)=>JSON.stringify({error:'none',status:200,mime:'application/json',body:Buffer.from(JSON.stringify(value)).toString('base64')});
+  const session=createNativeSession(server,key,mock({
+    request:async(token,_requestId,path,method,body,maxBytes)=>{
+      assert.equal(token,'session-1');
+      if(path==='/server/version'){
+        assert.equal(method,'GET');assert.equal(maxBytes,65536);
+        return envelope({major:3,minor:2,patch:0});
+      }
+      assert.equal(path,'/search/metadata');assert.equal(method,'POST');
+      assert.equal(maxBytes,2*1024*1024);
+      assert.ok(body.length<=16384);
+      requests.push({path,body});
+      const filter=JSON.parse(body);
+      assert.deepEqual(filter.filter,{type:{eq:'IMAGE'},visibility:{eq:'timeline'},isFavorite:{eq:true}});
+      assert.equal('page' in filter,false);
+      assert.equal(filter.cursor,requests.length===1?undefined:cursor);
+      return envelope({assets:{items:[{id,type:'IMAGE',originalFileName:'test.png',visibility:'timeline',isTrashed:false,isFavorite:true}],nextCursor:requests.length===1?cursor:null}});
+    },
+  }));
+  assert.equal(await session.client.version(),3);
+  const first=await session.client.libraryPhotos(true);
+  assert.notEqual(first.nextPage,null);
+  await assert.rejects(session.client.libraryPhotos(false,first.nextPage!),{message:'config'});
+  assert.equal((await session.client.libraryPhotos(true,first.nextPage!)).nextPage,null);
+  session.close();
+  await assert.rejects(session.client.libraryPhotos(true,first.nextPage!),{message:'network'});
+  assert.equal(requests.length,2);
+});
+test('modern permission or authorization errors never retry with less restrictive legacy filters',async()=>{
+  for(const [status,kind] of [[401,'auth'],[403,'permission'],[500,'server']] as const){
+    let requests=0;
+    const session=createNativeSession(server,key,mock({
+      request:async(_token,_id,path)=>{
+        if(path==='/server/version')return JSON.stringify({error:'none',status:200,mime:'application/json',body:Buffer.from('{"major":3,"minor":4,"patch":2}').toString('base64')});
+        requests++;
+        assert.equal(path,'/search/metadata');
+        return JSON.stringify({error:'none',status,mime:'',body:''});
+      },
+    }));
+    await session.client.version();
+    await assert.rejects(session.client.libraryPhotos(true),{message:kind});
+    assert.equal(requests,1);
+    session.close();
+  }
+});

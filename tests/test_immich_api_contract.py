@@ -33,6 +33,13 @@ def fixture(version="2.7.5"):
         ("AssetTypeEnum", ["IMAGE", "VIDEO"]),
     ):
         schemas[model] = {"enum": values}
+    if version.startswith("3."):
+        for model, fields in contract.MODERN_FIELDS.items():
+            schemas.setdefault(model, {"properties": {}})["properties"].update(copy.deepcopy(fields))
+        for model, fields in contract.MODERN_REQUIRED.items():
+            schemas[model]["required"] = sorted(fields)
+        for model, values in contract.MODERN_ENUMS.items():
+            schemas[model] = {"enum": sorted(values)}
     paths = {}
     for path, method, permission, sent, response in contract.OPERATIONS:
         op = {"x-immich-state": "Stable", "parameters": [
@@ -63,8 +70,9 @@ class ContractTests(unittest.TestCase):
             report = contract.audit(document, version)
             self.assertEqual(report["endpoint_count"], 7)
             self.assertEqual(report["minimum_permissions"], ["album.read", "asset.read", "asset.view", "person.read"])
-            self.assertEqual(report["deprecated_consumed_fields"], ["MetadataSearchDto.page"] if version.startswith("3.") else [])
+            self.assertEqual(report["deprecated_legacy_fields"], ["MetadataSearchDto.page"] if version.startswith("3.") else [])
             self.assertIn("no runtime compatibility claim", report["scope"])
+            self.assertEqual(report["search_shape"], "cursor" if version.startswith("3.") else "legacy")
 
     def test_refuses_new_permission_or_missing_key_auth(self):
         for change in ({"x-immich-permission": "asset.delete"}, {"security": [{"cookie": []}]}):
@@ -92,6 +100,19 @@ class ContractTests(unittest.TestCase):
         for document in variants:
             with self.assertRaises(ValueError):
                 contract.audit(document, "2.7.5")
+
+    def test_refuses_missing_or_changed_modern_filters_cursors_and_required_visibility(self):
+        for version in ("3.2.0", "3.4.2"):
+            base = fixture(version)
+            variants = [copy.deepcopy(base) for _ in range(5)]
+            del variants[0]["components"]["schemas"]["SearchFilter"]["properties"]["visibility"]
+            variants[1]["components"]["schemas"]["MetadataSearchDto"]["properties"]["cursor"]["type"] = "integer"
+            variants[2]["components"]["schemas"]["SearchAssetResponseDto"]["properties"]["nextCursor"]["nullable"] = False
+            variants[3]["components"]["schemas"]["AssetResponseDto"]["required"].remove("isTrashed")
+            variants[4]["components"]["schemas"]["IdsFilter"]["properties"]["any"]["deprecated"] = True
+            for document in variants:
+                with self.assertRaises((ValueError, KeyError)):
+                    contract.audit(document, version)
 
     def test_pinned_input_hash_must_match_before_parsing(self):
         data = json.dumps(fixture()).encode()

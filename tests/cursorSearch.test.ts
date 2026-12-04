@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {ImmichClient, searchPageNumber} from '../src/immich/client.ts';
+import type {SearchPage, SecureRequestInit} from '../src/immich/client.ts';
+
+const id='12345678-1234-4234-8234-123456789012';
+const second='12345678-1234-4234-8234-123456789013';
+const photo={id,type:'IMAGE',originalFileName:'test.png',visibility:'timeline',isTrashed:false,isFavorite:true};
+const video={...photo,type:'VIDEO',originalFileName:'test.mp4',duration:3723456};
+const orderBy={field:'fileCreatedAt',direction:'desc'};
+const page=(items:unknown[],nextCursor:unknown)=>({assets:{items,nextCursor,nextPage:null}});
+type Reply=(body:Record<string,unknown>,n:number)=>unknown;
+function fixture(reply:Reply,version:unknown={major:3,minor:4,patch:2}){
+  const calls:Record<string,unknown>[]=[];
+  const c=new ImmichClient('https://example.test/immich','synthetic',async(input,init:SecureRequestInit)=>{
+    assert.equal(init.redirect,'error');assert.equal(init.credentials,'omit');
+    assert.equal(new Headers(init.headers).get('x-api-key'),'synthetic');
+    if(input.endsWith('/server/version'))return Response.json(version);
+    assert.equal(input,'https://example.test/immich/api/search/metadata');
+    assert.equal(init.method,'POST');
+    const body=JSON.parse(String(init.body));calls.push(body);
+    return Response.json(reply(body,calls.length));
+  });
+  return {c,calls};
+}
+test('version negotiation keeps v2 and v3.0/3.1 numbered pages, switches at 3.2',async()=>{
+  for(const version of [{major:2,minor:7,patch:5},{major:3,minor:0},{major:3,minor:1},{major:3}]){
+    const {c,calls}=fixture(()=>({assets:{items:[photo],nextPage:'2'}}),version);
+    assert.equal(await c.version(),version.major);
+    const first=await c.libraryPhotos();
+    assert.equal(first.nextPage,2);
+    assert.deepEqual(calls,[{visibility:'timeline',type:'IMAGE',page:1,size:50}]);
+  }
+  for(const minor of [2,3,4]){
+    const {c,calls}=fixture(()=>page([photo],null),{major:3,minor,patch:0});
+    await c.version();await c.libraryPhotos();
+    assert.deepEqual(calls,[{filter:{type:{eq:'IMAGE'},visibility:{eq:'timeline'}},orderBy,size:50}]);
+  }
+});
+test('modern filters are explicit and preserve scope for album, favorites, people and videos',async()=>{
+  const {c,calls}=fixture(body=>{
+    const f=body.filter as {type:{eq:string};albumIds?:unknown};
+    return page([f.type.eq==='VIDEO'?video:f.albumIds?{...photo,visibility:'archive'}:photo],null);
+  });
+  const major=await c.version();
+  await c.albumPhotos(id,major);
+  await c.libraryPhotos(true);
+  await c.personPhotos(second);
+  const v=await c.libraryVideos();
+  assert.equal(v.videos[0].duration,'01:02:03.456');
+  assert.deepEqual(calls,[
+    {filter:{type:{eq:'IMAGE'},visibility:{in:['timeline','archive']},albumIds:{any:[id]}},orderBy,size:50},
+    {filter:{type:{eq:'IMAGE'},visibility:{eq:'timeline'},isFavorite:{eq:true}},orderBy,size:50},
+    {filter:{type:{eq:'IMAGE'},visibility:{eq:'timeline'},personIds:{any:[second]}},orderBy,size:50},
+    {filter:{type:{eq:'VIDEO'},visibility:{eq:'timeline'}},orderBy,size:12},
+  ]);
+});
+test('opaque cursors round trip unchanged in request body, never in exposed page handle',async()=>{
+  const token='opaque+/_-==';
+  const {c,calls}=fixture((_body,n)=>page([n===1?photo:{...photo,id:second}],n===1?token:null));
+  await c.version();
+  const first=await c.libraryPhotos();
+  assert.equal(searchPageNumber(first.nextPage!),2);
+  assert.deepEqual(first.nextPage,{kind:'cursor',number:2});
+  assert.equal(JSON.stringify(first.nextPage).includes(token),false);
+  assert.equal(Object.isFrozen(first.nextPage),true);
+  const last=await c.libraryPhotos(false,first.nextPage!);
+  assert.equal(last.photos[0].id,second);assert.equal(last.nextPage,null);
+  assert.equal(calls[1].cursor,token);
+  assert.equal('page' in calls[1],false);
+});
+test('video pages can go backwards without guessing opaque cursor values',async()=>{
+  const {c,calls}=fixture(body=>page([video],body.cursor==='two'?'three':body.cursor==='three'?null:'two'));
+  await c.version();
+  const a=await c.libraryVideos(),b=await c.libraryVideos(a.nextPage!),d=await c.libraryVideos(b.nextPage!);
+  assert.equal(d.nextPage,null);
+  const prev=c.previousSearchPage(b.nextPage!)!;
+  assert.equal(prev,a.nextPage);
+  assert.equal(c.previousSearchPage(prev),1);
+  assert.equal(c.previousSearchPage(1),null);
+  await c.libraryVideos(prev);
+  assert.deepEqual(calls.map(x=>x.cursor),[undefined,'two','three','two']);
+});
+test('foreign, forged, wrong-query and stale cursors are rejected before transport',async()=>{
+  const a=fixture(()=>page([photo],'next')),b=fixture(()=>page([photo],null));
+  await a.c.version();await b.c.version();
+  const next=(await a.c.libraryPhotos()).nextPage!;
+  for(const call of [
+    ()=>a.c.libraryPhotos(true,next),()=>a.c.albumPhotos(id,3,next),()=>a.c.personPhotos(second,next),
+    ()=>a.c.libraryVideos(next),()=>b.c.libraryPhotos(false,next),
+    ()=>a.c.libraryPhotos(false,{kind:'cursor',number:2}),()=>a.c.libraryPhotos(false,2),
+  ])await assert.rejects(call(),{message:'config'});
+  assert.equal(a.calls.length,1);assert.equal(b.calls.length,0);
+  await a.c.version();
+  await assert.rejects(a.c.libraryPhotos(false,next),{message:'config'});
+  assert.throws(()=>a.c.previousSearchPage(next),{message:'config'});
+});
+test('malformed, oversized and missing cursors fail closed, never retry legacy search',async()=>{
+  for(const cursor of [undefined,0,{},'', 'a b','a\nb','x'.repeat(4097)]){
+    const {c,calls}=fixture(()=>page([photo],cursor));
+    await c.version();await assert.rejects(c.libraryPhotos(),{message:'response'});
+    assert.equal(calls.length,1);
+  }
+  const {c}=fixture(()=>page([],'next'));
+  await c.version();await assert.rejects(c.libraryPhotos(),{message:'response'});
+});
+test('repeat and cyclic cursors cannot cause endless pagination',async()=>{
+  const {c}=fixture(body=>page([photo],body.cursor==='a'?'b':'a'));
+  await c.version();
+  const a=await c.libraryPhotos(),b=await c.libraryPhotos(false,a.nextPage!);
+  await assert.rejects(c.libraryPhotos(false,b.nextPage!),{message:'response'});
+  const one=fixture(()=>page([photo],'a'));await one.c.version();
+  const first=await one.c.libraryPhotos();
+  await assert.rejects(one.c.libraryPhotos(false,first.nextPage!),{message:'response'});
+});
+test('modern server results with wrong visibility, type, trash or favorite flag are rejected',async()=>{
+  for(const invalid of [{...photo,visibility:'hidden'},{...photo,visibility:'locked'},
+    {...photo,visibility:'archive'},{...photo,visibility:undefined},{...photo,isTrashed:true},
+    {...photo,isTrashed:undefined},{...photo,type:'VIDEO'},{...photo,isFavorite:false}]){
+    const {c}=fixture(()=>page([invalid],null));await c.version();
+    await assert.rejects(c.libraryPhotos(true),{message:'response'});
+  }
+  const {c}=fixture(()=>page(Array.from({length:51},()=>photo),null));await c.version();
+  await assert.rejects(c.libraryPhotos(),{message:'response'});
+});
+test('malformed version responses cannot silently select a new search shape',async()=>{
+  for(const version of [{major:3,minor:'2'},{major:3,minor:-1},{major:3,minor:2.1},{major:3,minor:4,patch:null}]){
+    const {c,calls}=fixture(()=>page([],null),version);
+    await assert.rejects(c.version(),{message:'response'});
+    assert.equal(calls.length,0);
+  }
+});
+test('legacy string durations and bounded integer milliseconds are displayed safely',async()=>{
+  const values=['00:00:20.000','00:99:20',0,1001,3600000,2147483647,-1,1.5,2147483648,null];
+  const {c}=fixture(()=>({assets:{items:values.map(duration=>({...video,duration})),nextPage:null}}),{major:2,minor:7});
+  await c.version();
+  assert.deepEqual((await c.libraryVideos()).videos.map(v=>v.duration),[
+    '00:00:20.000',undefined,'00:00:00.000','00:00:01.001','01:00:00.000','596:31:23.647',
+    undefined,undefined,undefined,undefined,
+  ]);
+});
+
+test('a version refresh invalidates an in-flight modern search result',async()=>{
+  let finish:(response:Response)=>void=()=>{};
+  const c=new ImmichClient('https://example.test','synthetic',async input=>{
+    if(input.endsWith('/server/version'))return Response.json({major:3,minor:4,patch:2});
+    return new Promise(resolve=>{finish=resolve;});
+  });
+  await c.version();
+  const pending=c.libraryPhotos();
+  await c.version();
+  finish(Response.json(page([photo],'old')));
+  await assert.rejects(pending,{message:'response'});
+});

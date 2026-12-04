@@ -14,11 +14,12 @@ all 2.x/3.x releases are compatible or safe to deploy.
 Source: https://api.github.com/repos/immich-app/immich/releases/latest
 
 Downloaded the tagged public OpenAPI documents over normal HTTPS.
-The two exact reviewed files are pinned in
+The three exact reviewed files (including v3.2.0 added for the cursor migration) are pinned in
 scripts/check-immich-api-contract.py. Reproduce in a new local
 directory using the official source at the reviewed tags:
 
     curl -fsS --proto '=https' --max-time 25 https://raw.githubusercontent.com/immich-app/immich/v2.7.5/open-api/immich-openapi-specs.json -o v2.7.5.json
+    curl -fsS --proto '=https' --max-time 25 https://raw.githubusercontent.com/immich-app/immich/v3.2.0/open-api/immich-openapi-specs.json -o v3.2.0.json
     curl -fsS --proto '=https' --max-time 25 https://raw.githubusercontent.com/immich-app/immich/v3.4.2/open-api/immich-openapi-specs.json -o v3.4.2.json
     python3 scripts/check-immich-api-contract.py /path/to/that/directory
 
@@ -29,7 +30,7 @@ Do not commit the upstream schemas. Local report and inputs:
 reviewed operations, API key header, required query parameters,
 response schema references, selected consumed fields and enum
 values; it is not a full OpenAPI validator or runtime proof.
-Five synthetic checker regression tests passed and are registered
+Six synthetic checker regression tests passed and are registered
 in core CI, which has not yet been rerun remotely.
 
 | Existing read operation | Minimum documented permission |
@@ -54,7 +55,7 @@ Compatibility observations:
   nextPage field. In v3.4.2 the MetadataSearchDto fields albumIds,
   personIds, isFavorite, visibility, type and page, and the
   SearchAssetResponseDto.nextPage field, are deprecated since
-  v3.2.0. The newer filter and cursor are not yet implemented.
+  v3.2.0. The newer filter and cursor are now implemented and host-tested (see the migration section below).
   Test actual filter/pagination behavior before accepting v3.4.2;
   plan a version-aware migration with regression coverage. Do not
   remove the current v2-compatible behavior or silently drop a
@@ -62,7 +63,7 @@ Compatibility observations:
 - The v3.4.2 duration field is nullable integer milliseconds;
   v2.7.5 uses a string. The current video metadata decoder
   displays only validated strings, so numeric durations are
-  currently omitted. Correct separately and test both forms.
+  previously omitted. Both formats are now decoded and host-tested.
   This does not enable private video.
 - Schema inspection cannot show actual authorization, sharing,
   hidden assets, locked albums, response MIME type, pagination
@@ -167,3 +168,81 @@ Before deploying:
 
 The offline app remains usable. A positive host test or
 documented API contract cannot open the production login gate.
+
+## Version-aware metadata search migration (2026-12-04)
+
+Implemented independently of the resource-blocked Immich
+test deployment. The exact v3.2.0 OpenAPI specification was
+retrieved from the official tagged upstream source and its
+SHA-256 pinned alongside v2.7.5 and v3.4.2. The offline audit
+now verifies the nested search filters, order fields, cursor
+types, required visibility/trash/favorite response fields
+and compatible enum values at the two modern versions.
+Read-only review of the tagged v3.4.2 search service confirmed
+separate legacy/modern request handling and nextCursor
+responses. It is not necessary to know how the server encodes
+its cursors; the client treats them as opaque.
+
+The client's existing version() call still returns a supported
+major number, but records the search mode from major/minor:
+2.x and 3.0/3.1 retain numbered pages; 3.2+ uses filter,
+orderBy and nextCursor. Existing major-only synthetic fixtures
+keep legacy mode. Explicit malformed minor/patch values fail
+instead of selecting a mode. Major-only responses are still
+accepted for compatibility, not asserted to be compliant modern
+server responses. The real connection path calls version before
+browsing. No new request endpoints are needed.
+
+Modern timeline, favorites, people-photo and video searches
+explicitly request timeline visibility; modern album searches
+use the selected album ID and timeline/archive visibility.
+This intentionally excludes hidden/locked media, even inside
+an album. The legacy query behavior is unchanged. For modern
+responses, unexpected visibility/type, missing or true
+isTrashed and mismatched favorite flags fail closed rather
+than becoming displayable cards. A server-side membership
+filter still needs real-instance verification. Modern order
+is explicitly fileCreatedAt descending. Photo page size 50
+and video page size 12 remain unchanged. The people-list
+endpoint itself still uses numeric pages.
+
+Cursor handles expose only a display page number; the original
+token is held in a per-client WeakMap, bound to the exact
+query filter and size. They are neither written to disk nor
+placed in a URL. Tokens are transmitted only inside the
+existing JSON search POST. The client refuses forged,
+foreign, wrong-query or version-stale handles before sending
+a request; repeated/cyclic cursors, invalid/missing or
+oversized tokens, empty nonterminal pages and oversized
+result pages fail with a sanitized response error. The
+new cursor path caps tokens at 4096 printable ASCII characters
+and chains at 1000 pages; if the latter limit is reached with
+further results the request fails rather than silently
+claiming completeness. These are defensive implementation
+limits, not upstream limits. Previous video pages reuse
+their original handles; no cursor is reconstructed from a
+number. Legacy numeric nextPage remains supported. Modern
+failures never fall back to broader legacy filters.
+
+Video metadata accepts the legacy time string or a
+nonnegative integer millisecond duration through the
+documented 32-bit upper bound, formatted as a time string.
+Invalid/unknown values remain absent; no video streaming
+or download was enabled.
+
+222 TypeScript tests passed (13 new cursor/version,
+duration, session-adapter and failure tests); six offline
+API-contract checker regression tests passed, including
+the new modern-schema rejection test. All three pinned
+specifications passed the extended checker. The native
+C++ session policy/shutdown test passed. Native bridge
+coverage for the new query uses mocked native envelopes,
+not actual Vega HTTPS. No native dependency, trust policy,
+permissions, queue/response byte limit or release-gate
+change. The current installed bilingual setup app remains
+untouched. Mac memory pressure still reported warning
+(level 2), so no full Vega build, SDK typecheck, emulator
+installation, Docker deployment, or actual server login
+was attempted in this step. No remote CI run or push.
+Actual 3.2/3.4 server filter semantics, cursor pagination,
+and hardware/renderer/teardown stability remain open.

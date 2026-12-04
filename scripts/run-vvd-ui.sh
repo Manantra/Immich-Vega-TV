@@ -7,6 +7,27 @@ if [[ "${IMMICH_UI_SCENARIO:-}" == scoped-navigation && "${IMMICH_SCOPED_NAV_APP
   exit 1
 fi
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Official Appium capability accepts vda://<serial>. Never let a second
+# (e.g. Android TV) emulator become an implicit test target.
+serial="${IMMICH_UI_DEVICE_SERIAL:-}"
+listing="$(vega exec vda devices)"
+if [[ -z "$serial" ]]; then
+  serial="$(printf '%s\n' "$listing" | awk 'NF==2 && $2=="device" {print $1}')"
+fi
+if [[ ! "$serial" =~ ^[A-Za-z0-9._:-]+$ ]] || ! printf '%s\n' "$listing" | awk -v s="$serial" 'NF==2 && $1==s && $2=="device" {n++} END {exit n!=1}'; then
+  echo "Specify exactly one online Vega simulator with IMMICH_UI_DEVICE_SERIAL" >&2
+  exit 1
+fi
+[[ "$(vega exec vda -s "$serial" get-serialno)" == "$serial" ]] || { echo "VDA serial mismatch" >&2; exit 1; }
+vega device info --device "$serial" | jq -e --arg serial "$serial" '.simulated == true and .profile == "tv" and .os == "vega" and .deviceName == $serial' >/dev/null
+# The existing MemoryMonitor deliberately profiles emulator-5554 only.
+case "${IMMICH_UI_SCENARIO:-}" in
+  media-probe|video-memory) [[ "$serial" == emulator-5554 ]] || { echo "Memory monitor target mismatch" >&2; exit 1; } ;;
+esac
+export IMMICH_UI_DEVICE_SERIAL="$serial"
+echo "Verified simulated Vega TV: $serial"
+if [[ "${1:-}" == "--preflight-only" && $# == 1 ]]; then exit 0; fi
+if [[ $# != 0 ]]; then echo "Usage: run-vvd-ui.sh [--preflight-only]" >&2; exit 1; fi
 scratch="$(mktemp -d)"
 server_pid=""
 cleanup() {
@@ -46,13 +67,13 @@ if [[ "${IMMICH_UI_SCENARIO:-}" == media-probe ]]; then
 elif [[ "${IMMICH_UI_SCENARIO:-}" == quality-probe || "${IMMICH_UI_SCENARIO:-}" == scoped-navigation ]]; then
   component=com.manantra.immichvegatv.netprobe.main
 fi
-vega device info | jq -e '.simulated == true and .profile == "tv"' >/dev/null
-vega device installed-apps | grep -Fx "$component" >/dev/null
+vega device info --device "$serial" | jq -e '.simulated == true and .profile == "tv"' >/dev/null
+vega device installed-apps --device "$serial" | grep -Fx "$component" >/dev/null
 # Start a fresh component without clearing its stored language or interval.
-if vega device running-apps | grep -Fx "$component" >/dev/null; then
-  vega device terminate-app --appName "$component"
+if vega device running-apps --device "$serial" | grep -Fx "$component" >/dev/null; then
+  vega device terminate-app --device "$serial" --appName "$component"
 fi
-vega exec vda shell "touch /tmp/automation-toolkit.enable"
+vega exec vda -s "$serial" shell "touch /tmp/automation-toolkit.enable"
 limit=180
 if [[ "${IMMICH_UI_SCENARIO:-}" == video-memory ]]; then limit=300; fi
 if ! timeout "$limit" "$scratch/python/bin/python" -u "$root/tests/vvd-offline-ui-v2.py"; then

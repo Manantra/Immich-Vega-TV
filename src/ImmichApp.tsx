@@ -14,6 +14,8 @@ import VideoScreen from './ui/VideoScreen';
 import PhotoViewer from './ui/PhotoViewer';
 import {demoVideoSource} from './ui/video';
 import {galleryPage, pageRange, stepPhoto, SLIDE_SECONDS} from './ui/gallery';
+import {adjacentLoadedPage, libraryFocusTarget, loadedPagePosition, preferredCardIndex} from './ui/browseFocus';
+import type {LibraryFocus} from './ui/browseFocus';
 import {strings} from './ui/strings';
 import type {Language} from './ui/strings';
 
@@ -87,6 +89,8 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   const [screen, setScreen] = useState<Screen>('setup');
   const [settingsFrom, setSettingsFrom] = useState<'setup' | 'albums' | 'photos' | 'people' | 'videos'>('setup');
   const [albumPage, setAlbumPage] = useState(0);
+  const [libraryFocus, setLibraryFocus] = useState<LibraryFocus>('open-timeline');
+  const [personFocus, setPersonFocus] = useState<string | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
   const [videos, setVideos] = useState<VideoAsset[]>([]);
   const [videoPage, setVideoPage] = useState(1);
@@ -117,6 +121,21 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   const range = pageRange(page, photos.length);
   const albumRange = pageRange(albumPage, albums.length);
   const photo = photos[index];
+  const libraryTarget = libraryFocusTarget(libraryFocus, albums.map(a => a.id), albumPage);
+  const peopleTarget = preferredCardIndex(people.map(p => p.id), 0, personFocus);
+  const albumPosition = loadedPagePosition(albumPage, albums.length);
+  const photoPosition = loadedPagePosition(page, photos.length);
+  const changeAlbumPage = (delta: -1 | 1) => {
+    const next = adjacentLoadedPage(albumPage, albums.length, delta);
+    const start = pageRange(next, albums.length).start;
+    setAlbumPage(next);
+    setLibraryFocus(albums[start] ? {albumId: albums[start].id} : 'open-timeline');
+  };
+  const changePhotoPage = (delta: -1 | 1) => {
+    const next = adjacentLoadedPage(page, photos.length, delta);
+    setIndex(pageRange(next, photos.length).start);
+    setPage(next);
+  };
 
   useEffect(() => {
     const s = session.current;
@@ -200,6 +219,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     connections.clear();
     setCovers({}); setThumbs({});
     setKey(''); setAlbums([]); setPhotos([]); setSelected(null); setNextPage(null); setAlbumPage(0);
+    setLibraryFocus('open-timeline'); setPersonFocus(null);
     setPeople([]); setPeoplePage(1); setPeopleNext(null); setPortraits({});
     setVideos([]); setVideoPage(1); setVideoNext(null); setVideoBlocked(false);
     setPlaying(false); setReady(false); setIndex(0); setPage(0);
@@ -214,7 +234,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       setPlaying(false); setReady(false); setPage(galleryPage(index, photos.length)); setScreen('photos');
     } else if (screen === 'photos') {
       setPhotos([]); setSelected(null); setNextPage(null); setPage(0); setScreen(selected?.kind === 'person' ? 'people' : 'albums');
-    } else if (screen === 'people') {setPeople([]); setPeopleNext(null); setPeoplePage(1); setScreen('albums');}
+    } else if (screen === 'people') {setPeople([]); setPeopleNext(null); setPeoplePage(1); setPersonFocus(null); setScreen('albums');}
     else if (screen === 'albums') disconnect();
     else {connections.clear(); setKey(''); return false;}
     return true;
@@ -263,7 +283,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       const items = await connection.client.albums();
       if (!active() || !connections.owns(handle)) return;
       session.current = {client: connection.client, major, demo};
-      setAlbums(items); setAlbumPage(0); setScreen('albums');
+      setAlbums(items); setAlbumPage(0); setLibraryFocus('open-timeline'); setPersonFocus(null); setScreen('albums');
       established = true;
     } finally {
       if (!established) connections.clearIfOwned(handle);
@@ -274,7 +294,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     if (!s) return;
     const result = await s.client.libraryVideos(page);
     if (!active()) return;
-    setVideos(result.videos.slice(0,12)); setVideoPage(page); setVideoNext(result.nextPage); setVideoBlocked(false); setScreen('videos');
+    setVideos(result.videos.slice(0,12)); setVideoPage(page); setVideoNext(result.nextPage); setVideoBlocked(false); setLibraryFocus('open-videos'); setScreen('videos');
   });
   const openVideo = (video: VideoAsset) => {
     if (!demoVideoSource(session.current?.demo === true, video.id, DEMO_VIDEO_ID)) {setVideoBlocked(true);return;}
@@ -285,7 +305,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     if (!s) return;
     const result = await s.client.people(page);
     if (!active()) return;
-    setPeople(result.people.slice(0,12)); setPeoplePage(page); setPeopleNext(result.nextPage); setScreen('people');
+    setPeople(result.people.slice(0,12)); setPeoplePage(page); setPeopleNext(result.nextPage); setPersonFocus(null); setLibraryFocus('open-people'); setScreen('people');
   });
   const fetchGallery = (s: Session, source: GallerySource, page = 1) => source.kind === 'album'
     ? s.client.albumPhotos(source.album.id, s.major, page)
@@ -296,6 +316,8 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     if (!s) return;
     const result = await fetchGallery(s, source);
     if (!active()) return;
+    if (source.kind === 'person') setPersonFocus(source.person.id);
+    else setLibraryFocus(source.kind === 'album' ? {albumId: source.album.id} : source.kind === 'favorites' ? 'open-favorites' : 'open-timeline');
     setSelected(source); setPhotos(result.photos); setNextPage(result.nextPage); setPage(0); setIndex(0); setScreen('photos');
   });
   const loadMore = () => run(async active => {
@@ -335,7 +357,8 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       <View style={styles.controls}>
         {screen !== 'settings' && screen !== 'preview' && screen !== 'video' && <Action testID="open-settings" label={copy.settings} disabled={busy || !preferencesReady}
           onPress={() => {setSettingsFrom(screen); setScreen('settings');}}/>}
-        {screen !== 'setup' && screen !== 'video' && <Action testID={screen === 'albums' ? 'disconnect' : 'back'} label={screen === 'albums' ? copy.disconnect : copy.back} onPress={back}/>}
+        {screen !== 'setup' && screen !== 'video' && <Action testID={screen === 'albums' ? 'disconnect' : 'back'} label={screen === 'albums' ? copy.disconnect : copy.back}
+          first={(screen === 'photos' && !photos.length) || (screen === 'people' && !people.length) || (screen === 'videos' && !videos.length)} onPress={back}/>}
       </View>
     </View>
     {busy && <ActivityIndicator accessibilityLabel={copy.loading} color="#93c5fd"/>}
@@ -381,21 +404,24 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     {screen === 'albums' && <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
       <Text testID="library-heading" style={styles.heading}>{copy.library}</Text>
       <View style={styles.controls}>
-        <Action testID="open-timeline" label={copy.timeline} first onPress={() => openGallery({kind: 'timeline'})} disabled={busy}/>
-        <Action testID="open-favorites" label={copy.favorites} onPress={() => openGallery({kind: 'favorites'})} disabled={busy}/>
-        <Action label={copy.people} onPress={() => openPeople()} disabled={busy}/>
-        <Action testID="open-videos" label={copy.videos} onPress={() => openVideos()} disabled={busy}/>
+        <Action testID="open-timeline" label={copy.timeline} first={libraryTarget === "open-timeline"} onPress={() => openGallery({kind: 'timeline'})} disabled={busy}/>
+        <Action testID="open-favorites" label={copy.favorites} first={libraryTarget === "open-favorites"} onPress={() => openGallery({kind: 'favorites'})} disabled={busy}/>
+        <Action testID="open-people" label={copy.people} first={libraryTarget === "open-people"} onPress={() => openPeople()} disabled={busy}/>
+        <Action testID="open-videos" label={copy.videos} first={libraryTarget === "open-videos"} onPress={() => openVideos()} disabled={busy}/>
       </View>
       <View style={styles.sectionBar}>
-        <Text style={styles.heading}>{copy.albums}</Text>
         <View style={styles.controls}>
-          {albumRange.start > 0 && <Action label={copy.previousPage} onPress={() => setAlbumPage(p => p - 1)} disabled={busy}/>}
-          {albumRange.end < albums.length && <Action label={copy.nextPage} onPress={() => setAlbumPage(p => p + 1)} disabled={busy}/>}
+          <Text style={styles.heading}>{copy.albums}</Text>
+          {albumPosition.total > 0 && <Text testID="album-page-position" style={styles.muted}>{albums.length} · {copy.page} {albumPosition.current}/{albumPosition.total}</Text>}
+        </View>
+        <View style={styles.controls}>
+          {albumRange.start > 0 && <Action testID="album-previous-page" label={copy.previousPage} onPress={() => changeAlbumPage(-1)} disabled={busy}/>}
+          {albumRange.end < albums.length && <Action testID="album-next-page" label={copy.nextPage} onPress={() => changeAlbumPage(1)} disabled={busy}/>}
         </View>
       </View>
       {!albums.length && <Text style={styles.body}>{copy.noAlbums}</Text>}
       <View style={styles.grid}>
-        {albums.slice(albumRange.start, albumRange.end).map(a => <Action key={a.id} tile label={albumName(a)}
+        {albums.slice(albumRange.start, albumRange.end).map((a,i) => <Action key={a.id} testID={`album-card-${albumRange.start+i}`} first={libraryTarget === `album-card-${albumRange.start+i}`} tile label={albumName(a)}
           onPress={() => openGallery({kind: 'album', album: a})} disabled={busy}>
           <View style={styles.thumbnail}>
             {covers[a.id] ? <Image source={{uri: covers[a.id]!}} resizeMode="cover" style={styles.thumbImage}
@@ -424,10 +450,10 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     </ScrollView>}
     {screen === 'video' && session.current?.demo && <VideoScreen copy={copy} onBack={back}/>}
     {screen === 'people' && <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
-      <Text style={styles.heading}>{copy.people}</Text>
+      <Text testID="people-heading" style={styles.heading}>{copy.people}</Text>
       <Text style={styles.muted}>{copy.page} {peoplePage}</Text>
       {!people.length && <Text style={styles.body}>{copy.noPeople}</Text>}
-      <View style={styles.grid}>{people.map((p, i) => <Action key={p.id} tile label={personName(p)} first={i === 0}
+      <View style={styles.grid}>{people.map((p, i) => <Action key={p.id} testID={`person-card-${i}`} tile label={personName(p)} first={i === peopleTarget}
         onPress={() => openGallery({kind:'person', person:p})} disabled={busy}>
         <View style={styles.thumbnail}>{portraits[p.id] ? <Image source={{uri:portraits[p.id]!}} resizeMode="contain" style={styles.thumbImage}
           onError={() => setPortraits(previous => ({...previous,[p.id]:null}))}/> :
@@ -442,7 +468,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     {screen === 'photos' && <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
       <View style={styles.sectionBar}>
         <Text testID="gallery-heading" style={[styles.heading, styles.sectionTitle]} numberOfLines={1}>{galleryTitle}</Text>
-        <Text style={styles.muted}>{copy.photoCount}: {photos.length} · {copy.page} {galleryPage(range.start, photos.length) + 1}</Text>
+        <Text style={styles.muted}>{copy.photoCount}: {photos.length}{photoPosition.total > 0 ? ' · ' + (nextPage !== null ? copy.loadedPage : copy.page) + ' ' + photoPosition.current + '/' + photoPosition.total : ''}</Text>
       </View>
       {photos.length > 0 && <View style={styles.controls}>
         <Action testID="start-slideshow" label={copy.slideshow} onPress={() => openPhoto(range.start, true)} disabled={busy || !isForeground || photos.length < 2}/>
@@ -452,8 +478,8 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       {nextPage !== null && photos.length > 0 && <Text style={styles.muted}>{copy.slideshowLoadedOnly}</Text>}
       {/* Pagination stays above the grid: remote users must not hunt below the fold. */}
       {(range.start > 0 || range.end < photos.length || nextPage !== null) && <View style={styles.controls}>
-        {range.start > 0 && <Action label={copy.previousPage} onPress={() => setPage(p => p - 1)} disabled={busy}/>}
-        {range.end < photos.length && <Action label={copy.nextPage} onPress={() => setPage(p => p + 1)} disabled={busy}/>}
+        {range.start > 0 && <Action testID="photo-previous-page" label={copy.previousPage} onPress={() => changePhotoPage(-1)} disabled={busy}/>}
+        {range.end < photos.length && <Action testID="photo-next-page" label={copy.nextPage} onPress={() => changePhotoPage(1)} disabled={busy}/>}
         {nextPage !== null && <Action testID="load-more-photos" label={copy.loadMore} onPress={loadMore} disabled={busy}/>}
       </View>}
       {!photos.length && <Text style={styles.body}>{copy.empty}</Text>}

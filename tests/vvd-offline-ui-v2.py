@@ -20,6 +20,10 @@ COMPONENT = ("com.manantra.immichvegatv.mediaprobe.main"
              if os.environ.get("IMMICH_UI_SCENARIO") in ("quality-probe", "scoped-navigation")
              else "com.manantra.immichvegatv.main")
 SCREENSHOTS = Path(os.environ.get("IMMICH_UI_SCREENSHOTS", "ui-screenshots"))
+DEVICE_SERIAL = os.environ.get("IMMICH_UI_DEVICE_SERIAL", "default")
+VDA_TARGET = [] if DEVICE_SERIAL == "default" else ["-s", DEVICE_SERIAL]
+DEVICE_TARGET = [] if DEVICE_SERIAL == "default" else ["--device", DEVICE_SERIAL]
+
 
 def screenshot(driver, name):
     if os.environ.get("IMMICH_UI_NO_SCREENSHOTS") == "1":
@@ -90,7 +94,7 @@ def run(driver):
     # Official LCM transition procedure, simulated TV only:
     # https://developer.amazon.com/docs/vega/2.0/foreground-background
     def command(command):
-        return subprocess.check_output(["vega", "exec", "vda", "shell", command],
+        return subprocess.check_output(["vega", "exec", "vda", *VDA_TARGET, "shell", command],
                                        text=True, timeout=15)
     def app_state():
         lines = [line.split() for line in command("vlcm list").splitlines()
@@ -108,7 +112,7 @@ def run(driver):
         # On this VVD, os://home returned 255 and KEY_HOMEPAGE did not
         # change LCM visibility.
         try:
-            subprocess.run(["vega", "device", "launch-app", "--appName",
+            subprocess.run(["vega", "device", "launch-app", *DEVICE_TARGET, "--appName",
                             "com.amazon.keplerlauncherapp.main"],
                            check=True, timeout=15)
             wait.until(lambda _: app_state() == (pid, "NOT_VISIBLE"),
@@ -121,7 +125,7 @@ def run(driver):
                 command("vmsgr send orpheus://"+COMPONENT)
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
                 # Restore the app, but do not count a cold restart as a pass.
-                subprocess.run(["vega", "device", "launch-app", "--appName", COMPONENT],
+                subprocess.run(["vega", "device", "launch-app", *DEVICE_TARGET, "--appName", COMPONENT],
                                check=True, timeout=15)
                 raise
         wait.until(lambda _: app_state() == (pid, "VISIBLE"),
@@ -239,6 +243,44 @@ def run(driver):
     print("PASS: opened offline library via remote select", flush=True)
     screenshot(driver, "02-library")
     scenario = os.environ.get("IMMICH_UI_SCENARIO", "full")
+    if scenario == "browse-focus":
+        # Verify preferred focus without injecting a corrective direction on return.
+        visible("album-page-position")
+        click("open-favorites", (106,))
+        visible("gallery-heading")
+        click("photo-card-1", (106,))
+        visible("viewer-position-2")
+        visible("viewer-image-ready")
+        key(158)
+        visible("gallery-heading")
+        focus("photo-card-1")
+        key(158)
+        visible("library-heading")
+        focus("open-favorites")
+        click("open-people", (106,))
+        visible("people-heading")
+        click("person-card-1", (106,))
+        visible("gallery-heading")
+        visible("photo-card-0")
+        key(158)
+        visible("people-heading")
+        focus("person-card-1")
+        key(158)
+        visible("library-heading")
+        focus("open-people")
+        click("open-videos", (106,))
+        visible("videos-heading")
+        key(158)
+        visible("library-heading")
+        focus("open-videos")
+        # From the category row, navigate to the first album with the D-pad.
+        click("album-card-0", (105, 105, 105, 108, 108))
+        visible("gallery-heading")
+        key(158)
+        visible("library-heading")
+        focus("album-card-0")
+        print("PASS: return focus to photo, favorites, person, people, videos and album", flush=True)
+        return
     if scenario not in ("full", "slideshow", "slideshow-background", "video", "video-memory", "video-background"):
         raise ValueError("Unknown offline UI scenario")
     if scenario in ("video", "video-memory", "video-background"):
@@ -515,7 +557,7 @@ if __name__ == "__main__":
     options = AppiumOptions().load_capabilities({
         "platformName": "Kepler",
         "appium:automationName": "automation-toolkit/JSON-RPC",
-        "kepler:device": "vda://default",
+        "kepler:device": f"vda://{DEVICE_SERIAL}",
         "appium:appURL": COMPONENT,
     })
     driver = webdriver.Remote("http://127.0.0.1:4723", options=options)

@@ -846,3 +846,76 @@ was quality preference persistence tested after a cold restart.
 No physical device, real Immich server or personal photos were
 used. Native private-file delivery is not integrated into this
 main binary; the live-login gate remains closed.
+
+## TV browsing focus and page orientation (2026-12-04)
+
+The offline main-app candidate remembers the last successfully
+opened library category or album and the selected person by
+identity while that session is active. Returning to the library
+or people list requests preferred focus on that entry rather
+than always on the first category/person. Missing or off-page
+album targets fall back to the timeline; missing person targets
+fall back to the first visible card. Disconnect and new session
+clear these in-memory choices. No new persisted preferences,
+additional photo requests or image cache are introduced.
+
+Album/photo page changes select the first card of the new
+loaded page, and the page position reflects the number of items
+already loaded, not an unknown server-wide total. Empty photo,
+people and video views prefer the available Back control.
+German and English labels distinguish loaded pages when more
+server data remains. The existing viewer and slideshow logic
+and live connection gate are unchanged.
+
+Validation on the Apple Silicon host:
+- All 190 TypeScript tests passed (including four browsing
+  focus/paging cases). Python scenario syntax and shell syntax
+  checks passed. The UI target admission regression passed;
+  initial stub JSON quoting was corrected before the final test.
+- The UI runner now resolves an unambiguous online simulated TV
+  or accepts IMMICH_UI_DEVICE_SERIAL, checks the serial and
+  Vega OS/profile, and explicitly routes the CLI and Appium
+  session to that target. The memory-monitor scenarios still
+  require emulator-5554. Read-only preflight accepted
+  emulator-5554 and rejected the Android emulator and ambiguous
+  selection on the actual host. The official Appium capability
+  is documented at https://developer.amazon.com/docs/vega/2.0/appium-sessions.
+- The new browse-focus Appium scenario checks directional input
+  and focus on return from photo, favorites, person, people,
+  videos and album without corrective navigation on return.
+  It is prepared but not executed; native focus restoration and
+  the D-pad route must still be verified. Multi-page edge cases
+  are covered by unit tests, not by the small live demo fixture.
+
+A fresh official helloWorld project with the previous reviewed
+main build configuration and native session staging script was
+built at .vega-local/ImmichVegaTV-browse-focus. SDK typecheck,
+all three release builds and strict VPT validation passed.
+Direct runtime dependency versions match the previous
+quality-enabled main package. VPT unpack confirmed byte-identical
+packaged manifest, native transport library, public CA and
+synthetic video for each architecture; the stable main app
+identity is unchanged. The previous ARM64 rollback package
+digest was independently verified.
+
+Candidate package SHA-256 values:
+
+- aarch64: cc5f7a5c8983cff22f598ad91f821b868717f867a168cf396a2add6ad39d6680
+- armv7: e8e785d4df36708a85e29aaaf554af359327d06ac8aa9f995e402edb12954356
+- x86_64: c1e6313315c4487f381c14b13ccd0add22ec3c4c5ed21e356014202f77e97fbb
+
+The candidate has not been installed. With separate approval
+for replacing the installed main app (possible local demo
+preference loss), use the verified ARM64 package and explicitly
+bound official UI runner:
+
+```bash
+IMMICH_UI_DEVICE_SERIAL=emulator-5554 IMMICH_UI_SCENARIO=browse-focus \
+  bash scripts/run-vvd-ui.sh --preflight-only
+# Only after approval and installing the reviewed candidate:
+IMMICH_UI_DEVICE_SERIAL=emulator-5554 IMMICH_UI_SCENARIO=browse-focus \
+  IMMICH_UI_NO_SCREENSHOTS=1 bash scripts/run-vvd-ui.sh
+```
+
+No new native transport, trust changes, SDK update, physical
+device tests, real Immich credentials or remote CI run.

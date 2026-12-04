@@ -5653,3 +5653,79 @@ unverified.
 SDK typecheck, release build and all three VPT identity/
 native module/isolated CA checks passed. Read-only
 serial-bound preflight passed. Packages built, not installed.
+
+### Explicit resize method: Vega runtime result
+
+The approved scoped-gallery-resize-long diagnostic completed
+on the ARM64 simulated TV (PID 2180990, runner exit zero,
+328.80 seconds including setup and teardown). All three
+VPT checks passed. The independent fixture confirmed the
+same 98 ordered requests as scoped-gallery-long. The
+consumer confirmed 96 unique image paths and individual
+releases, twelve switches and one close. All 22 phases and
+terminal ALL PASS were reverified with 292 phase samples.
+
+| Phase | Default PSS | Explicit resize PSS |
+| --- | ---: | ---: |
+| Baseline | 91786 | 91719 |
+| Gallery 1 | 102632 | 102779.5 |
+| Viewer 1 | 109512 | 116585 |
+| Viewer 2 | 111398.5 | 128320 |
+| Gallery 2 | 115508.5 | 131034.5 |
+| Viewer 3 | 118977 | 141215.5 |
+| Viewer 4 | 121240.5 | 148680.5 |
+| Gallery 3 | 124756.5 | 149273 |
+| Viewer 5 | 127932.5 | 161804.5 |
+| Viewer 6 | 135080 | 158529 |
+| Gallery 4 | 135440 | 152840.5 |
+| Viewer 7 | 138657 | 162771 |
+| Viewer 8 | 142201 | 162769 |
+| Gallery 5 | 143015.5 | 157209 |
+| Viewer 9 | 146605 | 167837 |
+| Viewer 10 | 150156.5 | 167886 |
+| Gallery 6 | 150700.5 | 162030.5 |
+| Viewer 11 | 153921 | 170647 |
+| Viewer 12 | 154013 | 175116 |
+| Gallery 7 | 154940 | 175305 |
+| Cleared | 154957 | 175321 |
+| Idle late | 154957 | 175291.5 |
+
+Raw monitor units. Baseline PSS differs by 67. Explicit
+resize idle-late growth is 83572.5 (+91.1%), versus
+63171 (+68.8%) for default: 20401.5 more, or 32.3%
+higher absolute growth. OTHER_Uss and OTHER_Rss growth
+are 83436 and 84116, versus 63024 and 63640. Native
+heap growth is 2160 versus 2204. Neither guard triggered.
+Both retain memory after sources are removed. Several
+intermediate phases show decreases, but these do not
+establish eviction, decoded sizes or a lasting plateau.
+
+Do not adopt explicit resize as the default. This is
+one run per condition, with resize changed in both
+gallery and viewer, not a factorial experiment. Actual
+decoded image quality and native allocation behavior
+were not independently measured. Preserve existing
+default rendering and explicit quality choice.
+
+All seven comparisons were reverified (154 phases,
+2172 phase samples). Local report:
+.vega-local/scoped-seven-memory-comparison.json.
+The runner restored the exact main package and reported
+successful launch. Later independent inspection found the
+main package installed but no running main component.
+One explicit device-bound launch of the installed app
+(no reinstall) succeeded; main was then VISIBLE, PID
+2247180. The reason for the earlier absence is unknown;
+it is not evidence of a test-process crash. No diagnostic
+package, fixture mapping or memory monitor remained.
+Both emulators were attached. Demo preference retention
+was not independently checked.
+
+Further uncontrolled renderer tuning is not a release
+gate substitute. Consolidate the synthetic evidence and
+prepare a reproducible official SDK issue/support report;
+retain the existing login gate pending resolution of
+renderer privacy, bounded memory and physical-device
+validation. No cache-specific blocked investigation,
+native module, server, trust policy or production default
+change in this step.

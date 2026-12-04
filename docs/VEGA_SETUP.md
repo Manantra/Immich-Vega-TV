@@ -1524,3 +1524,54 @@ Verify preference reset/default slideshow, background
 pause and German layout before accepting the new candidate.
 No memory measurement, live-server, physical-device or
 remote CI verification. Release gates remain unchanged.
+
+### Slideshow options: incomplete simulator runtime validation
+
+With explicit approval, the candidate and previous fullscreen
+rollback package hashes were checked. Official VPT validation,
+serial-bound installation and launch succeeded on emulator-5554.
+The first Appium scenario (76.04 seconds, exit 1) configured
+shuffle on, repeat off and automatic fullscreen on, opened
+the extended library, and reached the first ready fullscreen
+image in the six-favorite gallery. The test subsequently timed
+out while waiting for the next observed fullscreen position.
+
+A second diagnostic scenario (24.89 seconds, exit 1) accepted
+the previously selected settings after a fresh component
+start and verified all four expected preference states. The
+macOS window capture failed with "could not create image
+from window", so this run was stopped before playback.
+A third run without host capture (78.94 seconds, exit 1)
+confirmed those settings again, opened the extended library
+and observed positions 1 and 2, then no fullscreen, paused
+or playing marker. Independent running-app and LCM checks
+during the failed scenario did not list the main component;
+the launcher was visible. The observed sequence was only
+[1, 2], not a full cycle. The cause of the component's
+disappearance is unresolved; neither a crash nor a memory
+kill is established. The filtered retrospective package
+log returned no useful entries. No further identical
+playback attempts were made.
+
+The setting states survived the test runner's fresh
+component starts; full persistence/reset, replay, complete
+shuffle, natural completion, repeat-on playback, and
+hidden-hint runtime behavior remain unverified. No new
+PNG capture succeeded. Temporary observation and screenshot
+hooks were restored to the committed test file. No app
+source change or new build was made.
+
+The hash-verified prior fullscreen build was reinstalled
+using the official CLI on the same simulated TV. Installation
+and launch returned success, and the main component was
+listed as READY, not VISIBLE, on independent inspection
+including one further launch. Foreground restoration is
+not established. No Appium listener on port 4723 or scoped
+fixture mapping on port 18786 remains. Preference loss
+or retention across rollback was not verified. Do not
+promote the slideshow-options build. Diagnose component
+visibility and collect a bounded live package/lifecycle
+log before further playback tests; avoid assuming the
+new feature is the cause or that the previous package has
+failed. Only the Vega emulator was targeted. No production
+login, server, trust, memory guard, or Android app changes.

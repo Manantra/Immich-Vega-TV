@@ -1993,3 +1993,51 @@ all four existing Docker containers were running and the
 isolated test project had zero containers. No package
 rebuild, emulator input, installation, service startup
 or remote CI execution was performed.
+
+## Server setup heading and read-permission guidance (2026-12-05)
+
+The previously reviewed bilingual device screenshots showed
+the second setup step scrolling its heading out of view
+when the demo action received focus. Reuse the existing
+BrowsePane flex layout for the setup title and step indicator
+at logical window sizes >=900x480, with fully scrolling
+fallback below that threshold. Remount the scroll region
+on step transitions so the previous step's scroll offset
+does not carry over. The offline notice and form contents
+remain scrollable; no platform-specific sticky header,
+new focusable control or change to network/image behavior.
+
+The second step now explicitly displays album.read,
+asset.read, asset.view and person.read as noninteractive
+permission labels, derived from the previously audited
+public OpenAPI specifications for the current photo
+operations. English and German wording emphasizes no
+write, delete or administrator access. Actual account
+permission enforcement still requires real-server testing.
+No real API key entry, permission grant, request or live
+login is enabled.
+
+231/231 TypeScript tests passed (two added for layout
+thresholds and exact reviewed permission names), six API
+contract-checker tests passed. Actual Vega SDK 2.0.15159
+TypeScript check of 29 byte-verified source files plus the
+native wrapper passed in a fresh local verification directory
+using the existing reviewed dependencies and a 384 MiB
+V8 heap limit/45-second deadline/critical pressure guard:
+.vega-local/setup-pinned-sdk-typecheck/
+The two bilingual Appium scenarios now check the setup
+toolbar, title and four permission labels in step two,
+including the title after the demo action receives focus.
+Python syntax passed; these additional UI assertions have
+NOT run on the device. Actual viewport clipping, focus
+scrolling, narrow-window behavior and fresh screenshots
+are pending an approved new build/install. A selector
+visibility assertion alone does not establish screenshot
+correctness.
+
+Mac memory pressure remained level 2. Existing four
+Docker containers remained running and the isolated
+Immich test project still had zero containers. No new
+release package, emulator input/install, live connection,
+native/trust change or remote CI run was performed.
+The installed bilingual setup app remains unchanged.

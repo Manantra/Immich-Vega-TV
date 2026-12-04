@@ -47,3 +47,10 @@ test('browse toolbars stay pinned at TV sizes with a scrollable fallback for sma
   for (const [w,h] of [[899,540],[960,479],[640,360],[720,480]])
     assert.equal(tvLayout(w,h).pinBrowseControls,false);
 });
+
+test('setup heading remains pinned on normal TV sizes with a small-window fallback',()=>{
+  for (const [w,h] of [[900,480],[960,540],[1280,720],[1920,1080],[3840,2160]])
+    assert.equal(tvLayout(w,h).pinSetupHeader,true);
+  for (const [w,h] of [[899,540],[960,479],[640,360],[720,480]])
+    assert.equal(tvLayout(w,h).pinSetupHeader,false);
+});

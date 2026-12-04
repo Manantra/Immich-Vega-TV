@@ -27,5 +27,8 @@ export function tvLayout(width: number, height: number) {
   // Very small windows retain the fully scrolling layout so controls cannot
   // consume the entire viewport.
   const pinBrowseControls = w >= 900 && h >= 480;
-  return {compact, gutter, gap, columns, tileWidth, showArtwork: w >= 900 && h >= 450, pinBrowseControls};
+  // The setup title and step stay visible while the form scrolls. Leave
+  // the entire form scrollable on unusually small screens.
+  const pinSetupHeader = w >= 900 && h >= 480;
+  return {compact, gutter, gap, columns, tileWidth, showArtwork: w >= 900 && h >= 450, pinBrowseControls, pinSetupHeader};
 }

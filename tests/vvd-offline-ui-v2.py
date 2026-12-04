@@ -264,6 +264,7 @@ def run(driver):
         initial=app_state()
         assert initial and initial[1]=="VISIBLE",initial
         click("open-server-setup",(108,106,108))
+        visible("setup-toolbar")
         visible("server-setup-heading")
         visible("setup-step-1")
         visible("setup-offline-note")
@@ -294,8 +295,14 @@ def run(driver):
         click("setup-example-secure",(105,105))
         visible("setup-address-ready")
         click("setup-next",(108,))
+        visible("setup-toolbar")
+        visible("server-setup-heading")
         visible("setup-step-2")
         visible("setup-login-locked")
+        for permission in ("album.read","asset.read","asset.view","person.read"):
+            visible("setup-permission-"+permission)
+        focus("setup-demo")
+        visible("server-setup-heading")
         absent("setup-key-input")
         absent("setup-connect")
         capture("05-key-help")

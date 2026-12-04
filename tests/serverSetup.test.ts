@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {checkServer, setupExamples, validSetupKey, mayConnect} from '../src/ui/serverSetup.ts';
+import {checkServer, setupExamples, validSetupKey, mayConnect, SETUP_READ_PERMISSIONS} from '../src/ui/serverSetup.ts';
 import {normalizeServer} from '../src/immich/client.ts';
 
 test('local address check agrees with the existing API normalizer on admitted syntax',()=>{
@@ -42,4 +42,8 @@ test('connection admission remains fail closed and requires valid inputs and for
   assert.equal(mayConnect(true,true,false,setupExamples.insecure,key),false);
   assert.equal(mayConnect(true,true,false,server,''),false);
   assert.equal(mayConnect(true,true,false,server,key),true);
+});
+
+test('setup guidance lists exactly the four reviewed read permissions',()=>{
+  assert.deepEqual([...SETUP_READ_PERMISSIONS],['album.read','asset.read','asset.view','person.read']);
 });

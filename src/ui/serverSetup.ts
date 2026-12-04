@@ -8,6 +8,9 @@ export type ServerCheck = {kind: 'ready'; api: string} |
 
 export const SERVER_INPUT_LIMIT = 3072;
 export const KEY_INPUT_LIMIT = 512;
+// Reviewed union of permissions for the seven current read operations in
+// the pinned OpenAPI contracts; actual account enforcement is still untested.
+export const SETUP_READ_PERMISSIONS = ['album.read','asset.read','asset.view','person.read'] as const;
 export const setupExamples = {
   secure: 'https://photos.example.test/immich',
   insecure: 'http://photos.example.test',

@@ -23,7 +23,7 @@ import {tvColors as colors, tvLayout} from './ui/tvTheme';
 import WelcomeArtwork from './ui/WelcomeArtwork';
 import {viewerPresentation} from './ui/viewerPresentation';
 import {shuffledSlides, nextSlide} from './ui/slideshow';
-import {checkServer, validSetupKey, mayConnect, setupExamples, SERVER_INPUT_LIMIT, KEY_INPUT_LIMIT} from './ui/serverSetup';
+import {checkServer, validSetupKey, mayConnect, setupExamples, SERVER_INPUT_LIMIT, KEY_INPUT_LIMIT, SETUP_READ_PERMISSIONS} from './ui/serverSetup';
 import type {SetupExample} from './ui/serverSetup';
 
 // Release gate: keep disabled until actual Immich and lifecycle tests pass.
@@ -523,9 +523,10 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
         {layout.showArtwork && <WelcomeArtwork compact={layout.compact}/>}
       </View>
     </ScrollView>}
-    {screen === 'server-setup' && <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+    {screen === 'server-setup' && <BrowsePane pinned={layout.pinSetupHeader} pageStart={setupStep} toolbarID="setup-toolbar" toolbar={<>
       <Text testID="server-setup-heading" style={styles.heading}>{copy.setupTitle}</Text>
       <Text testID={`setup-step-${setupStep}`} style={styles.eyebrow}>{copy.setupStep} {setupStep}/2 · {setupStep === 1 ? copy.server : copy.key}</Text>
+    </>}>
       {!liveEnabled && <Text testID="setup-offline-note" style={styles.muted}>{copy.setupOffline}</Text>}
       <View style={styles.setupCard}>
         {setupStep === 1 ? <>
@@ -554,6 +555,10 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
         </> : <>
           <Text style={styles.body}>{copy.setupKeyHelp}</Text>
           <Text style={styles.muted}>{copy.setupPermissions}</Text>
+          <View testID="setup-permissions" style={styles.permissionList}>
+            {SETUP_READ_PERMISSIONS.map(permission => <Text key={permission} testID={`setup-permission-${permission}`}
+              style={styles.permissionLabel}>{permission}</Text>)}
+          </View>
           <Text style={styles.muted}>{copy.setupKeyPrivacy}</Text>
           {liveEnabled ? <>
             <TextInput testID="setup-key-input" accessibilityLabel={copy.key} autoCapitalize="none" autoCorrect={false}
@@ -571,7 +576,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
           </View>
         </>}
       </View>
-    </ScrollView>}
+    </BrowsePane>}
     {screen === 'albums' && <BrowsePane pinned={layout.pinBrowseControls} pageStart={albumRange.start} toolbarID="album-toolbar" toolbar={<>
       <Text testID="library-heading" style={styles.heading}>{copy.library}</Text>
       <View style={gridLayout}>
@@ -730,6 +735,9 @@ const styles = StyleSheet.create({
   welcomeIntro: {fontSize: 19, lineHeight: 26, color: colors.muted},
   welcomeActions: {flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 6},
   setupCard: {backgroundColor: colors.surface, borderRadius: 16, borderWidth: 1, borderColor: colors.border, padding: 18, marginVertical: 8, gap: 8},
+  permissionList: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
+  permissionLabel: {color: colors.accent, fontSize: 16, fontWeight: '600',
+    backgroundColor: colors.accentSurface, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 5},
   input: {color: colors.text, fontSize: 22, backgroundColor: colors.elevated, padding: 16, marginBottom: 12, borderRadius: 8},
   button: {backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 3, borderRadius: 12,
     paddingHorizontal: 12, paddingVertical: 9, minHeight: 42, justifyContent: 'center'},

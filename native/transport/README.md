@@ -5729,3 +5729,55 @@ renderer privacy, bounded memory and physical-device
 validation. No cache-specific blocked investigation,
 native module, server, trust policy or production default
 change in this step.
+
+### Renderer retention: support-ready source-only reproduction
+
+Consolidated the seven independently verified synthetic
+controls into an English technical report in
+docs/VEGA_RENDERER_SUPPORT.md. The primary reproducer uses
+only the matched packaged-image controls, not transport
+or native ownership code. It distinguishes retention from
+a proven leak, includes raw memory values and confounders,
+and asks Vega engineering for documented profiling and
+image lifetime guidance. The official Vega 2.0 Memory
+Monitor and developer-community reporting guidance were
+consulted on 2026-12-04.
+
+tests/export_vega_renderer_repro.py validates all seven
+original runs before exporting an allowlisted ZIP with
+the report, exact renderer-only TSX, standalone generator,
+numeric phase summaries, GPL license and SHA256SUMS.
+It does not include raw device logs, PIDs, host paths,
+private media, server data, CA material, credentials or
+app packages. The standalone generator is checked byte
+for byte against the original generator (96 files and
+static require references). Both source files used for
+the original packaged renderer builds match the exported
+TSX. Two export regression tests, five comparison tests
+and two asset tests passed; the exporter regression tests
+are registered in core CI. The initial empty fixture test
+writer emitted an extra newline; the writer was corrected
+and the tests passed without relaxing fixture validation.
+
+A clean build check was performed from the extracted
+source-only draft, using official helloWorld generation
+with separate com.example.vegaimagerepeated and
+com.example.vegaimagedistinct identities, the same Metro
+configuration (useWatchman=false), SDK 2.0.15159 and CLI
+1.4.10. Both SDK typechecks and all six release builds
+passed. VPT validation, fresh identity, exact 96 PNG
+names and bytes, and absence of custom native libraries
+and CA/key files were independently verified across
+aarch64, armv7 and x86_64. These fresh packages were not
+installed or run. They are not additional memory evidence.
+
+The final reviewed local attachment can be generated with
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 tests/export_vega_renderer_repro.py \
+  .vega-local .vega-local/vega-renderer-support-review.zip
+```
+No support case or forum post submitted; external
+publication requires review and authorization. No
+production or emulator state changed. Release/login
+gates remain closed. Physical hardware and remote CI
+remain unverified.

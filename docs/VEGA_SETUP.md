@@ -1286,3 +1286,52 @@ toolbar and scrolling/focus behavior, the original offline
 regression and German layout on the verified TV simulator.
 No production login, trust change, native library change,
 new memory measurement or hardware verification.
+
+### Persistent browse navigation: runtime and German visual verification
+
+With explicit user approval, the candidate and previous
+ARM64 rollback package hashes were checked, VPT validation
+passed, and the new build was installed using the serial-
+bound official CLI. The first Appium scenario failed because
+its focus helper required the offscreen last album card to
+be visible before scrolling. The remote sequence was changed
+to inject directional keys first, then assert the focus
+target. The second run selected Deutsch in the app settings,
+captured the German welcome and settings views, reached the
+last album tile and captured the fixed toolbar. It failed
+when a single Up from the first row did not yet transfer
+focus to the category row after scrolling. A subsequent
+manual Up did reach the category row. The test allows one
+additional Up to account for that scroll transition. The
+photo load-more route similarly allows an additional Up.
+No application source or binary was changed after installation.
+
+Manual, device-bound remote input verified both album pages,
+opening album 13 and focus return, the first photo page
+scrolled to the bottom, loading the remaining six photos,
+opening photo 13, focus return and switching back to page 1.
+The actual fixed toolbars stayed visible while the grids
+scrolled. All ten German screenshots were visually inspected;
+the welcome, settings, category labels, pagination labels,
+slideshow controls and viewer fit the tested viewport.
+Synthetic filenames remain English by design. The reviewed
+captures at .vega-local/pinned-browse-de-reviewed are from the
+verified Vega host window, cropped to 1512x760 including the
+virtual remote; their SHA256SUMS.txt passed. The English
+album-bottom capture also confirms the fixed toolbar.
+Temporary host-capture code was removed. The local language
+preference was deliberately set to German for this test.
+
+The corrected automated pinned-browse scenario completed
+with exit zero in 65.38 seconds (including test setup).
+The last tile of each first page, toolbar visibility in
+the accessibility tree, forward/back pagination, image
+readiness and return-focus assertions passed. The initial
+Appium health request failed before startup; retry succeeded.
+No new app installation was required for the reruns.
+The new app remains installed and VISIBLE. No test server
+or scoped memory fixture mapping remains. The previous
+extended-demo build is retained for rollback. This step
+does not repeat the separate full slideshow/video regression,
+measure renderer retention, verify all German screens or
+test physical hardware. Live connection gates are unchanged.

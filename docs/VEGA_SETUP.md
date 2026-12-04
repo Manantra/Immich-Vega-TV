@@ -1230,3 +1230,59 @@ The original design rollback package is intact. No
 further app installation, memory profiling, legacy full
 offline regression, video playback, real-server login,
 physical device or remote CI test in this step.
+
+## Persistent album and photo navigation (2026-12-04)
+
+The new BrowsePane uses ordinary React Native flex layout:
+at TV viewport widths >= 900 and heights >= 480 logical
+units, the library/category/album controls and the photo
+heading, loaded count, slideshow and pagination controls
+remain outside the scrolling tile area. The existing
+page buttons and their accessibility IDs are retained.
+At smaller viewports the entire content scrolls instead,
+so a large toolbar cannot occupy the whole screen.
+The scroll region is keyed by page start to reset an old
+page's scroll position when switching pages. Focus intent,
+page size (12), gallery request ownership, image quality,
+connection gates and synthetic fixtures remain unchanged.
+The fixed area reduces space for visible tile rows; it
+does not eliminate the need to scroll or establish a
+memory improvement.
+
+All 198 TypeScript tests passed, including a new layout
+threshold test. Python scenario syntax, serial admission
+regression and actual read-only emulator preflight passed.
+The new pinned-browse Appium scenario exercises the last
+tile of each full first page and checks the accessibility
+of the toolbar and page controls before returning and
+repeating the existing pagination/return-focus assertions.
+Its D-pad routes, actual viewport behavior and visible
+toolbar position are not yet runtime-verified. Accessibility
+checks alone do not prove that controls are on screen;
+inspect actual host-window captures at the bottom of both
+grids. Previously observed Appium screenshot staleness
+still applies.
+
+Official SDK-generated candidate:
+.vega-local/ImmichVegaTV-pinned-browse
+SDK typecheck, release build and strict VPT validation
+passed for all three architectures. Source copies matched;
+VPT unpack confirmed byte-identical manifest, native
+transport, public CA and bundled video, plus unchanged
+component identity compared with the extended-demo build.
+
+Candidate package SHA-256:
+- aarch64: c476a6e663de5ae573d9fdaeed413adc285ea32696599ba50f69cbcde3b4e8fa
+- armv7: fcc7e17342f2beeee274bd989bd96ba4577909d539d77232bb102764ebadd92c
+- x86_64: 2db45270e06a3e5b6a7d77c81325e8142d5f11f47f69aac1bb0646caacc51e16
+
+Existing extended-demo rollback ARM64 SHA-256:
+39459ceef5596668b85c894949604d0f88940a885b691a63b41f11e99a9e565e.
+The installed app remained VISIBLE with unchanged process
+2384429. No replacement or remote input performed.
+Separate approval for replacement and possible loss of local
+settings is needed. After approval, validate the fixed
+toolbar and scrolling/focus behavior, the original offline
+regression and German layout on the verified TV simulator.
+No production login, trust change, native library change,
+new memory measurement or hardware verification.

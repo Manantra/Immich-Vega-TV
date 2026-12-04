@@ -242,15 +242,26 @@ def run(driver):
         visible("login-disabled-note")
     visible("open-demo", enabled=True)
     screenshot(driver, "01-start")
-    if scenario == "extended-demo":
+    if scenario in ("extended-demo", "pinned-browse"):
         click("open-extended-demo", (106, 108))
     else:
         click("open-demo")
     visible("library-heading")
     print("PASS: opened offline library via remote select", flush=True)
     screenshot(driver, "02-library")
-    if scenario == "extended-demo":
+    if scenario in ("extended-demo", "pinned-browse"):
         visible("album-card-0")
+        if scenario == "pinned-browse":
+            # Focus the last card of the full album page, verify toolbar
+            # accessibility while scrolled, then return to the first card.
+            visible("album-toolbar")
+            focus("album-card-0", (108,))
+            focus("album-card-11", (108, 108, 106, 106, 106))
+            visible("album-next-page", enabled=True)
+            visible("album-page-position")
+            screenshot(driver, "pinned-albums-bottom")
+            focus("album-card-0", (105, 105, 105, 103, 103))
+            focus("open-timeline", (103,))
         # Page controls sit above the card grid. These D-pad routes are
         # deliberately checked by the emulator, not coordinate clicks.
         click("album-next-page", (106, 106, 106, 108))
@@ -267,6 +278,13 @@ def run(driver):
         click("album-card-0")
         visible("gallery-heading")
         focus("photo-card-0")
+        if scenario == "pinned-browse":
+            visible("photo-toolbar")
+            focus("photo-card-11", (108, 108, 106, 106, 106))
+            visible("load-more-photos", enabled=True)
+            visible("photo-page-position")
+            screenshot(driver, "pinned-photos-bottom")
+            focus("photo-card-0", (105, 105, 105, 103, 103))
         click("load-more-photos", (103, 105, 106))
         visible("photo-card-12")
         focus("photo-card-12")

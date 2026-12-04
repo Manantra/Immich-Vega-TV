@@ -23,5 +23,9 @@ export function tvLayout(width: number, height: number) {
   const gap = compact ? 10 : 14;
   const columns = w < 720 ? 2 : 4;
   const tileWidth = Math.floor((w - 2*gutter - (columns-1)*gap) / columns);
-  return {compact, gutter, gap, columns, tileWidth, showArtwork: w >= 900 && h >= 450};
+  // Keep the toolbar outside the scrolling region at normal TV sizes.
+  // Very small windows retain the fully scrolling layout so controls cannot
+  // consume the entire viewport.
+  const pinBrowseControls = w >= 900 && h >= 480;
+  return {compact, gutter, gap, columns, tileWidth, showArtwork: w >= 900 && h >= 450, pinBrowseControls};
 }

@@ -61,6 +61,22 @@ function PhotoCard({photo, uri, label, first, onPress, date, disabled, testID, w
   </Action>;
 }
 
+// Use ordinary flex layout rather than a platform-specific sticky header.
+// Remount only the scrolling region on a page change, not the toolbar;
+// this avoids carrying the previous page's bottom scroll offset forward.
+function BrowsePane({pinned, pageStart, toolbarID, toolbar, children}: {
+  pinned: boolean; pageStart: number; toolbarID: string; toolbar: React.ReactNode; children: React.ReactNode;
+}) {
+  const header = <View testID={toolbarID} style={pinned && styles.browseToolbar}>{toolbar}</View>;
+  return <View style={styles.browsePane}>
+    {pinned && header}
+    <ScrollView key={pageStart} style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+      {!pinned && header}
+      {children}
+    </ScrollView>
+  </View>;
+}
+
 export default function ImmichApp({openNative}: {openNative?: OpenNativeConnection} = {}) {
   const liveEnabled = LIVE_CONNECTIONS_ENABLED && !!openNative;
   const {width, height} = useWindowDimensions();
@@ -423,7 +439,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
         <Action label={copy.connect} onPress={() => connect()} disabled={busy || !server.trim() || !key.trim()}/>
       </>}
     </ScrollView>}
-    {screen === 'albums' && <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+    {screen === 'albums' && <BrowsePane pinned={layout.pinBrowseControls} pageStart={albumRange.start} toolbarID="album-toolbar" toolbar={<>
       <Text testID="library-heading" style={styles.heading}>{copy.library}</Text>
       <View style={gridLayout}>
         <Action testID="open-timeline" variant="category" width={layout.tileWidth} detail={copy.timelineDetail} label={copy.timeline} first={libraryTarget === "open-timeline"} onPress={() => openGallery({kind: 'timeline'})} disabled={busy}/>
@@ -441,6 +457,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
           {albumRange.end < albums.length && <Action testID="album-next-page" label={copy.nextPage} onPress={() => changeAlbumPage(1)} disabled={busy}/>}
         </View>
       </View>
+    </>}>
       {!albums.length && <Text style={styles.body}>{copy.noAlbums}</Text>}
       <View style={gridLayout}>
         {albums.slice(albumRange.start, albumRange.end).map((a,i) => <Action key={a.id} testID={`album-card-${albumRange.start+i}`} first={libraryTarget === `album-card-${albumRange.start+i}`} tile width={layout.tileWidth} label={albumName(a)}
@@ -454,7 +471,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
           <Text style={styles.muted}>{a.assetCount} · {copy.mediaCount}</Text>
         </Action>)}
       </View>
-    </ScrollView>}
+    </BrowsePane>}
     {screen === 'videos' && <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
       <Text testID="videos-heading" style={styles.heading}>{copy.videos}</Text>
       <Text style={styles.muted}>{copy.page} {videoPage}</Text>
@@ -487,10 +504,10 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
         {peopleNext !== null && <Action label={copy.nextPage} onPress={() => openPeople(peopleNext)} disabled={busy}/>}
       </View>
     </ScrollView>}
-    {screen === 'photos' && <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+    {screen === 'photos' && <BrowsePane pinned={layout.pinBrowseControls} pageStart={range.start} toolbarID="photo-toolbar" toolbar={<>
       <View style={styles.sectionBar}>
         <Text testID="gallery-heading" style={[styles.heading, styles.sectionTitle]} numberOfLines={1}>{galleryTitle}</Text>
-        <Text style={styles.muted}>{copy.photoCount}: {photos.length}{photoPosition.total > 0 ? ' · ' + (nextPage !== null ? copy.loadedPage : copy.page) + ' ' + photoPosition.current + '/' + photoPosition.total : ''}</Text>
+        <Text testID="photo-page-position" style={styles.muted}>{copy.photoCount}: {photos.length}{photoPosition.total > 0 ? ' · ' + (nextPage !== null ? copy.loadedPage : copy.page) + ' ' + photoPosition.current + '/' + photoPosition.total : ''}</Text>
       </View>
       {photos.length > 0 && <View style={styles.controls}>
         <Action testID="start-slideshow" variant="primary" label={copy.slideshow} onPress={() => openPhoto(range.start, true)} disabled={busy || !isForeground || photos.length < 2}/>
@@ -498,19 +515,20 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
           onPress={cycleSeconds} disabled={!preferencesReady}/>
       </View>}
       {nextPage !== null && photos.length > 0 && <Text style={styles.muted}>{copy.slideshowLoadedOnly}</Text>}
-      {/* Pagination stays above the grid: remote users must not hunt below the fold. */}
+      {/* On a TV the toolbar remains visible while only the tiles scroll. */}
       {(range.start > 0 || range.end < photos.length || nextPage !== null) && <View style={styles.controls}>
         {range.start > 0 && <Action testID="photo-previous-page" label={copy.previousPage} onPress={() => changePhotoPage(-1)} disabled={busy}/>}
         {range.end < photos.length && <Action testID="photo-next-page" label={copy.nextPage} onPress={() => changePhotoPage(1)} disabled={busy}/>}
         {nextPage !== null && <Action testID="load-more-photos" label={copy.loadMore} onPress={loadMore} disabled={busy}/>}
       </View>}
+    </>}>
       {!photos.length && <Text style={styles.body}>{copy.empty}</Text>}
       <View style={gridLayout}>
         {photos.slice(range.start, range.end).map((p, i) => <PhotoCard key={p.id} testID={`photo-card-${range.start+i}`} photo={p} uri={thumbs[p.id]} width={layout.tileWidth}
           label={copy.unavailable} disabled={busy} date={dateLabel(p)} first={range.start + i === index || (i === 0 && (index < range.start || index >= range.end))}
           onPress={() => openPhoto(range.start + i)}/>)}
       </View>
-    </ScrollView>}
+    </BrowsePane>}
     {screen === 'preview' && photo && session.current && <View testID={ready ? "viewer-image-ready" : "viewer-image-pending"} style={styles.viewer}>
       <View style={styles.photoStage}><PhotoViewer key={photo.id+":"+viewerQuality} source={session.current.client} photoId={photo.id} copy={copy} quality={viewerQuality}
         onReady={() => setReady(true)} onFailed={() => {setReady(false); setPlaying(false);}}/></View>
@@ -583,6 +601,8 @@ const styles = StyleSheet.create({
   thumbnail: {aspectRatio: 16 / 9, backgroundColor: colors.imageWell, borderRadius: 8, overflow: 'hidden',
     alignItems: 'center', justifyContent: 'center', marginBottom: 5},
   thumbImage: {width: '100%', height: '100%'},
+  browsePane: {flex: 1, minHeight: 0},
+  browseToolbar: {flexShrink: 0, borderBottomWidth: 1, borderBottomColor: colors.border, paddingBottom: 4},
   scroll: {flex: 1},
   scrollContent: {paddingBottom: 14},
   sectionBar: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8},

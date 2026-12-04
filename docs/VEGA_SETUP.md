@@ -1090,3 +1090,82 @@ fixture mapping on port 18786. The design remains installed.
 Only emulator-5554 was targeted; preference retention was
 not independently measured. No new memory, video playback,
 real server, physical-device or remote CI verification.
+
+## Extended synthetic offline demo (2026-12-04)
+
+A separate welcome-screen action ("Extended demo" /
+"Erweiterte Demo") opens a larger, finite, entirely
+synthetic in-process fixture. The original three-photo
+offline demo and its test contracts are unchanged.
+The extended demo has 18 original geometric motifs
+(mountains, coasts and architectural silhouettes), with
+13 named, localized albums. Albums intentionally overlap
+to exercise navigation without adding duplicate image
+content. The first album contains all 18 photos; the
+timeline and first album expose 12 results plus six on
+the second server-style page. Favorites contain six
+photos. People and the local video retain the existing
+small synthetic fixtures (person galleries use the
+original synthetic photo identities).
+
+The deterministic Python standard-library generator
+scripts/generate-extended-demo.py creates a checked-in
+126777-byte TypeScript table containing 36 compressed PNG
+variants, not private or server content. It does not
+download images or need a runtime image encoder. Each
+motif has separate thumbnail and preview bytes:
+- landscape: 320x180 / 960x540;
+- portrait: 180x320 / 540x960;
+- square: 240x240 / 720x720.
+
+There is no mutable image cache or new native dependency.
+The fixed encoded synthetic table is bundled with the app;
+its strings occupy memory when loaded. Individual response
+bytes are decoded on demand, through the existing read-only
+ImmichClient path. The original tiny demo remains the
+preferred startup action. Image request and page bounds,
+quality choices, connection policy, live-login gate and
+private-video gate remain unchanged. Actual renderer memory
+is unmeasured for the expanded fixture; it is not a
+long-term stability or real-server test.
+
+Validation: local generator --check matched the checked-in
+source. All 197 TypeScript tests passed, including four new
+extended-fixture tests covering localized identities,
+overlapping albums, 12+6 photo pagination, favorites,
+all 36 PNG headers/chunk CRCs/inflated pixel sizes and
+distinct hashes, bounded encoded sizes, explicit economy
+quality, rejected foreign origin/wrong key/unknown image/
+unsupported size and pre-aborted input, and legacy demo/
+people/video compatibility. Python UI scenario syntax,
+serial admission regression and actual read-only emulator
+preflight passed. The new extended-demo Appium scenario
+is prepared to test second-page album and photo focus,
+load-more and return navigation. Its directional routes
+and actual large-grid rendering have not been tested.
+
+The official SDK-generated candidate is built at
+.vega-local/ImmichVegaTV-extended-demo. SDK typecheck,
+release builds and strict VPT validation passed for
+all three architectures. Source-copy comparison and VPT
+unpack confirmed unchanged component identity, manifest,
+native transport library, CA and bundled video, compared
+with the installed design build.
+
+Candidate package SHA-256:
+- aarch64: 39459ceef5596668b85c894949604d0f88940a885b691a63b41f11e99a9e565e
+- armv7: 9ecdb46f48ddfddb82b161d658307a0c581d76067b63e515eb67b99660bf3803
+- x86_64: 11c1f28cc8c53aef5952a7a74cf4c958924e56738cf3316e2ed0bb8ee28b73e7
+
+The installed design build remains VISIBLE; its verified
+ARM64 rollback hash is
+369be2ace24452b52399c0a23b400b7d076a3f8dd4c1f3ba4269e739242ca7ad.
+No replacement, app restart, remote input or diagnostic
+runtime test was performed. Separate approval is required
+before replacing the installed main app (possible local
+preference loss). Run the extended-demo and original full
+offline scenarios only on the verified simulated TV, and
+visually check loaded pages, portrait/square preview,
+German layout, and any focus or renderer failures. Do not
+treat the larger fixture as a resolution or memory guarantee.
+Remote CI, physical hardware and real login remain unverified.

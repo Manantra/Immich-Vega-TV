@@ -10,6 +10,7 @@ import type {Album, Photo, Person, VideoAsset} from './immich/client';
 import {ConnectionSlot} from './immich/connectionSlot';
 import type {ConnectionHandle} from './immich/connectionSlot';
 import {demoFetch, DEMO_VIDEO_ID} from './immich/demo';
+import {extendedDemoFetch, extendedAlbumName} from './immich/extendedDemo';
 import VideoScreen from './ui/VideoScreen';
 import PhotoViewer from './ui/PhotoViewer';
 import {demoVideoSource} from './ui/video';
@@ -27,7 +28,7 @@ type Screen = 'setup' | 'albums' | 'photos' | 'preview' | 'settings' | 'people' 
 const preferenceStore = createPreferenceStore(AsyncStorage);
 type Copy = typeof strings.en;
 type GallerySource = {kind: 'album'; album: Album} | {kind: 'person'; person: Person} | {kind: 'timeline' | 'favorites'};
-type Session = {client: ImmichClient; major: number; demo: boolean};
+type Session = {client: ImmichClient; major: number; demo: boolean; extendedDemo: boolean};
 export type OpenNativeConnection = (server: string, key: string) => {client: ImmichClient; close: () => void};
 
 function Action({label, onPress, disabled = false, first = false, children, tile = false, testID, width, variant = "default", detail, selected}: {
@@ -276,12 +277,12 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     connections.clear();
   }, [connections]);
 
-  const connect = (demo = false) => run(async active => {
+  const connect = (demo = false, extendedDemo = false) => run(async active => {
     if (!demo && (!liveEnabled || !openNative)) throw new ImmichError('unsupported');
     connections.clear();
     setKey('');
     const connection = demo
-      ? {client: new ImmichClient('https://demo.invalid', 'demo-only', demoFetch), close: () => {}}
+      ? {client: new ImmichClient('https://demo.invalid', 'demo-only', extendedDemo ? extendedDemoFetch : demoFetch), close: () => {}}
       : openNative!(server, key);
     const handle: ConnectionHandle = {demo, close: connection.close};
     connections.replace(handle);
@@ -291,7 +292,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       if (!active() || !connections.owns(handle)) return;
       const items = await connection.client.albums();
       if (!active() || !connections.owns(handle)) return;
-      session.current = {client: connection.client, major, demo};
+      session.current = {client: connection.client, major, demo, extendedDemo: demo && extendedDemo};
       setAlbums(items); setAlbumPage(0); setLibraryFocus('open-timeline'); setPersonFocus(null); setScreen('albums');
       established = true;
     } finally {
@@ -352,7 +353,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     const next = stepPhoto(index, photos.length, delta);
     if (next >= 0 && next !== index) {setReady(false); setIndex(next);}
   };
-  const albumName = (a: Album) => session.current?.demo ? copy.demoAlbum : a.albumName;
+  const albumName = (a: Album) => session.current?.extendedDemo ? extendedAlbumName(a.id,language) ?? a.albumName : session.current?.demo ? copy.demoAlbum : a.albumName;
   const personName = (person: Person) => person.name.trim() || copy.unnamed;
   const galleryTitle = selected?.kind === 'album' ? albumName(selected.album) : selected?.kind === 'person' ? personName(selected.person) : selected?.kind === 'favorites' ? copy.favorites : copy.timeline;
   const dateLabel = (p: Photo) => p.takenAt ? p.takenAt.slice(0,10) : copy.dateUnknown;
@@ -405,6 +406,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
           <Text style={styles.welcomeIntro}>{copy.intro}</Text>
           <View style={styles.welcomeActions}>
             <Action testID="open-demo" variant="primary" label={copy.demo} first onPress={() => connect(true)} disabled={busy}/>
+            <Action testID="open-extended-demo" label={copy.extendedDemo} onPress={() => connect(true,true)} disabled={busy}/>
           </View>
           {!liveEnabled && <Text testID="login-disabled-note" style={styles.muted}>{copy.disabled}</Text>}
         </View>
@@ -562,7 +564,7 @@ const styles = StyleSheet.create({
   welcomeTitle: {fontSize: 48, lineHeight: 55, color: colors.text, fontWeight: '700'},
   welcomeTitleCompact: {fontSize: 36, lineHeight: 43},
   welcomeIntro: {fontSize: 19, lineHeight: 26, color: colors.muted},
-  welcomeActions: {flexDirection: 'row', flexWrap: 'wrap', marginTop: 6},
+  welcomeActions: {flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 6},
   input: {color: colors.text, fontSize: 22, backgroundColor: colors.elevated, padding: 16, marginBottom: 12, borderRadius: 8},
   button: {backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 3, borderRadius: 12,
     paddingHorizontal: 12, paddingVertical: 9, minHeight: 42, justifyContent: 'center'},

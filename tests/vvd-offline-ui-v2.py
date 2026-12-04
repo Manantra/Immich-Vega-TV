@@ -235,22 +235,29 @@ def run(driver):
         print("PASS scoped navigation closed same process", flush=True)
         return
 
-    # Fresh installation; the demo button has preferred TV focus.
+    # The demo button has preferred TV focus.
+    scenario = os.environ.get("IMMICH_UI_SCENARIO", "full")
+    if scenario == "tv-design":
+        visible("welcome-title")
+        visible("login-disabled-note")
     visible("open-demo", enabled=True)
     screenshot(driver, "01-start")
     click("open-demo")
     visible("library-heading")
     print("PASS: opened offline library via remote select", flush=True)
     screenshot(driver, "02-library")
-    scenario = os.environ.get("IMMICH_UI_SCENARIO", "full")
-    if scenario == "browse-focus":
+    if scenario in ("browse-focus", "tv-design"):
         # Verify preferred focus without injecting a corrective direction on return.
         visible("album-page-position")
         click("open-favorites", (106,))
         visible("gallery-heading")
+        if scenario == "tv-design":
+            screenshot(driver, "03-design-gallery")
         click("photo-card-1", (106,))
         visible("viewer-position-2")
         visible("viewer-image-ready")
+        if scenario == "tv-design":
+            screenshot(driver, "04-design-viewer")
         key(158)
         visible("gallery-heading")
         focus("photo-card-1")

@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {createPreferenceStore, DEFAULT_PREFERENCES} from './ui/preferences';
 import type {Preferences} from './ui/preferences';
 import {useKeplerAppStateManager} from '@amazon-devices/react-native-kepler';
-import {ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
+import {ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View} from 'react-native';
 import {ImmichClient, ImmichError} from './immich/client';
 import type {Album, Photo, Person, VideoAsset} from './immich/client';
 import {ConnectionSlot} from './immich/connectionSlot';
@@ -18,6 +18,8 @@ import {adjacentLoadedPage, libraryFocusTarget, loadedPagePosition, preferredCar
 import type {LibraryFocus} from './ui/browseFocus';
 import {strings} from './ui/strings';
 import type {Language} from './ui/strings';
+import {tvColors as colors, tvLayout} from './ui/tvTheme';
+import WelcomeArtwork from './ui/WelcomeArtwork';
 
 // Release gate: keep disabled until actual Immich and lifecycle tests pass.
 const LIVE_CONNECTIONS_ENABLED = false;
@@ -28,23 +30,27 @@ type GallerySource = {kind: 'album'; album: Album} | {kind: 'person'; person: Pe
 type Session = {client: ImmichClient; major: number; demo: boolean};
 export type OpenNativeConnection = (server: string, key: string) => {client: ImmichClient; close: () => void};
 
-function Action({label, onPress, disabled = false, first = false, children, tile = false, testID}: {
+function Action({label, onPress, disabled = false, first = false, children, tile = false, testID, width, variant = "default", detail, selected}: {
   label: string; onPress: () => void; disabled?: boolean; first?: boolean;
-  children?: React.ReactNode; tile?: boolean; testID?: string;
+  children?: React.ReactNode; tile?: boolean; testID?: string; width?: number;
+  variant?: "default" | "primary" | "category"; detail?: string; selected?: boolean;
 }) {
   const [focused, setFocused] = useState(false);
-  return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} disabled={disabled}
+  return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled, ...(selected !== undefined ? {selected} : {})}} disabled={disabled}
     onPress={onPress} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-    hasTVPreferredFocus={first} style={[styles.button, tile && styles.tile, focused && styles.focus, disabled && styles.disabled]}>
-    {children}<Text numberOfLines={2} style={styles.buttonText}>{label}</Text>
+    hasTVPreferredFocus={first && !disabled} style={[styles.button, tile && styles.tile,
+      variant === 'primary' && styles.primaryButton, variant === 'category' && styles.categoryButton,
+      width !== undefined && {width}, selected && styles.selectedButton, focused && styles.focus, disabled && styles.disabled]}>
+    {children}<Text numberOfLines={2} style={[styles.buttonText, tile && styles.tileText, variant === 'category' && styles.categoryTitle]}>{label}</Text>
+    {!!detail && <Text numberOfLines={2} style={styles.categoryDetail}>{detail}</Text>}
   </Pressable>;
 }
 
-function PhotoCard({photo, uri, label, first, onPress, date, disabled, testID}: {
-  photo: Photo; uri?: string | null; label: string; first: boolean; onPress: () => void; date?: string; disabled?: boolean; testID?: string;
+function PhotoCard({photo, uri, label, first, onPress, date, disabled, testID, width}: {
+  photo: Photo; uri?: string | null; label: string; first: boolean; onPress: () => void; date?: string; disabled?: boolean; testID?: string; width: number;
 }) {
   const [failed, setFailed] = useState(false);
-  return <Action tile testID={testID} label={photo.originalFileName} first={first} onPress={onPress} disabled={disabled}>
+  return <Action tile width={width} testID={testID} label={photo.originalFileName} first={first} onPress={onPress} disabled={disabled}>
     <View style={styles.thumbnail}>
       {uri && !failed ? <Image source={{uri}} resizeMode="cover" style={styles.thumbImage}
         onError={() => setFailed(true)}/> : uri === undefined && !failed ?
@@ -56,6 +62,9 @@ function PhotoCard({photo, uri, label, first, onPress, date, disabled, testID}: 
 
 export default function ImmichApp({openNative}: {openNative?: OpenNativeConnection} = {}) {
   const liveEnabled = LIVE_CONNECTIONS_ENABLED && !!openNative;
+  const {width, height} = useWindowDimensions();
+  const layout = tvLayout(width, height);
+  const gridLayout = [styles.grid, {gap: layout.gap}];
   const [prefs, setPrefs] = useState<Preferences>(DEFAULT_PREFERENCES);
   const preferenceRef = useRef(prefs);
   const [preferencesReady, setPreferencesReady] = useState(false);
@@ -348,11 +357,14 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   const galleryTitle = selected?.kind === 'album' ? albumName(selected.album) : selected?.kind === 'person' ? personName(selected.person) : selected?.kind === 'favorites' ? copy.favorites : copy.timeline;
   const dateLabel = (p: Photo) => p.takenAt ? p.takenAt.slice(0,10) : copy.dateUnknown;
 
-  return <View style={styles.root}>
+  return <View style={[styles.root, {paddingHorizontal: layout.gutter}, layout.compact && styles.compactRoot]}>
     <View style={styles.header}>
-      <View>
-        <Text style={styles.title}>Immich Vega TV</Text>
-        {session.current?.demo && <Text style={styles.muted}>{copy.offline}</Text>}
+      <View style={styles.brand}>
+        <View accessible={false} style={styles.brandMark}><View style={styles.brandInset}/></View>
+        <View style={styles.brandText}>
+          <Text style={styles.title}>Immich Vega TV</Text>
+          {session.current?.demo && <Text style={styles.statusLabel}>{copy.offline}</Text>}
+        </View>
       </View>
       <View style={styles.controls}>
         {screen !== 'settings' && screen !== 'preview' && screen !== 'video' && <Action testID="open-settings" label={copy.settings} disabled={busy || !preferencesReady}
@@ -368,28 +380,36 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       <Text style={styles.heading}>{copy.settings}</Text>
       <Text style={styles.body}>{copy.language}</Text>
       <View style={styles.controls}>
-        <Action label={(language === 'de' ? '✓ ' : '') + 'Deutsch'} first onPress={() => setLanguage('de')}/>
-        <Action label={(language === 'en' ? '✓ ' : '') + 'English'} onPress={() => setLanguage('en')}/>
+        <Action label={(language === 'de' ? '✓ ' : '') + 'Deutsch'} selected={language === 'de'} first onPress={() => setLanguage('de')}/>
+        <Action label={(language === 'en' ? '✓ ' : '') + 'English'} selected={language === 'en'} onPress={() => setLanguage('en')}/>
       </View>
       <Text style={styles.body}>{copy.interval}</Text>
-      <View style={styles.controls}>{SLIDE_SECONDS.map(s => <Action key={s} label={(seconds === s ? '✓ ' : '') + s + ' ' + copy.seconds}
+      <View style={styles.controls}>{SLIDE_SECONDS.map(s => <Action key={s} label={(seconds === s ? '✓ ' : '') + s + ' ' + copy.seconds} selected={seconds === s}
         onPress={() => persist({...preferenceRef.current, seconds: s})}/>)}</View>
       <Text style={styles.body}>{copy.viewerQuality}</Text>
       <View style={styles.controls}>
-        <Action testID="quality-preview" label={(viewerQuality === 'preview' ? '✓ ' : '') + copy.qualityPreview}
+        <Action testID="quality-preview" selected={viewerQuality === 'preview'} label={(viewerQuality === 'preview' ? '✓ ' : '') + copy.qualityPreview}
           onPress={() => persist({...preferenceRef.current, viewerQuality:'preview'})}/>
-        <Action testID="quality-thumbnail" label={(viewerQuality === 'thumbnail' ? '✓ ' : '') + copy.qualityThumbnail}
+        <Action testID="quality-thumbnail" selected={viewerQuality === 'thumbnail'} label={(viewerQuality === 'thumbnail' ? '✓ ' : '') + copy.qualityThumbnail}
           onPress={() => persist({...preferenceRef.current, viewerQuality:'thumbnail'})}/>
       </View>
       <Text style={styles.muted}>{copy.qualityHelp}</Text>
       <Text style={styles.muted}>{copy.privacy}</Text>
       <Action label={copy.reset} onPress={() => persist({...DEFAULT_PREFERENCES}, true)}/>
     </ScrollView>}
-    {screen === 'setup' && <View style={styles.setup}>
-      <Text style={styles.hero}>{copy.welcome}</Text>
-      <Text style={styles.body}>{copy.intro}</Text>
-      <Action testID="open-demo" label={copy.demo} first onPress={() => connect(true)} disabled={busy}/>
-      {!liveEnabled && <Text style={styles.muted}>{copy.disabled}</Text>}
+    {screen === 'setup' && <ScrollView style={styles.scroll} contentContainerStyle={styles.setupContent}>
+      <View style={[styles.welcomePanel, layout.compact && styles.welcomeCompact]}>
+        <View style={styles.welcomeCopy}>
+          <Text style={styles.eyebrow}>{copy.welcomeTag}</Text>
+          <Text testID="welcome-title" style={[styles.welcomeTitle, layout.compact && styles.welcomeTitleCompact]}>{copy.welcome}</Text>
+          <Text style={styles.welcomeIntro}>{copy.intro}</Text>
+          <View style={styles.welcomeActions}>
+            <Action testID="open-demo" variant="primary" label={copy.demo} first onPress={() => connect(true)} disabled={busy}/>
+          </View>
+          {!liveEnabled && <Text testID="login-disabled-note" style={styles.muted}>{copy.disabled}</Text>}
+        </View>
+        {layout.showArtwork && <WelcomeArtwork compact={layout.compact}/>}
+      </View>
       {liveEnabled && <>
         <Text style={styles.body}>{copy.https}</Text>
         <TextInput accessibilityLabel={copy.server} autoCapitalize="none" autoCorrect={false}
@@ -400,14 +420,14 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
           value={key} onChangeText={setKey} editable={!busy} style={styles.input}/>
         <Action label={copy.connect} onPress={() => connect()} disabled={busy || !server.trim() || !key.trim()}/>
       </>}
-    </View>}
+    </ScrollView>}
     {screen === 'albums' && <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
       <Text testID="library-heading" style={styles.heading}>{copy.library}</Text>
-      <View style={styles.controls}>
-        <Action testID="open-timeline" label={copy.timeline} first={libraryTarget === "open-timeline"} onPress={() => openGallery({kind: 'timeline'})} disabled={busy}/>
-        <Action testID="open-favorites" label={copy.favorites} first={libraryTarget === "open-favorites"} onPress={() => openGallery({kind: 'favorites'})} disabled={busy}/>
-        <Action testID="open-people" label={copy.people} first={libraryTarget === "open-people"} onPress={() => openPeople()} disabled={busy}/>
-        <Action testID="open-videos" label={copy.videos} first={libraryTarget === "open-videos"} onPress={() => openVideos()} disabled={busy}/>
+      <View style={gridLayout}>
+        <Action testID="open-timeline" variant="category" width={layout.tileWidth} detail={copy.timelineDetail} label={copy.timeline} first={libraryTarget === "open-timeline"} onPress={() => openGallery({kind: 'timeline'})} disabled={busy}/>
+        <Action testID="open-favorites" variant="category" width={layout.tileWidth} detail={copy.favoritesDetail} label={copy.favorites} first={libraryTarget === "open-favorites"} onPress={() => openGallery({kind: 'favorites'})} disabled={busy}/>
+        <Action testID="open-people" variant="category" width={layout.tileWidth} detail={copy.peopleDetail} label={copy.people} first={libraryTarget === "open-people"} onPress={() => openPeople()} disabled={busy}/>
+        <Action testID="open-videos" variant="category" width={layout.tileWidth} detail={copy.videosDetail} label={copy.videos} first={libraryTarget === "open-videos"} onPress={() => openVideos()} disabled={busy}/>
       </View>
       <View style={styles.sectionBar}>
         <View style={styles.controls}>
@@ -420,8 +440,8 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
         </View>
       </View>
       {!albums.length && <Text style={styles.body}>{copy.noAlbums}</Text>}
-      <View style={styles.grid}>
-        {albums.slice(albumRange.start, albumRange.end).map((a,i) => <Action key={a.id} testID={`album-card-${albumRange.start+i}`} first={libraryTarget === `album-card-${albumRange.start+i}`} tile label={albumName(a)}
+      <View style={gridLayout}>
+        {albums.slice(albumRange.start, albumRange.end).map((a,i) => <Action key={a.id} testID={`album-card-${albumRange.start+i}`} first={libraryTarget === `album-card-${albumRange.start+i}`} tile width={layout.tileWidth} label={albumName(a)}
           onPress={() => openGallery({kind: 'album', album: a})} disabled={busy}>
           <View style={styles.thumbnail}>
             {covers[a.id] ? <Image source={{uri: covers[a.id]!}} resizeMode="cover" style={styles.thumbImage}
@@ -438,7 +458,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       <Text style={styles.muted}>{copy.page} {videoPage}</Text>
       {videoBlocked && <Text accessibilityRole="alert" style={styles.error}>{copy.videoBlocked}</Text>}
       {!videos.length && <Text style={styles.body}>{copy.noVideos}</Text>}
-      <View style={styles.grid}>{videos.map((v,i)=><Action key={v.id} testID={`video-card-${i}`} tile label={v.originalFileName}
+      <View style={gridLayout}>{videos.map((v,i)=><Action key={v.id} testID={`video-card-${i}`} tile width={layout.tileWidth} label={v.originalFileName}
         onPress={()=>openVideo(v)} first={i===0} disabled={busy}>
         <View style={styles.thumbnail}><Text style={styles.hero}>▶</Text>
           <Text style={styles.muted}>{v.duration ?? '—'}</Text></View>
@@ -453,7 +473,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       <Text testID="people-heading" style={styles.heading}>{copy.people}</Text>
       <Text style={styles.muted}>{copy.page} {peoplePage}</Text>
       {!people.length && <Text style={styles.body}>{copy.noPeople}</Text>}
-      <View style={styles.grid}>{people.map((p, i) => <Action key={p.id} testID={`person-card-${i}`} tile label={personName(p)} first={i === peopleTarget}
+      <View style={gridLayout}>{people.map((p, i) => <Action key={p.id} testID={`person-card-${i}`} tile width={layout.tileWidth} label={personName(p)} first={i === peopleTarget}
         onPress={() => openGallery({kind:'person', person:p})} disabled={busy}>
         <View style={styles.thumbnail}>{portraits[p.id] ? <Image source={{uri:portraits[p.id]!}} resizeMode="contain" style={styles.thumbImage}
           onError={() => setPortraits(previous => ({...previous,[p.id]:null}))}/> :
@@ -471,7 +491,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
         <Text style={styles.muted}>{copy.photoCount}: {photos.length}{photoPosition.total > 0 ? ' · ' + (nextPage !== null ? copy.loadedPage : copy.page) + ' ' + photoPosition.current + '/' + photoPosition.total : ''}</Text>
       </View>
       {photos.length > 0 && <View style={styles.controls}>
-        <Action testID="start-slideshow" label={copy.slideshow} onPress={() => openPhoto(range.start, true)} disabled={busy || !isForeground || photos.length < 2}/>
+        <Action testID="start-slideshow" variant="primary" label={copy.slideshow} onPress={() => openPhoto(range.start, true)} disabled={busy || !isForeground || photos.length < 2}/>
         <Action testID={`slide-duration-${seconds}`} label={copy.interval + ': ' + seconds + ' ' + copy.seconds}
           onPress={cycleSeconds} disabled={!preferencesReady}/>
       </View>}
@@ -483,22 +503,29 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
         {nextPage !== null && <Action testID="load-more-photos" label={copy.loadMore} onPress={loadMore} disabled={busy}/>}
       </View>}
       {!photos.length && <Text style={styles.body}>{copy.empty}</Text>}
-      <View style={styles.grid}>
-        {photos.slice(range.start, range.end).map((p, i) => <PhotoCard key={p.id} testID={`photo-card-${range.start+i}`} photo={p} uri={thumbs[p.id]}
+      <View style={gridLayout}>
+        {photos.slice(range.start, range.end).map((p, i) => <PhotoCard key={p.id} testID={`photo-card-${range.start+i}`} photo={p} uri={thumbs[p.id]} width={layout.tileWidth}
           label={copy.unavailable} disabled={busy} date={dateLabel(p)} first={range.start + i === index || (i === 0 && (index < range.start || index >= range.end))}
           onPress={() => openPhoto(range.start + i)}/>)}
       </View>
     </ScrollView>}
     {screen === 'preview' && photo && session.current && <View testID={ready ? "viewer-image-ready" : "viewer-image-pending"} style={styles.viewer}>
-      <PhotoViewer key={photo.id+":"+viewerQuality} source={session.current.client} photoId={photo.id} copy={copy} quality={viewerQuality}
-        onReady={() => setReady(true)} onFailed={() => {setReady(false); setPlaying(false);}}/>
-      <Text testID={`viewer-position-${index+1}`} style={styles.body} numberOfLines={1}>{copy.photoPosition} {index + 1}/{photos.length} · {photo.originalFileName} · {copy.preview}</Text>
-      <Text testID={playing ? "slideshow-playing" : "slideshow-paused"} style={styles.muted}>
-        {playing ? copy.slideshowRunning : copy.slideshowStopped} · {seconds} {copy.seconds}
-      </Text>
+      <View style={styles.photoStage}><PhotoViewer key={photo.id+":"+viewerQuality} source={session.current.client} photoId={photo.id} copy={copy} quality={viewerQuality}
+        onReady={() => setReady(true)} onFailed={() => {setReady(false); setPlaying(false);}}/></View>
+      <View style={styles.viewerInfo}>
+        <View style={styles.viewerText}>
+          <Text testID={`viewer-position-${index+1}`} style={styles.viewerPosition} numberOfLines={1}>{copy.photoPosition} {index + 1}/{photos.length} · {photo.originalFileName}</Text>
+          <Text numberOfLines={1} style={styles.muted}>{galleryTitle} · {dateLabel(photo)}</Text>
+        </View>
+        <View style={[styles.stateBadge, playing && styles.stateBadgePlaying]}>
+          <Text testID={playing ? "slideshow-playing" : "slideshow-paused"} style={styles.stateText}>
+            {playing ? copy.slideshowRunning : copy.slideshowStopped} · {seconds} {copy.seconds}
+          </Text>
+        </View>
+      </View>
       <View style={styles.controls}>
         <Action testID="previous-photo" label={copy.previous} onPress={() => move(-1)} disabled={photos.length < 2}/>
-        <Action testID="slideshow-toggle" label={playing ? copy.pause : copy.resume}
+        <Action testID="slideshow-toggle" variant="primary" label={playing ? copy.pause : copy.resume}
           onPress={() => setPlaying(p => !p && foreground.current)} disabled={!isForeground || photos.length < 2 || (!playing && !ready)}/>
         {/* Prefer a control that is enabled even while the viewer image loads. */}
         <Action testID="next-photo" label={copy.next} first={photos.length > 1} onPress={() => move(1)} disabled={photos.length < 2}/>
@@ -509,29 +536,61 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
 }
 
 const styles = StyleSheet.create({
-  root: {flex: 1, backgroundColor: '#0d1320', paddingHorizontal: 40, paddingVertical: 20},
-  header: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8},
-  title: {fontSize: 28, color: '#ffffff', fontWeight: '700'},
-  hero: {fontSize: 38, fontWeight: '700', color: '#ffffff', marginBottom: 12},
-  heading: {fontSize: 24, color: '#ffffff', fontWeight: '600', marginVertical: 8},
-  body: {fontSize: 17, color: '#e2e8f0', marginVertical: 5},
-  muted: {fontSize: 15, color: '#b5c3d6', marginVertical: 3},
-  error: {fontSize: 18, color: '#fca5a5', marginVertical: 8},
-  setup: {maxWidth: 760, paddingVertical: 24},
-  input: {color: '#ffffff', fontSize: 22, backgroundColor: '#202c40', padding: 16, marginBottom: 12, borderRadius: 8},
-  button: {backgroundColor: '#233249', borderColor: 'transparent', borderWidth: 3, borderRadius: 10, padding: 8, marginBottom: 4},
-  focus: {borderColor: '#93c5fd', backgroundColor: '#334d70'},
+  root: {flex: 1, backgroundColor: colors.background, paddingVertical: 22},
+  compactRoot: {paddingVertical: 16},
+  header: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10,
+    borderBottomWidth: 1, borderBottomColor: colors.border, paddingBottom: 8},
+  brand: {flexDirection: 'row', alignItems: 'center', gap: 12, flexShrink: 1},
+  brandText: {flexShrink: 1},
+  brandMark: {width: 34, height: 34, borderRadius: 9, backgroundColor: colors.accentSurface,
+    borderWidth: 2, borderColor: colors.accent, justifyContent: 'center', alignItems: 'center'},
+  brandInset: {width: 16, height: 16, borderRadius: 4, borderWidth: 2, borderColor: colors.accent,
+    transform: [{rotate: '-12deg'}]},
+  title: {fontSize: 26, color: colors.text, fontWeight: '700'},
+  statusLabel: {color: colors.accent, fontSize: 15, fontWeight: '600'},
+  hero: {fontSize: 34, fontWeight: '700', color: colors.text, marginBottom: 8},
+  heading: {fontSize: 27, color: colors.text, fontWeight: '700', marginVertical: 7},
+  body: {fontSize: 18, color: colors.text, marginVertical: 4},
+  muted: {fontSize: 16, color: colors.muted, marginVertical: 3},
+  error: {fontSize: 18, color: colors.error, marginVertical: 8},
+  setupContent: {flexGrow: 1, justifyContent: 'center', paddingVertical: 14},
+  welcomePanel: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 28,
+    backgroundColor: colors.surface, borderRadius: 20, borderWidth: 1, borderColor: colors.border, padding: 34},
+  welcomeCompact: {padding: 22, gap: 18},
+  welcomeCopy: {flex: 1, minWidth: 0, gap: 9},
+  eyebrow: {fontSize: 16, letterSpacing: 1.4, color: colors.accent, fontWeight: '700'},
+  welcomeTitle: {fontSize: 48, lineHeight: 55, color: colors.text, fontWeight: '700'},
+  welcomeTitleCompact: {fontSize: 36, lineHeight: 43},
+  welcomeIntro: {fontSize: 19, lineHeight: 26, color: colors.muted},
+  welcomeActions: {flexDirection: 'row', flexWrap: 'wrap', marginTop: 6},
+  input: {color: colors.text, fontSize: 22, backgroundColor: colors.elevated, padding: 16, marginBottom: 12, borderRadius: 8},
+  button: {backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 3, borderRadius: 12,
+    paddingHorizontal: 12, paddingVertical: 9, minHeight: 42, justifyContent: 'center'},
+  primaryButton: {backgroundColor: colors.accentSurface, borderColor: '#507D77'},
+  selectedButton: {borderColor: colors.accent},
+  categoryButton: {minHeight: 78, justifyContent: 'center', padding: 12},
+  categoryTitle: {fontSize: 20},
+  categoryDetail: {fontSize: 15, color: colors.muted, marginTop: 4},
+  focus: {borderColor: colors.focus, backgroundColor: colors.focusSurface},
   disabled: {opacity: 0.5},
-  buttonText: {color: '#ffffff', fontSize: 17, fontWeight: '600'},
+  buttonText: {color: colors.text, fontSize: 18, fontWeight: '600'},
+  tileText: {fontSize: 18},
   controls: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginVertical: 4},
-  grid: {flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginVertical: 8},
-  tile: {width: '23.8%', minWidth: 144, padding: 6},
-  albumArt: {height: 128, borderRadius: 6, backgroundColor: '#304664', alignItems: 'center', justifyContent: 'center'},
-  thumbnail: {aspectRatio: 16 / 9, backgroundColor: '#182438', borderRadius: 6, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', marginBottom: 5},
+  grid: {flexDirection: 'row', flexWrap: 'wrap', marginVertical: 8},
+  tile: {padding: 6, justifyContent: 'flex-start'},
+  thumbnail: {aspectRatio: 16 / 9, backgroundColor: colors.imageWell, borderRadius: 8, overflow: 'hidden',
+    alignItems: 'center', justifyContent: 'center', marginBottom: 5},
   thumbImage: {width: '100%', height: '100%'},
   scroll: {flex: 1},
-  scrollContent: {paddingBottom: 12},
+  scrollContent: {paddingBottom: 14},
   sectionBar: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8},
   sectionTitle: {flexShrink: 1},
   viewer: {flex: 1, alignItems: 'center'},
+  photoStage: {flex: 1, minHeight: 100, width: '100%', backgroundColor: colors.imageWell, borderRadius: 10},
+  viewerInfo: {width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 6},
+  viewerText: {flex: 1, minWidth: 0},
+  viewerPosition: {fontSize: 19, fontWeight: '600', color: colors.text},
+  stateBadge: {backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8},
+  stateBadgePlaying: {backgroundColor: colors.accentSurface, borderColor: '#507D77'},
+  stateText: {fontSize: 16, color: colors.text},
 });

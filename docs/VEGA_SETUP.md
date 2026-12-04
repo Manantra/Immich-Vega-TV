@@ -970,3 +970,66 @@ The existing multi-page unit tests remain separate from
 the small demo fixture. This run did not repeat the video
 playback, renderer retention, background lifecycle or
 physical-device tests. No live login or release gate changed.
+
+## TV visual design candidate (2026-12-04)
+
+The new interface uses a dark, high-contrast palette with
+mint accents and a small shared TV layout system. The
+welcome page has a larger headline, a primary offline-demo
+action and original decorative geometric artwork made from
+React Native Views, not Image resources. The library uses
+four equally sized category cards with short localized
+descriptions. Album, photo, person and video tiles share
+a fitted grid with four columns at TV widths (two on
+narrow windows). The viewer uses a dark image stage, a
+separate position/title/date area and a slideshow-state
+badge. Settings expose selected state through accessibility
+state as well as a visual border and check mark.
+
+The previous navigation state, gallery page size (12),
+image request code, image quality choices and slideshow
+lifecycle are preserved. No new image file, image cache,
+native dependency, persisted setting or network request
+is added by the design. Geometry has changed, so decoded
+image memory and performance cannot be assumed identical.
+The live-login and private-video gates remain unchanged.
+
+Validation:
+- 193 TypeScript tests passed, including three new layout/
+  color-contrast tests. These check arithmetic grid fit,
+  four-column TV widths from 720 through 3840 logical
+  units, compact layout and contrast targets for text and
+  focus colors. They do not prove on-device legibility.
+- Python UI scenario syntax, existing serial-target
+  regression and actual read-only Vega simulator preflight
+  passed. The new tv-design scenario checks the welcome
+  title and login-disabled note, reuses all six focus
+  restoration checks and optionally captures the start,
+  library, gallery and viewer screenshots.
+- Fresh SDK-generated main candidate in
+  .vega-local/ImmichVegaTV-tv-design; SDK typecheck, release
+  builds and strict VPT validation passed for all three
+  architectures. Source files copied to the build match.
+  The reviewed direct dependency versions, packaged
+  manifest, native transport library, public CA and
+  synthetic video are identical to the installed browse
+  focus version. Stable package identity is preserved.
+
+Candidate SHA-256 values:
+
+- aarch64: 369be2ace24452b52399c0a23b400b7d076a3f8dd4c1f3ba4269e739242ca7ad
+- armv7: 5326f1e5cbbf0f2b34a85132b3d7e21f7b579124d4c35e448e5bf37f527641bf
+- x86_64: 9ca036845b117799ddd38f6c3c075d4ad5e97e8a42f12607a2f6600cb9b74b48
+
+The installed browse-focus candidate remains the rollback
+target (ARM64 SHA-256 cc5f7a5c8983cff22f598ad91f821b868717f867a168cf396a2add6ad39d6680).
+No installation of the design candidate or new UI runtime
+test has been performed. After explicit approval of the
+replacement and possible preference loss, run the bound
+tv-design and full scenarios. Keep screenshots restricted
+to synthetic offline data; if Appium screenshot capture
+hangs, separate visual capture from functional validation
+and report the limitation. Visually inspect both languages
+and safe-area/layout behavior on the TV emulator. Physical
+hardware, actual screenshot appearance, renderer retention,
+remote CI and release readiness are unverified.

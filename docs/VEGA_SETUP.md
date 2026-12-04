@@ -1682,3 +1682,55 @@ profile or real-device test performed. Obtain separate
 approval for candidate installation and test preference
 changes, collect bounded live package/lifecycle logs,
 and stop on any renewed ANR. Production login unchanged.
+
+### Controlled slideshow-options retest after simulator recovery
+
+With explicit approval, the unchanged slideshow-options
+candidate (5b97eac) was hash-checked and installed on the
+verified Vega TV simulator. The fullscreen rollback package
+hash also matched. The candidate remained VISIBLE after
+12 seconds with no LCM crash entries. Bounded live package
+logging was collected during each test; no package logs
+or images were uploaded externally.
+
+An initial attempt failed at settings discovery because
+the test selected the alternate option before either
+option had appeared. The application remained VISIBLE
+and its LCM crash history was empty. A real window capture
+confirmed the settings screen and default values. The test
+now waits for either valid option state before navigating.
+
+Three subsequent scenarios passed:
+- slideshow-options (71.32 seconds including setup):
+  shuffle on, repeat off, automatic fullscreen on and hint
+  on. Six ready images observed in order 1,3,5,4,2,6;
+  natural completion revealed controls. Replay, pause and
+  return to gallery passed. PID 8984 stayed VISIBLE at
+  every checked playback transition.
+- slideshow-options-repeat (46.54 seconds): all four
+  settings persisted across a fresh component start.
+  Repeat on and hint off, with shuffle and auto-fullscreen
+  still on. Direct fullscreen, absent hint, OK reveal,
+  positions 1-2-1, pause and return passed (PID 10240).
+- slideshow-options-default (47.96 seconds): restored
+  shuffle off, repeat on, automatic fullscreen off, hint
+  on; normal viewer sequential positions 1-2-3, pause
+  and return passed (PID 11357).
+
+Every successful run and final inspection showed an
+empty LCM crash history. Final component VISIBLE, Android
+emulator transport unchanged, no remaining Appium listener
+or scoped memory fixture mapping. 204/204 TypeScript tests
+passed. Retained the improved three UI scenarios with
+lifecycle checks; the temporary host-capture hook was
+replaced by the existing optional screenshot helper.
+The exact exercised temporary script and local diagnostic
+logs remain in .vega-local/slideshow-options-controlled.
+Ten actual reviewed 2320x1136 window captures, including
+the repeat-wrap return to the same image, are in its
+reviewed subdirectory with SHA256SUMS.txt. The underlying
+previous lifecycle timeout cause is still not established;
+no long-running memory, physical-device, production login
+or German fullscreen-option runtime verification was
+performed. The reviewed UI is English. No application
+source or package changes were needed for the retest.

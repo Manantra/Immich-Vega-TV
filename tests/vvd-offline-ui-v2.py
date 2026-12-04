@@ -241,86 +241,147 @@ def run(driver):
         visible("welcome-title")
         visible("login-disabled-note")
     visible("open-demo", enabled=True)
-    if scenario == "slideshow-options":
-        # Explicit test of local preferences, intended for a fresh demo
-        # installation with defaults. The real D-pad routes need validation.
-        click("open-settings", (103, 106))
-        click("shuffle-off", (108, 108))
-        visible("shuffle-on")
-        click("repeat-on", (106,))
-        visible("repeat-off")
-        click("auto-fullscreen-off", (106,))
-        visible("auto-fullscreen-on")
-        visible("fullscreen-hint-on")
+    if scenario in ("slideshow-options", "slideshow-options-repeat", "slideshow-options-default"):
+        def present(test_id):
+            try:
+                el=driver.find_element("UiSelector",json.dumps({"args":{"test_id":test_id}}))
+                return el.is_displayed()
+            except WebDriverException as error:
+                if "No element found using the selector UiSelector" in str(error):
+                    return False
+                raise
+        def lifecycle(label):
+            state=app_state()
+            print("LCM",label,state,flush=True)
+            assert state and state[1]=="VISIBLE",(label,state)
+            return state[0]
+        def capture(name):
+            screenshot(driver, name)
+        def select_option(old,new,route):
+            wait.until(lambda _: present(old) or present(new), message=f"Expected either {old} or {new}")
+            if present(old):
+                click(old,route)
+            else:
+                focus(new,route)
+            visible(new)
+        lifecycle("setup")
+        click("open-settings",(103,106))
+        if scenario=="slideshow-options":
+            select_option("shuffle-off","shuffle-on",(108,108))
+            select_option("repeat-on","repeat-off",(106,))
+            select_option("auto-fullscreen-off","auto-fullscreen-on",(106,))
+            select_option("fullscreen-hint-off","fullscreen-hint-on",(106,))
+            time.sleep(.5)
+            capture("01-options-shuffle")
+        elif scenario=="slideshow-options-default":
+            for marker in ("shuffle-on","repeat-on","auto-fullscreen-on","fullscreen-hint-off"):
+                visible(marker)
+            select_option("shuffle-on","shuffle-off",(108,108))
+            focus("repeat-on",(106,))
+            select_option("auto-fullscreen-on","auto-fullscreen-off",(106,))
+            select_option("fullscreen-hint-off","fullscreen-hint-on",(106,))
+            time.sleep(.5)
+            capture("09-options-default")
+        else:
+            for marker in ("shuffle-on","repeat-off","auto-fullscreen-on","fullscreen-hint-on"):
+                visible(marker)
+            print("PASS: all four option values persisted across cold component start",flush=True)
+            focus("shuffle-on",(108,108))
+            select_option("repeat-off","repeat-on",(106,))
+            focus("auto-fullscreen-on",(106,))
+            select_option("fullscreen-hint-on","fullscreen-hint-off",(106,))
+            time.sleep(.5)
+            capture("05-options-repeat-no-hint")
         key(158)
-        visible("open-demo", enabled=True)
+        visible("open-demo",enabled=True)
     screenshot(driver, "01-start")
-    if scenario in ("extended-demo", "pinned-browse", "fullscreen", "slideshow-options"):
+    if scenario in ("extended-demo", "pinned-browse", "fullscreen", "slideshow-options", "slideshow-options-default"):
         click("open-extended-demo", (106, 108))
     else:
         click("open-demo")
     visible("library-heading")
     print("PASS: opened offline library via remote select", flush=True)
     screenshot(driver, "02-library")
-    if scenario == "slideshow-options":
-        click("open-favorites", (106,))
+    if scenario in ("slideshow-options","slideshow-options-repeat","slideshow-options-default"):
+        pid=lifecycle("library")
+        click("open-favorites",(106,))
         visible("gallery-heading")
         visible("photo-card-0")
         visible("slide-duration-5")
-        click("start-slideshow", (103,105))
-        visible("fullscreen-position-1")
-        focus("fullscreen-reveal")
-        visible("viewer-image-ready")
-        # Six loaded favorites, each must be seen once, then stop.
-        def current_slide():
-            for n in range(1,7):
-                try:
-                    el=driver.find_element("UiSelector",json.dumps({"args":{"test_id":f"fullscreen-position-{n}"}}))
-                except WebDriverException as error:
-                    if "No element found using the selector UiSelector" in str(error):
-                        continue
-                    raise
-                if el.is_displayed():
-                    return n
-            return None
-        seen=[1]
-        for _ in range(5):
-            n=wait.until(lambda _: (n if (n:=current_slide()) and n!=seen[-1] else False),
-                         message="Expected next fullscreen slide")
-            assert n not in seen, f"Repeated photo before cycle completed: {seen}, {n}"
-            seen.append(n)
-            visible("viewer-image-ready")
-        assert sorted(seen)==list(range(1,7)),seen
-        visible("slideshow-finished")
-        visible(f"viewer-position-{seen[-1]}")
-        visible("viewer-image-ready")
-        print("PASS: shuffled no-repeat cycle",seen,flush=True)
-        click("slideshow-toggle",(105,))
-        visible("slideshow-playing")
-        visible("viewer-position-1")
-        visible("viewer-image-ready")
-        click("slideshow-toggle",(105,106))
-        visible("slideshow-paused")
-        key(158)
-        visible("gallery-heading")
-        # Preferences can be altered only outside the viewer.
-        click("open-settings",(103,103,103,106))
-        click("fullscreen-hint-on",(108,108,106,106,106))
-        visible("fullscreen-hint-off")
-        key(158)
-        visible("gallery-heading")
         click("start-slideshow",(103,105))
+        if scenario=="slideshow-options-default":
+            visible("slideshow-playing")
+            visible("viewer-position-1")
+            visible("viewer-image-ready")
+            assert not present("fullscreen-reveal")
+            for n in (2,3):
+                visible(f"viewer-position-{n}")
+                visible("viewer-image-ready")
+                assert lifecycle(f"sequential-{n}")==pid
+            click("slideshow-toggle",(105,))
+            visible("slideshow-paused")
+            capture("10-default-sequential")
+            key(158)
+            visible("gallery-heading")
+            assert lifecycle("gallery-return")==pid
+            print("PASS: default options, chronological 1-2-3, normal viewer and pause",flush=True)
+            return
         focus("fullscreen-reveal")
         visible("viewer-image-ready")
-        # No hint/position text should be exposed when disabled.
-        assert current_slide() is None
-        key(96)
-        visible("slideshow-playing")
-        click("slideshow-toggle",(105,))
-        visible("slideshow-paused")
+        assert lifecycle("direct-fullscreen")==pid
+        if scenario=="slideshow-options":
+            visible("fullscreen-position-1")
+            seen=[1]
+            capture("02-first-slide")
+            deadline=time.monotonic()+65
+            while len(seen)<6 and time.monotonic()<deadline:
+                assert lifecycle("cycle-poll")==pid
+                n=next((i for i in range(1,7) if present(f"fullscreen-position-{i}")),None)
+                if n is not None and n!=seen[-1]:
+                    visible("viewer-image-ready")
+                    # Position must still be the same after image readiness.
+                    if not present(f"fullscreen-position-{n}"):continue
+                    assert n not in seen,(seen,n)
+                    seen.append(n)
+                    print("Observed ready slide",n,"sequence",seen,flush=True)
+                    if len(seen)==2:capture("03-shuffled-slide")
+                if present("slideshow-finished"):break
+                time.sleep(.2)
+            assert sorted(seen)==list(range(1,7)),seen
+            visible("slideshow-finished")
+            visible(f"viewer-position-{seen[-1]}")
+            visible("viewer-image-ready")
+            assert lifecycle("finished")==pid
+            capture("04-finished")
+            print("PASS: shuffled no-repeat cycle",seen,flush=True)
+            click("slideshow-toggle",(105,))
+            visible("slideshow-playing")
+            visible("viewer-position-1")
+            visible("viewer-image-ready")
+            click("slideshow-toggle",(105,106))
+            visible("slideshow-paused")
+            print("PASS: replay and pause",flush=True)
+        else:
+            assert not any(present(f"fullscreen-position-{n}") for n in (1,2))
+            capture("06-fullscreen-no-hint")
+            key(96)
+            visible("slideshow-playing")
+            visible("viewer-position-1")
+            visible("viewer-image-ready")
+            capture("07-controls-revealed")
+            visible("viewer-position-2")
+            visible("viewer-image-ready")
+            visible("viewer-position-1")
+            visible("viewer-image-ready")
+            assert lifecycle("repeat-wrap")==pid
+            capture("08-repeat-wrapped")
+            print("PASS: hidden hint OK reveal, repeat wraps 1-2-1",flush=True)
+            click("slideshow-toggle",(105,))
+            visible("slideshow-paused")
         key(158)
         visible("gallery-heading")
-        print("PASS: hidden fullscreen hint retains OK reveal",flush=True)
+        assert lifecycle("gallery-return")==pid
+        print("PASS: options scenario complete",flush=True)
         return
     if scenario == "fullscreen":
         click("open-timeline")

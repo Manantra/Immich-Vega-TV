@@ -14,7 +14,7 @@ import {modernExtendedDemoFetch, extendedAlbumName} from './immich/extendedDemo'
 import VideoScreen from './ui/VideoScreen';
 import PhotoViewer from './ui/PhotoViewer';
 import {demoVideoSource} from './ui/video';
-import {galleryPage, pageRange, stepPhoto, SLIDE_SECONDS} from './ui/gallery';
+import {galleryPage, pageRange, stepPhoto, SLIDE_SECONDS, mergePhotoPage} from './ui/gallery';
 import {adjacentLoadedPage, libraryFocusTarget, loadedPagePosition, preferredCardIndex} from './ui/browseFocus';
 import type {LibraryFocus} from './ui/browseFocus';
 import {strings} from './ui/strings';
@@ -377,24 +377,24 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     if (!s) return;
     const result = await fetchGallery(s, source);
     if (!active()) return;
+    const initial = mergePhotoPage([], result);
     if (source.kind === 'person') setPersonFocus(source.person.id);
     else setLibraryFocus(source.kind === 'album' ? {albumId: source.album.id} : source.kind === 'favorites' ? 'open-favorites' : 'open-timeline');
-    setSelected(source); setPhotos(result.photos); setNextPage(result.nextPage); setPage(0); setIndex(0); setScreen('photos');
+    setSelected(source); setPhotos(initial.photos); setNextPage(initial.nextPage); setPage(0); setIndex(0); setScreen('photos');
   });
   const loadMore = () => run(async active => {
     const s = session.current;
     if (!s || !selected || nextPage === null) return;
     const result = await fetchGallery(s, selected, nextPage);
     if (!active()) return;
-    const merged = [...new Map([...photos, ...result.photos].map(p => [p.id, p])).values()];
-    setPhotos(merged);
-    // The disappearing pagination control must not strand remote focus in the header.
-    // Prefer the first newly appended photo, including when it starts another page.
-    if (merged.length > photos.length) {
-      setIndex(photos.length);
-      setPage(galleryPage(photos.length, merged.length));
+    const merged = mergePhotoPage(photos, result);
+    setPhotos(merged.photos);
+    // Prefer the first genuinely new photo, including when it starts another page.
+    if (merged.firstNewIndex !== null) {
+      setIndex(merged.firstNewIndex);
+      setPage(galleryPage(merged.firstNewIndex, merged.photos.length));
     }
-    setNextPage(result.nextPage);
+    setNextPage(merged.nextPage);
   });
   const openPhoto = (i: number, auto = false) => {
     if (!photos[i]) return;

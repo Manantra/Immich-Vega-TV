@@ -297,3 +297,46 @@ memory pressure. No release build, SDK typecheck, app
 installation, emulator run or Docker service was started.
 Actual Vega runtime and real Immich server verification
 remain open.
+
+## SDK typecheck and gallery continuation guard
+
+The current modern-search and extended-demo source passed
+the actual installed Vega SDK TypeScript check after the
+interrupted previous tool call was confirmed not to have
+created a compiler workspace. The 29 source files and
+native wrapper were copied into a fresh local verification
+directory using the existing generated server-setup
+project's tsconfig and dependencies (SDK 2.0.15159).
+No dependency installation or package modification.
+The verified installed rollback package digest remained
+unchanged. The compiler ran with a 384 MiB V8 old-space
+limit, a 45-second deadline and critical-memory-pressure
+stop guard. This is a compiler heap limit, not a total
+process RSS guarantee. Both the unmodified modern-search
+snapshot and the final gallery change passed with exit 0.
+The final copied sources were byte-checked and hashed.
+Local evidence:
+.vega-local/modern-search-sdk-typecheck/
+.vega-local/modern-search-gallery-sdk-typecheck/
+
+The gallery merge now deduplicates identities on initial
+load and continuation, preserves order, updates metadata
+for overlapping identities and selects the first genuinely
+new photo when it exists. If a nonterminal page adds no
+new identities, reject it with the existing sanitized
+response error before changing gallery or continuation
+state. The user can retry or reopen the gallery; no automatic
+retry, skipping a page, fallback query or falsely declaring
+the library complete. A duplicate-only or empty terminal
+page is accepted. This defensive rule applies to both
+numbered and cursor-based searches; a live changing library
+may legitimately overlap and require reopening/retrying.
+
+229/229 TypeScript tests passed, including two new gallery
+merge tests; six API checker tests passed. SDK typecheck
+of the final source passed. Host pressure remained at
+warning level 2, four existing containers remained running,
+and the isolated Immich test project still had no containers.
+No full release build, new package, installation, emulator
+input, actual server test or production gate change.
+Runtime focus behavior on this edge case remains unverified.

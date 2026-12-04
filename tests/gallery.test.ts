@@ -27,3 +27,28 @@ test('language dictionaries cover the same UI keys', () => {
   assert.ok(Object.values(strings.de).every(Boolean));
   assert.deepEqual(SLIDE_SECONDS, [5, 10, 15]);
 });
+
+test('overlapping pages preserve existing order and select the first genuinely new photo', async () => {
+  const {mergePhotoPage}=await import('../src/ui/gallery.ts');
+  const photo=(id:string,name=id)=>({id,type:'IMAGE' as const,originalFileName:name});
+  const first=mergePhotoPage([], {photos:[photo('a'),photo('a','updated'),photo('b')],nextPage:2});
+  assert.deepEqual(first.photos,[photo('a','updated'),photo('b')]);
+  assert.equal(first.firstNewIndex,0);
+  const merged=mergePhotoPage(first.photos,{photos:[photo('b','new metadata'),photo('c'),photo('c')],nextPage:3});
+  assert.deepEqual(merged.photos,[photo('a','updated'),photo('b','new metadata'),photo('c')]);
+  assert.equal(merged.firstNewIndex,2);
+  assert.equal(merged.nextPage,3);
+  assert.deepEqual(first.photos,[photo('a','updated'),photo('b')]);
+});
+test('nonterminal empty or duplicate-only pages fail without changing the existing gallery', async () => {
+  const {mergePhotoPage}=await import('../src/ui/gallery.ts');
+  const p={id:'a',type:'IMAGE' as const,originalFileName:'a'};
+  const handle=Object.freeze({kind:'cursor' as const,number:2});
+  for(const nextPage of [2,handle]){
+    assert.throws(()=>mergePhotoPage([],{photos:[],nextPage}),{message:'response'});
+    assert.throws(()=>mergePhotoPage([p],{photos:[p,p],nextPage}),{message:'response'});
+    assert.throws(()=>mergePhotoPage([p],{photos:[],nextPage}),{message:'response'});
+  }
+  assert.deepEqual(mergePhotoPage([p],{photos:[p],nextPage:null}),{photos:[p],nextPage:null,firstNewIndex:null});
+  assert.deepEqual(mergePhotoPage([],{photos:[],nextPage:null}),{photos:[],nextPage:null,firstNewIndex:null});
+});

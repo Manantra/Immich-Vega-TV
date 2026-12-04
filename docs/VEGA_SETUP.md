@@ -919,3 +919,31 @@ IMMICH_UI_DEVICE_SERIAL=emulator-5554 IMMICH_UI_SCENARIO=browse-focus \
 
 No new native transport, trust changes, SDK update, physical
 device tests, real Immich credentials or remote CI run.
+
+### Browse-focus emulator runtime result
+
+With explicit approval, the candidate ARM64 package was
+hash-checked, validated and installed on the simulated Vega
+TV via the device-bound official CLI. The previous rollback
+package remained intact. The Appium 2.2.2 / Kepler driver
+3.30.0 browse-focus scenario completed with exit code zero
+(57.40 seconds including setup/install). Both emulators were
+connected; only emulator-5554 was targeted.
+
+Remote selection opened the offline library. All six
+preferred-focus checks passed without corrective directional
+input on return: selected photo, favorites category, selected
+person, people category, videos category and selected album.
+Screenshots were explicitly disabled. No private data,
+server login, storage reset or real device test was performed.
+The small demo does not cover multi-page focus transitions.
+The first Appium health request failed while the local test
+server was starting; retry succeeded and the scenario passed.
+The installed main app was VISIBLE on independent inspection
+after the run. The separate full offline regression was
+started to check existing viewer/slideshow behavior.
+
+Do not run older managed-memory or scoped-bridge diagnostic
+runners against this updated app without reviewing the
+restore target: they still pin the earlier quality-enabled
+main package, not the new browse-focus candidate.

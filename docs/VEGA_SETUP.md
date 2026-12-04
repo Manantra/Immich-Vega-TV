@@ -1335,3 +1335,58 @@ extended-demo build is retained for rollback. This step
 does not repeat the separate full slideshow/video regression,
 measure renderer retention, verify all German screens or
 test physical hardware. Live connection gates are unchanged.
+
+## Fullscreen photo and slideshow presentation (2026-12-04)
+
+The new localized Full screen / Vollbild action in the
+viewer enters a presentation-only mode after image readiness
+and while foregrounded. It hides the app header, quality
+caption, photo metadata and ordinary controls, expanding
+the existing aspect-preserving image stage to the window.
+A small position and OK/Back hint remains visible. The
+full-stage accessible remote target requests preferred
+focus. OK or hardware Back reveals the normal controls;
+a subsequent Back returns to the gallery. The existing
+slideshow timer, position, interval and quality selection
+are unchanged. Enter/reveal does not intentionally remount
+the PhotoViewer or request a new source. Load failure,
+backgrounding, disconnect and new viewer entry clear the
+mode; foreground/lifecycle playback rules remain unchanged.
+There is no persisted fullscreen preference, auto-hide
+timer, new input API, native dependency, trust change or
+live-connection gate change. The larger render geometry may
+affect retained memory; this has not been measured.
+
+All 200 TypeScript tests passed, including two new pure
+presentation-state tests. These establish state transition
+logic, not native focus or image ownership behavior at
+runtime. Python scenario syntax, serial admission test
+and actual read-only simulator preflight passed. The new
+fullscreen Appium scenario uses the expanded synthetic
+timeline and exercises entry, OK and Back reveal, continuing
+slideshow advance and return to the gallery. Its focus routes,
+timing, image layout and accessibility are not yet verified
+on-device. Test ordinary offline UI and slideshow background
+behavior too; visually verify the expanded image and hint
+with actual host-window captures, given stale Appium frames.
+
+Official SDK-generated candidate:
+.vega-local/ImmichVegaTV-fullscreen
+SDK typecheck, release build and strict VPT validation
+passed for all three architectures. Source copies matched;
+VPT unpack confirmed identical component identity, manifest,
+native transport library, CA and video versus the installed
+pinned-browse build.
+
+Candidate package SHA-256:
+- aarch64: c67c54389c3d243ddf0a7430e2edb9b50c7d3aefa5b1e73708ee8377afcdd4f1
+- armv7: 80d5327569dccbf305996084aac985512abd7e235eb5a349622fc91bfb8948c5
+- x86_64: f8fdf56d8cc69ae9932dee25f252571bfd631980b49c761e0063e05502d09449
+
+Existing pinned-browse rollback ARM64 SHA-256:
+c476a6e663de5ae573d9fdaeed413adc285ea32696599ba50f69cbcde3b4e8fa.
+The installed app remained VISIBLE, PID 2396804. No
+replacement or remote input performed. Separate approval
+is required before installing the candidate with possible
+preference loss. Real-server access, renderer memory
+retention and physical-device verification remain open.

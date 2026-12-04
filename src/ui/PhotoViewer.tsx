@@ -8,13 +8,13 @@ import type {strings} from './strings';
 
 type Props={
   source:ViewerSource; photoId:string; quality:ViewerQuality; copy:typeof strings.en;
-  resizeMethod?:'auto'|'resize';
+  resizeMethod?:'auto'|'resize'; hideQualityLabel?:boolean;
   onReady:()=>void; onFailed:()=>void; onCleanupFailed?:()=>void;
 };
 type Controller=ReturnType<typeof createViewerLifecycle>;
 type Snapshot={source:ViewerSource;photoId:string;quality:ViewerQuality;owner:Controller;state:ViewerState};
 
-export default function PhotoViewer({source,photoId,quality,copy,resizeMethod,onReady,onFailed,onCleanupFailed}:Props){
+export default function PhotoViewer({source,photoId,quality,copy,resizeMethod,hideQualityLabel=false,onReady,onFailed,onCleanupFailed}:Props){
   const [snapshot,setSnapshot]=useState<Snapshot|null>(null);
   const current=useRef<Controller|null>(null);
   const callbacks=useRef({onReady,onFailed,onCleanupFailed});
@@ -44,7 +44,7 @@ export default function PhotoViewer({source,photoId,quality,copy,resizeMethod,on
         onLoad={()=>{if(current.current===active?.owner)active.owner.loaded(image);}}
         onError={()=>{if(current.current===active?.owner)active.owner.loadFailed(image);}}/>:
       <ActivityIndicator accessibilityLabel={copy.loading} color="#93c5fd"/>}
-    {!!image&&<Text testID={"viewer-quality-"+image.quality} style={styles.muted}>
+    {!!image&&!hideQualityLabel&&<Text testID={"viewer-quality-"+image.quality} style={styles.muted}>
       {image.quality==='preview'?copy.largerPreview:copy.lowPreview}
     </Text>}
   </View>;

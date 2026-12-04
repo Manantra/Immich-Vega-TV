@@ -21,6 +21,7 @@ import {strings} from './ui/strings';
 import type {Language} from './ui/strings';
 import {tvColors as colors, tvLayout} from './ui/tvTheme';
 import WelcomeArtwork from './ui/WelcomeArtwork';
+import {viewerPresentation} from './ui/viewerPresentation';
 
 // Release gate: keep disabled until actual Immich and lifecycle tests pass.
 const LIVE_CONNECTIONS_ENABLED = false;
@@ -133,6 +134,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   const [page, setPage] = useState(0);
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   // Vega's public component-specific lifecycle API (RN 0.83).
   const appStateManager = useKeplerAppStateManager();
   const foreground = useRef(appStateManager.getCurrentState() === 'active');
@@ -248,7 +250,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     setLibraryFocus('open-timeline'); setPersonFocus(null);
     setPeople([]); setPeoplePage(1); setPeopleNext(null); setPortraits({});
     setVideos([]); setVideoPage(1); setVideoNext(null); setVideoBlocked(false);
-    setPlaying(false); setReady(false); setIndex(0); setPage(0);
+    setFullscreen(false); setPlaying(false); setReady(false); setIndex(0); setPage(0);
     setBusy(false); setError(null); setScreen('setup');
   };
   const back = () => {
@@ -257,7 +259,8 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     else if (screen === 'video') {setScreen('videos');}
     else if (screen === 'videos') {setVideos([]); setVideoPage(1); setVideoNext(null); setVideoBlocked(false); setScreen('albums');}
     else if (screen === 'preview') {
-      setPlaying(false); setReady(false); setPage(galleryPage(index, photos.length)); setScreen('photos');
+      if (fullscreen) {setFullscreen(previous => viewerPresentation(previous, 'reveal')); return true;}
+      setFullscreen(false); setPlaying(false); setReady(false); setPage(galleryPage(index, photos.length)); setScreen('photos');
     } else if (screen === 'photos') {
       setPhotos([]); setSelected(null); setNextPage(null); setPage(0); setScreen(selected?.kind === 'person' ? 'people' : 'albums');
     } else if (screen === 'people') {setPeople([]); setPeopleNext(null); setPeoplePage(1); setPersonFocus(null); setScreen('albums');}
@@ -268,7 +271,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', back);
     return () => subscription.remove();
-  }, [screen, index, photos.length, settingsFrom, selected]);
+  }, [screen, index, photos.length, settingsFrom, selected, fullscreen]);
   // Keep the latest disconnect callback without repeatedly registering listeners.
   const disconnectRef = useRef(disconnect);
   disconnectRef.current = disconnect;
@@ -278,7 +281,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       foreground.current = state === 'active';
       setIsForeground(foreground.current);
       if (!foreground.current) {
-        setPlaying(false); setKey('');
+        setFullscreen(previous => viewerPresentation(previous, 'background')); setPlaying(false); setKey('');
         if (connections.hasLiveConnection) disconnectRef.current();
       }
     };
@@ -363,7 +366,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   });
   const openPhoto = (i: number, auto = false) => {
     if (!photos[i]) return;
-    setIndex(i); setReady(false); setPlaying(auto && foreground.current && photos.length > 1); setScreen('preview');
+    setFullscreen(false); setIndex(i); setReady(false); setPlaying(auto && foreground.current && photos.length > 1); setScreen('preview');
   };
   const move = (delta: number) => {
     const next = stepPhoto(index, photos.length, delta);
@@ -374,8 +377,9 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   const galleryTitle = selected?.kind === 'album' ? albumName(selected.album) : selected?.kind === 'person' ? personName(selected.person) : selected?.kind === 'favorites' ? copy.favorites : copy.timeline;
   const dateLabel = (p: Photo) => p.takenAt ? p.takenAt.slice(0,10) : copy.dateUnknown;
 
-  return <View style={[styles.root, {paddingHorizontal: layout.gutter}, layout.compact && styles.compactRoot]}>
-    <View style={styles.header}>
+  const full = screen === "preview" && fullscreen;
+  return <View style={[styles.root, {paddingHorizontal: layout.gutter}, layout.compact && styles.compactRoot, full && styles.fullscreenRoot]}>
+    {!full && <View style={styles.header}>
       <View style={styles.brand}>
         <View accessible={false} style={styles.brandMark}><View style={styles.brandInset}/></View>
         <View style={styles.brandText}>
@@ -389,7 +393,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
         {screen !== 'setup' && screen !== 'video' && <Action testID={screen === 'albums' ? 'disconnect' : 'back'} label={screen === 'albums' ? copy.disconnect : copy.back}
           first={(screen === 'photos' && !photos.length) || (screen === 'people' && !people.length) || (screen === 'videos' && !videos.length)} onPress={back}/>}
       </View>
-    </View>
+    </View>}
     {busy && <ActivityIndicator accessibilityLabel={copy.loading} color="#93c5fd"/>}
     {!!error && <Text accessibilityRole="alert" style={styles.error}>{copy[error]}</Text>}
     {storageError && <Text accessibilityRole="alert" style={styles.error}>{copy.storageError}</Text>}
@@ -530,9 +534,19 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       </View>
     </BrowsePane>}
     {screen === 'preview' && photo && session.current && <View testID={ready ? "viewer-image-ready" : "viewer-image-pending"} style={styles.viewer}>
-      <View style={styles.photoStage}><PhotoViewer key={photo.id+":"+viewerQuality} source={session.current.client} photoId={photo.id} copy={copy} quality={viewerQuality}
-        onReady={() => setReady(true)} onFailed={() => {setReady(false); setPlaying(false);}}/></View>
-      <View style={styles.viewerInfo}>
+      <View style={[styles.photoStage, full && styles.fullscreenStage]}>
+        <PhotoViewer key={photo.id+":"+viewerQuality} source={session.current.client} photoId={photo.id} copy={copy} quality={viewerQuality}
+          hideQualityLabel={full} onReady={() => setReady(true)}
+          onFailed={() => {setFullscreen(previous => viewerPresentation(previous, 'failed')); setReady(false); setPlaying(false);}}/>
+        {full && <Pressable testID="fullscreen-reveal" accessibilityRole="button" accessibilityLabel={copy.showControls}
+          hasTVPreferredFocus onPress={() => setFullscreen(previous => viewerPresentation(previous, 'reveal'))}
+          style={styles.fullscreenTarget}>
+          <View pointerEvents="none" style={styles.fullscreenHint}>
+            <Text testID={`fullscreen-position-${index+1}`} style={styles.fullscreenHintText}>{index+1}/{photos.length} · {copy.fullscreenHint}</Text>
+          </View>
+        </Pressable>}
+      </View>
+      {!full && <View style={styles.viewerInfo}>
         <View style={styles.viewerText}>
           <Text testID={`viewer-position-${index+1}`} style={styles.viewerPosition} numberOfLines={1}>{copy.photoPosition} {index + 1}/{photos.length} · {photo.originalFileName}</Text>
           <Text numberOfLines={1} style={styles.muted}>{galleryTitle} · {dateLabel(photo)}</Text>
@@ -542,15 +556,17 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
             {playing ? copy.slideshowRunning : copy.slideshowStopped} · {seconds} {copy.seconds}
           </Text>
         </View>
-      </View>
-      <View style={styles.controls}>
+      </View>}
+      {!full && <View style={styles.controls}>
         <Action testID="previous-photo" label={copy.previous} onPress={() => move(-1)} disabled={photos.length < 2}/>
         <Action testID="slideshow-toggle" variant="primary" label={playing ? copy.pause : copy.resume}
           onPress={() => setPlaying(p => !p && foreground.current)} disabled={!isForeground || photos.length < 2 || (!playing && !ready)}/>
         {/* Prefer a control that is enabled even while the viewer image loads. */}
         <Action testID="next-photo" label={copy.next} first={photos.length > 1} onPress={() => move(1)} disabled={photos.length < 2}/>
         <Action testID="return-gallery" label={copy.returnGallery} first={photos.length < 2} onPress={back}/>
-      </View>
+        <Action testID="enter-fullscreen" label={copy.fullscreen} disabled={!ready || !isForeground}
+          onPress={() => setFullscreen(previous => viewerPresentation(previous, 'enter', ready && foreground.current))}/>
+      </View>}
     </View>}
   </View>;
 }
@@ -558,6 +574,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
 const styles = StyleSheet.create({
   root: {flex: 1, backgroundColor: colors.background, paddingVertical: 22},
   compactRoot: {paddingVertical: 16},
+  fullscreenRoot: {paddingVertical: 0, paddingHorizontal: 0, backgroundColor: colors.imageWell},
   header: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10,
     borderBottomWidth: 1, borderBottomColor: colors.border, paddingBottom: 8},
   brand: {flexDirection: 'row', alignItems: 'center', gap: 12, flexShrink: 1},
@@ -609,6 +626,11 @@ const styles = StyleSheet.create({
   sectionTitle: {flexShrink: 1},
   viewer: {flex: 1, alignItems: 'center'},
   photoStage: {flex: 1, minHeight: 100, width: '100%', backgroundColor: colors.imageWell, borderRadius: 10},
+  fullscreenStage: {borderRadius: 0, position: 'relative'},
+  fullscreenTarget: {...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'flex-end'},
+  fullscreenHint: {marginBottom: 12, paddingVertical: 6, paddingHorizontal: 14, borderRadius: 8,
+    backgroundColor: colors.background, borderColor: colors.focus, borderWidth: 1},
+  fullscreenHintText: {fontSize: 16, color: colors.text},
   viewerInfo: {width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 6},
   viewerText: {flex: 1, minWidth: 0},
   viewerPosition: {fontSize: 19, fontWeight: '600', color: colors.text},

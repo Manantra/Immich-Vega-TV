@@ -45,3 +45,9 @@ export function createPreferenceStore(storage: PreferenceStorage) {
     reset() {return enqueue(() => storage.removeItem(PREFERENCES_KEY));},
   };
 }
+
+// A reset is a separate, explicit foreground action. The caller must consume
+// the pending confirmation before writing, so repeated Select cannot reset twice.
+export function mayResetPreferences(pending:boolean, foreground:boolean, ready:boolean):boolean {
+  return pending && foreground && ready;
+}

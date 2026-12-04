@@ -6,6 +6,10 @@ if [[ "${IMMICH_UI_SCENARIO:-}" == scoped-navigation && "${IMMICH_SCOPED_NAV_APP
   echo "Scoped navigation requires the approved test runner" >&2
   exit 1
 fi
+if [[ "${IMMICH_UI_SCENARIO:-}" == preferences-reset && "${IMMICH_RESET_APPROVED:-}" != 1 ]]; then
+  echo "Preference reset scenario requires explicit approval" >&2
+  exit 1
+fi
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # Official Appium capability accepts vda://<serial>. Never let a second
 # (e.g. Android TV) emulator become an implicit test target.

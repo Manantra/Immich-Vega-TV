@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import React, {useEffect, useRef, useState} from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {createPreferenceStore, DEFAULT_PREFERENCES} from './ui/preferences';
+import {createPreferenceStore, DEFAULT_PREFERENCES, mayResetPreferences} from './ui/preferences';
 import type {Preferences} from './ui/preferences';
 import {useKeplerAppStateManager} from '@amazon-devices/react-native-kepler';
 import {ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View} from 'react-native';
@@ -89,6 +89,12 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   const [prefs, setPrefs] = useState<Preferences>(DEFAULT_PREFERENCES);
   const preferenceRef = useRef(prefs);
   const [preferencesReady, setPreferencesReady] = useState(false);
+  const [resetPending, setResetPendingState] = useState(false);
+  const resetPendingRef = useRef(false);
+  const setResetPending = (pending:boolean) => {
+    resetPendingRef.current = pending;
+    setResetPendingState(pending);
+  };
   const [storageError, setStorageError] = useState(false);
   const writeGeneration = useRef(0);
   const {language, seconds, viewerQuality, shuffle, repeat, startFullscreen, showFullscreenHint} = prefs;
@@ -269,11 +275,15 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     setPeople([]); setPeoplePage(1); setPeopleNext(null); setPortraits({});
     setVideos([]); setVideoPage(1); setVideoNext(null); setVideoBlocked(false);
     clearSlideSession(); setFullscreen(false); setPlaying(false); setReady(false); setIndex(0); setPage(0);
+    setResetPending(false);
     setBusy(false); setError(null); setScreen('setup');
   };
   const back = () => {
     generation.current++; setBusy(false); setError(null);
-    if (screen === 'settings') {setScreen(settingsFrom);}
+    if (screen === 'settings') {
+      if (resetPendingRef.current) setResetPending(false);
+      else setScreen(settingsFrom);
+    }
     else if (screen === 'server-setup') {
       connections.clear(); setKey('');
       if (setupStep === 2) setSetupStep(1);
@@ -305,6 +315,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       foreground.current = state === 'active';
       setIsForeground(foreground.current);
       if (!foreground.current) {
+        setResetPending(false);
         pendingFullscreen.current = false;
         setFullscreen(previous => viewerPresentation(previous, 'background')); setPlaying(false); setKey('');
         if (connections.hasLiveConnection) disconnectRef.current();
@@ -458,7 +469,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       </View>
       <View style={styles.controls}>
         {screen !== 'settings' && screen !== 'preview' && screen !== 'video' && <Action testID="open-settings" label={copy.settings} disabled={busy || !preferencesReady}
-          onPress={() => {setSettingsFrom(screen); setScreen('settings');}}/>}
+          onPress={() => {setResetPending(false); setSettingsFrom(screen); setScreen('settings');}}/>}
         {screen !== 'setup' && screen !== 'video' && <Action testID={screen === 'albums' ? 'disconnect' : 'back'} label={screen === 'albums' ? copy.disconnect : copy.back}
           first={(screen === 'photos' && !photos.length) || (screen === 'people' && !people.length) || (screen === 'videos' && !videos.length)} onPress={back}/>}
       </View>
@@ -466,7 +477,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     {busy && <ActivityIndicator accessibilityLabel={copy.loading} color="#93c5fd"/>}
     {!!error && <Text accessibilityRole="alert" style={styles.error}>{copy[error]}</Text>}
     {storageError && <Text accessibilityRole="alert" style={styles.error}>{copy.storageError}</Text>}
-    {screen === 'settings' && <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+    {screen === 'settings' && !resetPending && <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
       <Text style={styles.heading}>{copy.settings}</Text>
       <Text style={styles.body}>{copy.language}</Text>
       <View style={styles.controls}>
@@ -501,7 +512,24 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       </View>
       <Text style={styles.muted}>{copy.qualityHelp}</Text>
       <Text style={styles.muted}>{copy.privacy}</Text>
-      <Action label={copy.reset} onPress={() => persist({...DEFAULT_PREFERENCES}, true)}/>
+      <Action testID="reset-preferences" label={copy.reset} disabled={!preferencesReady || !isForeground}
+        onPress={() => {if (foreground.current && preferencesReady) setResetPending(true);}}/>
+    </ScrollView>}
+    {screen === 'settings' && resetPending && <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+      <Text testID="reset-confirm-heading" style={styles.heading}>{copy.reset}</Text>
+      <View style={styles.setupCard}>
+        <Text style={styles.body}>{copy.resetQuestion}</Text>
+        <Text style={styles.muted}>{copy.resetScope}</Text>
+        <View style={styles.controls}>
+          <Action testID="reset-cancel" variant="primary" first label={copy.cancel} onPress={() => setResetPending(false)}/>
+          <Action testID="reset-confirm" label={copy.resetConfirm} disabled={!isForeground || !preferencesReady}
+            onPress={() => {
+              if (!mayResetPreferences(resetPendingRef.current, foreground.current, preferencesReady)) return;
+              setResetPending(false);
+              persist({...DEFAULT_PREFERENCES}, true);
+            }}/>
+        </View>
+      </View>
     </ScrollView>}
     {screen === 'setup' && <ScrollView style={styles.scroll} contentContainerStyle={styles.setupContent}>
       <View style={[styles.welcomePanel, layout.compact && styles.welcomeCompact]}>

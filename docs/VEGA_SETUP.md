@@ -2041,3 +2041,48 @@ Immich test project still had zero containers. No new
 release package, emulator input/install, live connection,
 native/trust change or remote CI run was performed.
 The installed bilingual setup app remains unchanged.
+
+## Preference reset confirmation (2026-12-05)
+
+The Settings reset action previously reset all preferences
+immediately. It now opens a separate bilingual confirmation
+view, with Cancel as the preferred TV focus. The ordinary
+settings control order is unchanged. Back (including the
+header Back button) and Cancel dismiss the confirmation
+without writing; opening settings again, disconnecting or
+leaving the foreground also clears pending confirmation.
+Only the explicit confirm action while preferences are
+ready and the component is active can invoke the existing
+serialized preference reset. The pending flag is consumed
+synchronously before writing to reject repeated callbacks.
+Returning from the confirmation remounts the normal
+settings view. It requests the existing initial language
+focus, not a restored previous scroll position.
+
+The confirmation describes the affected preferences
+(language, slideshow options and photo quality), not
+server data. Defaults and storage key/allowlist are
+unchanged. No additional persistence, network request,
+image source or native policy change.
+
+232/232 TypeScript tests passed, including all combinations
+of the new reset admission predicate. Actual Vega SDK
+2.0.15159 typecheck passed on a byte-verified copy of all
+29 source files plus the native wrapper in
+.vega-local/reset-confirm-sdk-typecheck/ with the existing
+bounded compiler guard (384 MiB V8 old-space, 45-second
+deadline, stop on critical memory pressure). Existing
+serial target regression and Python/shell syntax checks
+passed. New preferences-reset UI scenario covers Cancel,
+hardware Back, explicit confirmation and resulting
+slideshow defaults; the scenario requires
+IMMICH_RESET_APPROVED=1 before the runner does device
+work, and admission without approval was refused.
+The actual UI scenario has not been run and may need
+focus-route adjustment on a real device. Preference
+changes during that scenario require separate approval.
+No package built, installed, or launched in this step.
+Mac pressure remains at level 2; the four existing
+containers remain running, and the isolated Immich test
+project has no containers. The actual live-login gate
+remains false; no remote CI or push.

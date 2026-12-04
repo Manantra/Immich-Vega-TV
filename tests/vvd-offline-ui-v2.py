@@ -323,6 +323,52 @@ def run(driver):
         visible("open-demo",enabled=True)
         print("PASS: locked server setup examples, step navigation and offline fallback",flush=True)
         return
+    if scenario=="preferences-reset":
+        # Explicit approval to change/reset the disposable demo preferences is
+        # required before running this scenario on a developer's device.
+        assert os.environ.get("IMMICH_RESET_APPROVED")=="1"
+        click("open-settings",(103,106))
+        def present(test_id):
+            try:
+                return driver.find_element("UiSelector",json.dumps({"args":{"test_id":test_id}})).is_displayed()
+            except WebDriverException as error:
+                if "No element found using the selector UiSelector" in str(error):
+                    return False
+                raise
+        wait.until(lambda _: present("shuffle-on") or present("shuffle-off"))
+        if present("shuffle-off"):
+            click("shuffle-off",(108,108))
+        visible("shuffle-on")
+        def reach_reset():
+            for _ in range(12):
+                if present("reset-preferences"):
+                    target=visible("reset-preferences",enabled=True)
+                    if str(target.get_attribute("UiObject:focused")).lower()=="true":
+                        key(96)
+                        visible("reset-confirm-heading")
+                        focus("reset-cancel")
+                        return
+                key(108)
+                time.sleep(.25)
+            raise AssertionError("Could not reach reset action with D-pad Down")
+        reach_reset()
+        screenshot(driver,"reset-confirmation")
+        click("reset-cancel")
+        visible("shuffle-on")
+        reach_reset()
+        key(158)
+        visible("shuffle-on")
+        reach_reset()
+        click("reset-confirm",(106,))
+        visible("shuffle-off")
+        visible("repeat-on")
+        visible("auto-fullscreen-off")
+        visible("fullscreen-hint-on")
+        screenshot(driver,"reset-defaults")
+        key(158)
+        visible("open-demo",enabled=True)
+        print("PASS reset cancellation by Select and Back; explicit reset returns defaults",flush=True)
+        return
     if scenario in ("slideshow-options", "slideshow-options-repeat", "slideshow-options-default"):
         def present(test_id):
             try:

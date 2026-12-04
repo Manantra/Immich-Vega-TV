@@ -41,6 +41,11 @@ def expected_render(*,rounds=1):
     if type(rounds) is not int or rounds not in (1,6):raise ValueError("Invalid scoped render workload")
     gallery=[event(i,"thumbnail") for i in range(12)]
     return [VERSION,*gallery,VERSION,*([event(0,"preview"),event(1,"preview"),*gallery]*rounds)]
+def expected_thumbnail_viewer():
+    gallery=[event(i,"thumbnail") for i in range(12)]
+    return [VERSION,*gallery,VERSION,*([event(0,"thumbnail"),event(1,"thumbnail"),*gallery]*6)]
+def verify_thumbnail_viewer(path):
+    if read_events(path)!=expected_thumbnail_viewer():raise ValueError("Unexpected scoped thumbnail viewer sequence")
 def expected_focus():
     gallery=[event(i,"thumbnail") for i in (0,1,11,10)]
     return [VERSION,*gallery,VERSION,*([event(0,"preview"),event(1,"preview"),*gallery]*6)]

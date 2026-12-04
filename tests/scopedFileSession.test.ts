@@ -304,3 +304,44 @@ test('six-round focus control keeps only two gallery files, exact requests and i
   assert.equal(f.calls.filter(c=>c.startsWith('switch ')).length,12);
   assert.equal(f.calls.filter(c=>c==='close').length,1);
 });
+test('full gallery with explicit low-quality viewer keeps the same scope and request count',async()=>{
+  const f=fixture(),s=f.session(),paths=new Set<string>();
+  const check=(id:string,limit:number)=>{
+    const start=f.starts.at(-1)!;
+    assert.equal(start.path,'/assets/'+id+'/thumbnail?size=thumbnail');
+    assert.equal(start.limit,limit);
+  };
+  const retain=(uri:string)=>{assert.ok(!paths.has(uri));paths.add(uri);};
+  const meta=async()=>{const v=s.client.version();f.complete(version);assert.equal(await v,2);};
+  const gallery=async()=>{
+    let tiles:readonly ThumbnailTile[]=[];
+    const g=createGalleryThumbnailPage(s.source(),{
+      change:next=>{tiles=next;},cleanupFailed:()=>assert.fail('cleanup'),
+    });
+    g.show(page,0);
+    for(const id of page){
+      check(id,cap);f.file();await tickMicrotasks();
+      const uri=tiles.find(t=>t.id===id)?.uri;assert.ok(uri);retain(uri);
+    }
+    assert.equal(f.files.size,12);assert.equal(tiles.filter(t=>t.uri).length,12);
+    const before=f.starts.length;g.show(page,11);assert.equal(f.starts.length,before);
+    return ()=>{g.close();assert.equal(f.files.size,0);};
+  };
+  await meta();let end=await gallery();await meta();
+  for(let round=0;round<6;round++){
+    end();assert.ok(await s.switchScope('viewer'));
+    const view=s.source();
+    for(const id of page.slice(0,2)){
+      const p=view.viewerImage(id,undefined,'thumbnail');
+      check(id,2*1024*1024);f.file();const lease=await p;
+      assert.equal(lease.quality,'thumbnail');retain(lease.uri);
+      assert.equal(lease.release(),'released');
+    }
+    assert.ok(await s.switchScope('gallery'));end=await gallery();
+  }
+  end();assert.ok(s.close());assert.equal(paths.size,96);
+  assert.equal(f.starts.length,98);
+  assert.equal(f.calls.filter(c=>c.startsWith('release ')).length,96);
+  assert.equal(f.calls.filter(c=>c.startsWith('switch ')).length,12);
+  assert.equal(f.calls.filter(c=>c==='close').length,1);
+});

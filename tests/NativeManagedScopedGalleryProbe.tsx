@@ -35,9 +35,10 @@ function OwnershipViewer({source,photoId,onReady,onFailed,onCleanupFailed}:{
   },[source,photoId]);
   return <View style={{flex:1}}><Text style={{color:'#fff'}}>Preview lease held (not rendered)</Text></View>;
 }
-export default function App({extended=false,ownershipOnly=false,focusWindow=false}:{extended?:boolean;ownershipOnly?:boolean;focusWindow?:boolean}){
-  const rounds=extended||ownershipOnly||focusWindow?6:1;
-  const mode=focusWindow?'scoped-gallery-focus-long':ownershipOnly?'scoped-gallery-ownership-long':extended?'scoped-gallery-long':'scoped-gallery-render';
+export default function App({extended=false,ownershipOnly=false,focusWindow=false,thumbnailViewer=false}:{extended?:boolean;ownershipOnly?:boolean;focusWindow?:boolean;thumbnailViewer?:boolean}){
+  const rounds=extended||ownershipOnly||focusWindow||thumbnailViewer?6:1;
+  const viewerQuality=thumbnailViewer?'thumbnail':'preview';
+  const mode=thumbnailViewer?'scoped-gallery-thumbnail-long':focusWindow?'scoped-gallery-focus-long':ownershipOnly?'scoped-gallery-ownership-long':extended?'scoped-gallery-long':'scoped-gallery-render';
   const manager=useKeplerAppStateManager();
   const foreground=useRef(manager.getCurrentState()==='active'),mounted=useRef(true),started=useRef(false),fault=useRef(false);
   const session=useRef<Session|null>(null),gallery=useRef<ReturnType<typeof createGalleryThumbnailPage>|null>(null);
@@ -95,7 +96,7 @@ export default function App({extended=false,ownershipOnly=false,focusWindow=fals
             const used=[...held.values()].reduce((a,b)=>a+b,0);
             if(held.size>=(scope==='gallery'&&!focusWindow?12:2))throw Error('count');
             if(scope==='gallery'&&(!path.endsWith('size=thumbnail')||limit!==Math.min(512*1024,4*1024*1024-used)))throw Error('budget');
-            if(scope==='viewer'&&(!path.endsWith('size=preview')||limit!==6*1024*1024))throw Error('viewer');
+            if(scope==='viewer'&&(!path.endsWith('size='+viewerQuality)||limit!==(thumbnailViewer?2:6)*1024*1024))throw Error('viewer');
           }
           const result=p.startRequest(token,id,path,method,body,limit);
           if(result==='none'){nativeId=id;nativePath=path;requests++;}
@@ -107,10 +108,11 @@ export default function App({extended=false,ownershipOnly=false,focusWindow=fals
           if(raw==='pending')return raw;
           if(raw.startsWith('file:')){
             const value=JSON.parse(raw.slice(5));
-            const expected=scope==='gallery'?
+            const expected=scope==='gallery'||thumbnailViewer?
               images.find(v=>nativePath==='/assets/'+v.id+'/thumbnail?size=thumbnail')?.thumbnail:
               nativePath==='/assets/'+images[0].id+'/thumbnail?size=preview'?images[0].preview:
               nativePath==='/assets/'+images[1].id+'/thumbnail?size=preview'?images[1].preview:undefined;
+            if(scope==='viewer'&&thumbnailViewer&&!ids.slice(0,2).some(id=>nativePath==='/assets/'+id+'/thumbnail?size=thumbnail'))throw Error('viewer route');
             if(!expected||value.byteLength!==expected.bytes||value.sha256!==expected.sha256||seen.has(value.path))throw Error('fingerprint');
             seen.add(value.path);held.set(id,value.byteLength);
           }
@@ -182,7 +184,7 @@ export default function App({extended=false,ownershipOnly=false,focusWindow=fals
     finally{close();}
   };
   return <View style={{flex:1,padding:28,backgroundColor:'#0d1320',gap:8}}>
-    <Text style={{color:'#fff',fontSize:24}}>LOCAL TEST ONLY: {focusWindow?'two-thumbnail focus window':ownershipOnly?'gallery ownership without rendering':'full gallery rendering'}</Text>
+    <Text style={{color:'#fff',fontSize:24}}>LOCAL TEST ONLY: {thumbnailViewer?'full gallery with thumbnail viewer':focusWindow?'two-thumbnail focus window':ownershipOnly?'gallery ownership without rendering':'full gallery rendering'}</Text>
     <Pressable hasTVPreferredFocus onPress={start} style={{padding:12,alignSelf:'flex-start',backgroundColor:'#204263'}}>
       <Text style={{color:'#fff',fontSize:20}}>Run scoped gallery test</Text>
     </Pressable>
@@ -208,7 +210,7 @@ export default function App({extended=false,ownershipOnly=false,focusWindow=fals
         onReady={()=>{if(serial.current===view.serial)loaded.current=view.serial;}}
         onFailed={()=>{if(serial.current===view.serial)fault.current=true;}}
         onCleanupFailed={()=>{fault.current=true;}}/>:
-      <PhotoViewer key={view.serial} source={view.source} photoId={view.photoId} quality="preview" copy={strings.en}
+      <PhotoViewer key={view.serial} source={view.source} photoId={view.photoId} quality={viewerQuality} copy={strings.en}
         onReady={()=>{if(serial.current===view.serial)loaded.current=view.serial;}}
         onFailed={()=>{if(serial.current===view.serial)fault.current=true;}}
         onCleanupFailed={()=>{fault.current=true;}}/>}

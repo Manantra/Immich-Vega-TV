@@ -41,6 +41,17 @@ class ComparisonTests(unittest.TestCase):
             pair=result["matched_pairs"][0]
             self.assertIn("84 versus 28",pair["workload_note"])
             self.assertEqual(pair["idle_delta_difference"]["TOTAL_Pss"],30)
+    def test_thumbnail_viewer_comparison_discloses_quality(self):
+        from run_managed_memory_controls import SCOPED_LONG,SCOPED_THUMBNAIL
+        from vega_scoped_fixture import expected_render,expected_thumbnail_viewer
+        with tempfile.TemporaryDirectory() as t:
+            p=Path(t);a,b=p/"full",p/"thumbnail"
+            self.make(a,SCOPED_LONG,123,50);self.make(b,SCOPED_THUMBNAIL,456,20)
+            for root,events in ((a,expected_render(rounds=6)),(b,expected_thumbnail_viewer())):
+                (root/"fixture.log").write_text("READY\n"+"\n".join(map(json.dumps,events))+"\n")
+            pair=compare([read_run(a,SCOPED_LONG),read_run(b,SCOPED_THUMBNAIL)])["matched_pairs"][0]
+            self.assertIn("720-square preview versus 250-square thumbnail",pair["workload_note"])
+            self.assertEqual(pair["idle_delta_difference"]["TOTAL_Pss"],30)
     def test_invalid_runs(self):
         with tempfile.TemporaryDirectory() as t:
             p=Path(t)/"a";mode=ASSET_MODES[0]

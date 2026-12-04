@@ -21,14 +21,15 @@ SCOPED_RENDER="scoped-gallery-render"
 SCOPED_LONG="scoped-gallery-long"
 SCOPED_OWNERSHIP="scoped-gallery-ownership-long"
 SCOPED_FOCUS="scoped-gallery-focus-long"
-SCOPED_MODES=(SCOPED_RENDER,SCOPED_LONG,SCOPED_OWNERSHIP,SCOPED_FOCUS)
+SCOPED_THUMBNAIL="scoped-gallery-thumbnail-long"
+SCOPED_MODES=(SCOPED_RENDER,SCOPED_LONG,SCOPED_OWNERSHIP,SCOPED_FOCUS,SCOPED_THUMBNAIL)
 ASSET_PROJECTS={"scoped-assets-repeated":"ScopedRepeatedAssetsProbe",
                 "scoped-assets-distinct":"ScopedDistinctAssetsProbe"}
 ASSET_MODES=tuple(ASSET_PROJECTS)
 SCOPED_LABELS=["baseline","gallery-1","viewer-1","viewer-2","gallery-2","cleared","idle-late"]
 SCOPED_LONG_LABELS=["baseline","gallery-1",*[label for i in range(1,7) for label in (f"viewer-{2*i-1}",f"viewer-{2*i}",f"gallery-{i+1}")],"cleared","idle-late"]
 def labels_for(mode):
-    if mode in (SCOPED_LONG,SCOPED_OWNERSHIP,SCOPED_FOCUS,*ASSET_MODES):return SCOPED_LONG_LABELS
+    if mode in (SCOPED_LONG,SCOPED_OWNERSHIP,SCOPED_FOCUS,SCOPED_THUMBNAIL,*ASSET_MODES):return SCOPED_LONG_LABELS
     if mode==SCOPED_RENDER:return SCOPED_LABELS
     if mode in ("file-render-long","file-render-720"):return LONG_FILE_LABELS
     if mode in RENDER_MODES:return RENDER_LABELS
@@ -76,6 +77,9 @@ def verify_messages(messages,mode):
         raise ValueError("Unexpected control phase sequence")
 
 def verify_requests(path,mode):
+    if mode==SCOPED_THUMBNAIL:
+        from vega_scoped_fixture import verify_thumbnail_viewer
+        return verify_thumbnail_viewer(path)
     if mode==SCOPED_FOCUS:
         from vega_scoped_fixture import verify_focus
         return verify_focus(path)
@@ -165,7 +169,7 @@ def preflight():
 def run(output,mode,heap=False,*,allow_main_reinstall=False):
     if mode in (*SCOPED_MODES,*ASSET_MODES,"file-adapter-render","file-viewer-render") and not allow_main_reinstall:
         raise ValueError("Adapter test requires approval for possible main-app reinstall")
-    if mode in (SCOPED_LONG,SCOPED_OWNERSHIP,SCOPED_FOCUS,*ASSET_MODES) and heap:raise ValueError("Long gallery requires PSS")
+    if mode in (SCOPED_LONG,SCOPED_OWNERSHIP,SCOPED_FOCUS,SCOPED_THUMBNAIL,*ASSET_MODES) and heap:raise ValueError("Long gallery requires PSS")
     labels=labels_for(mode)
     preflight()
     output.mkdir(parents=True,exist_ok=False)
@@ -180,7 +184,7 @@ def run(output,mode,heap=False,*,allow_main_reinstall=False):
         main_pkg=ROOT/".vega-local/ImmichVegaTV-quality-8a76d6a/build/aarch64-release/immichvegatv_aarch64.vpkg"
         if hashlib.sha256(main_pkg.read_bytes()).hexdigest()!="d5a83a52e0c12d4fc6ff2c927abe91461b9c6900d85ff07d92eca7b89978f710":
             raise ValueError("Unexpected main restore package")
-    project=ASSET_PROJECTS[mode] if mode in ASSET_MODES else "CaresManagedScopedFocusProbe" if mode==SCOPED_FOCUS else "CaresManagedScopedOwnershipProbe" if mode==SCOPED_OWNERSHIP else "CaresManagedScopedLongGalleryProbe" if mode==SCOPED_LONG else "CaresManagedScopedGalleryProbe" if mode==SCOPED_RENDER else "CaresManagedFileViewerProbe" if mode=="file-viewer-render" else "CaresManagedFileAdapterProbe" if mode=="file-adapter-render" else "CaresManagedSmallFileProbe" if mode=="file-render-720" else "CaresManagedLongFileProbe" if mode=="file-render-long" else "CaresManagedFileProbe" if mode=="file-render" else "CaresManagedBridgeProbe" if mode in BRIDGE_MODES else SPLIT_PROJECT if mode in (*SPLIT_MODES,"asset-render") else PROJECT
+    project=ASSET_PROJECTS[mode] if mode in ASSET_MODES else "CaresManagedScopedThumbnailProbe" if mode==SCOPED_THUMBNAIL else "CaresManagedScopedFocusProbe" if mode==SCOPED_FOCUS else "CaresManagedScopedOwnershipProbe" if mode==SCOPED_OWNERSHIP else "CaresManagedScopedLongGalleryProbe" if mode==SCOPED_LONG else "CaresManagedScopedGalleryProbe" if mode==SCOPED_RENDER else "CaresManagedFileViewerProbe" if mode=="file-viewer-render" else "CaresManagedFileAdapterProbe" if mode=="file-adapter-render" else "CaresManagedSmallFileProbe" if mode=="file-render-720" else "CaresManagedLongFileProbe" if mode=="file-render-long" else "CaresManagedFileProbe" if mode=="file-render" else "CaresManagedBridgeProbe" if mode in BRIDGE_MODES else SPLIT_PROJECT if mode in (*SPLIT_MODES,"asset-render") else PROJECT
     pkg=ROOT/".vega-local"/project/f"build/aarch64-release/{project.lower()}_aarch64.vpkg"
     if not main_pkg.is_file() or not pkg.is_file():raise RuntimeError("Missing package")
     server=stream=keypress=None
@@ -285,6 +289,8 @@ if __name__=="__main__":
             verify_package(ROOT/".vega-local"/project/f"build/{arch}-release/{project.lower()}_{arch}.vpkg",arch)
     elif args.mode in BRIDGE_MODES:
         verify_managed_packages(managed_formats=True,managed_bridge=True)
+    elif args.mode==SCOPED_THUMBNAIL:
+        verify_managed_packages(managed_formats=True,managed_scoped_thumbnail=True)
     elif args.mode==SCOPED_FOCUS:
         verify_managed_packages(managed_formats=True,managed_scoped_focus=True)
     elif args.mode==SCOPED_OWNERSHIP:

@@ -5444,3 +5444,67 @@ retention was not independently checked. No production
 code, server settings, trust policy, native library or
 login gate changed. No cache-specific blocked experiment
 was repeated. Real hardware and remote CI remain unverified.
+
+### Full-gallery thumbnail-quality viewer control
+
+The new scoped-gallery-thumbnail-long diagnostic preserves
+the full twelve-card gallery, focus behavior, actual
+PhotoViewer component, six switch rounds and 22 phase
+labels of scoped-gallery-long. It explicitly requests
+thumbnail quality for the twelve viewer displays instead
+of preview. The existing viewer thumbnail transfer cap
+is 2 MiB (rather than 6 MiB for preview); gallery caps
+and scope exclusivity are unchanged. The native wrapper
+rejects unexpected viewer routes, checks the exact fixture
+byte lengths and SHA-256 fingerprints, and requires unique
+paths, explicit individual release and exact scope/close
+accounting. The unchanged PhotoViewer onLoad readiness
+callback is not an independent decoded pixel measurement.
+
+The fixture provides 250-square thumbnails and 720-square
+previews. All 84 gallery requests are unchanged; the twelve
+viewer requests are explicit thumbnails, for 96 image
+requests and two versions, 96 unique paths and releases,
+12 switches and one close. The synthetic viewer pixel
+count is reduced by 87.9% per image. The total expected
+encoded image body bytes change from 34451268 to 18031968.
+The thumbnail and preview fixture bytes also differ in
+content and encoding; this is a quality/workload comparison,
+not an isolated decoder-allocation test. Real Immich
+thumbnail/preview dimensions and compression may differ.
+The reduced-quality choice is diagnostic only: no automatic
+downgrade, source retention, persistent caching or production
+default change is introduced.
+
+All 186 TypeScript tests passed, including a full six-round
+mock-native integration with explicit thumbnail quality
+and the 2 MiB viewer admission cap. All 34 targeted Python
+tests passed (fixture, comparison, managed controls,
+asset generator, lifecycle, monitor). The independent
+fixture verifier rejects the preview sequence for this
+mode, missing, reordered or extra events; approval and PSS
+admission guards are tested. The comparison tool labels
+the same image count but changed viewer quality. Native
+host scoped-session regression passed.
+
+Build uses the same official SDK staging steps as the
+focus-window control, with project CaresManagedScopedThumbnailProbe
+and NativeManagedScopedThumbnailProbe.tsx as NativeModuleCheck.tsx.
+The existing module 0.0.23 and isolated synthetic CA are
+unchanged. The SDK typecheck passed.
+
+After package validation and separate approval of possible
+main-app preference loss, run:
+```bash
+python3 tests/run_managed_memory_controls.py .vega-local/scoped-thumbnail-run scoped-gallery-thumbnail-long pss --allow-main-reinstall
+python3 tests/compare_scoped_renderer_memory.py \
+  --scoped-gallery-long .vega-local/scoped-long-gallery-run/scoped-gallery-long \
+  --scoped-gallery-thumbnail-long .vega-local/scoped-thumbnail-run/scoped-gallery-thumbnail-long
+```
+
+No new emulator measurement, physical hardware test,
+production integration or real login in this step.
+
+Both release build and all three VPT identity/native module/
+isolated CA checks passed. Read-only serial-bound emulator
+preflight passed. The packages are built, not installed.

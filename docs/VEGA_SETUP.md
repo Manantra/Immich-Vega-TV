@@ -1033,3 +1033,60 @@ and report the limitation. Visually inspect both languages
 and safe-area/layout behavior on the TV emulator. Physical
 hardware, actual screenshot appearance, renderer retention,
 remote CI and release readiness are unverified.
+
+### TV design: installed runtime and screenshot verification
+
+With explicit user approval, the reviewed design package was
+hash-checked, ABI-validated and installed on the ARM64 VVD.
+The previous browse-focus package remains available for rollback.
+The tv-design Appium scenario passed twice (62.58 and 82.91
+seconds including setup), confirming the welcome title,
+disabled-login notice, offline library, and all six previously
+verified focus-return targets. Four PNG files were captured on
+each run. Visual review found the library and gallery captures
+still showing loading states and the file named viewer showing
+the preceding gallery. Adding a two-second capture delay
+produced byte-identical PNGs; the ineffective test change was
+reverted. PNG validity and accessibility readiness are not
+proof that the screenshot depicts the current frame.
+
+The official VDA reference documents that gwsi-tool-screenshooter
+is not supported on VVD:
+https://developer.amazon.com/docs/vega/2.0/vda-tools
+Instead, the actual Vega Virtual Device host window was
+identified by its title and the running SDK QEMU PID. The
+macOS screenshot tool captured only that window, with the
+simulator app confirmed VISIBLE. Device-bound remote Enter
+opened the synthetic album and then the first photo. All
+three window captures were visually inspected and retained
+unchanged in .vega-local/tv-design-window-screenshots. A
+reviewed collection in .vega-local/tv-design-reviewed-screenshots
+contains the original 1920x1080 Appium welcome image and
+three host window PNGs cropped only to the nontransparent
+1512x760 window bounds (library, gallery, viewer). The latter
+include the actual virtual remote. SHA256SUMS.txt verified
+all four files. The reviewed folder was opened locally in
+Finder. No personal media or other desktop windows captured,
+no public upload, no artificial image enhancement.
+
+The English welcome, four category cards, loaded album,
+three loaded synthetic photo tiles, and photo viewer with
+quality/position/status labels and focus border were visible
+without obvious clipping at the tested viewport. The tiny
+96x54 synthetic image is not evidence of real photo resolution
+or quality. German visual layout, other viewport sizes,
+settings appearance and full 12-tile scroll behavior remain
+to be checked; arithmetic and localization key tests are not
+visual tests.
+
+The full offline regression completed with exit zero
+(65.57 seconds), confirming library navigation, pagination,
+viewer readiness, previous/next, five-second automatic
+slideshow advance, pause, resume, wrap, favorites and
+disconnect. Initial Appium health polls failed before the
+server became ready; subsequent checks succeeded. Final
+main app VISIBLE (PID 2379518), test server gone, no scoped
+fixture mapping on port 18786. The design remains installed.
+Only emulator-5554 was targeted; preference retention was
+not independently measured. No new memory, video playback,
+real server, physical-device or remote CI verification.

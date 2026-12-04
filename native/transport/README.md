@@ -5583,3 +5583,73 @@ independently checked. No production code, server
 configuration, native module, trust policy or live-login
 gate changed. Physical hardware and remote CI remain
 unverified.
+
+### Documented Vega resize-method control
+
+Reviewed the official React Native Vega 0.83 Image reference
+(https://www.developer.amazon.com/docs/react-native-vega/0.83/image)
+and Vega 2.0 native ResizeMethod reference
+(https://developer.amazon.com/docs/vega-native-api/2.0/structs.ResizeMethod.com_amazon_kepler_uitoolkit_view)
+on 2026-12-04. They describe the supported resize method
+as resizing encoded images before decoding, rather than
+merely scaling at display. The installed React Native
+0.83.0 generated ImageProps declarations also accept
+resizeMethod. resizeMultiplier is documented for Android
+only and is not used. Neither reference provides an exact
+decoded-size guarantee, a memory budget or cache-eviction
+guarantee for this workload.
+
+The new scoped-gallery-resize-long diagnostic explicitly
+passes resizeMethod="resize" to every gallery Image and
+the real PhotoViewer. PhotoViewer accepts an optional
+resizeMethod prop; existing production callers omit it
+and retain the platform default. No production call site,
+quality setting, native transport or file lifetime changes.
+No additional dependency, resizeMultiplier, native cache
+API, persistent cache or renderer reset is introduced.
+
+Compare against scoped-gallery-long with default resize
+behavior: same 84 gallery thumbnails (250-square), twelve
+720-square previews, two version requests, identical
+fixture byte fingerprints and counts, 96 unique paths and
+individual releases, 12 switches, one close, identical
+view geometry and 22 phase labels. This changes resize
+behavior for both gallery and viewer together, not a
+factorial comparison. The existing onLoad callbacks
+confirm rendering readiness, not decoded pixel sizes.
+Auto may already choose resizing, so a measurable
+benefit is not guaranteed. A single comparison cannot
+establish a long-term plateau or prove image quality.
+
+The independent verifier rejects truncated, reordered,
+extra and thumbnail-viewer request sequences and wrong
+mode markers. PSS and approval gates are retained. The
+comparison utility identifies the identical bytes/counts
+and explicit resize change. All 186 TypeScript and 36
+targeted Python tests passed; the native scoped-session
+host regression also passed.
+
+Build uses the same official SDK staging steps as the
+thumbnail viewer control, with CaresManagedScopedResizeProbe,
+NativeManagedScopedResizeProbe.tsx as NativeModuleCheck.tsx,
+the updated shared gallery probe and PhotoViewer, and
+the existing module 0.0.23.
+
+After successful package verification and separate
+approval of possible main-app preference loss:
+```bash
+python3 tests/run_managed_memory_controls.py .vega-local/scoped-resize-run scoped-gallery-resize-long pss --allow-main-reinstall
+python3 tests/compare_scoped_renderer_memory.py \
+  --scoped-gallery-long .vega-local/scoped-long-gallery-run/scoped-gallery-long \
+  --scoped-gallery-resize-long .vega-local/scoped-resize-run/scoped-gallery-resize-long
+```
+
+No new emulator installation, real images, real login,
+server settings, native module or trust changes. The
+previously blocked cache-specific experiment is not
+revisited. Physical-device and remote CI results remain
+unverified.
+
+SDK typecheck, release build and all three VPT identity/
+native module/isolated CA checks passed. Read-only
+serial-bound preflight passed. Packages built, not installed.

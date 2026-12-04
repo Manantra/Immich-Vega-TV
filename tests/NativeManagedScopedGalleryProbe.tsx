@@ -35,10 +35,11 @@ function OwnershipViewer({source,photoId,onReady,onFailed,onCleanupFailed}:{
   },[source,photoId]);
   return <View style={{flex:1}}><Text style={{color:'#fff'}}>Preview lease held (not rendered)</Text></View>;
 }
-export default function App({extended=false,ownershipOnly=false,focusWindow=false,thumbnailViewer=false}:{extended?:boolean;ownershipOnly?:boolean;focusWindow?:boolean;thumbnailViewer?:boolean}){
-  const rounds=extended||ownershipOnly||focusWindow||thumbnailViewer?6:1;
+export default function App({extended=false,ownershipOnly=false,focusWindow=false,thumbnailViewer=false,forceResize=false}:{extended?:boolean;ownershipOnly?:boolean;focusWindow?:boolean;thumbnailViewer?:boolean;forceResize?:boolean}){
+  const rounds=extended||ownershipOnly||focusWindow||thumbnailViewer||forceResize?6:1;
+  const resizeMethod=forceResize?'resize':undefined;
   const viewerQuality=thumbnailViewer?'thumbnail':'preview';
-  const mode=thumbnailViewer?'scoped-gallery-thumbnail-long':focusWindow?'scoped-gallery-focus-long':ownershipOnly?'scoped-gallery-ownership-long':extended?'scoped-gallery-long':'scoped-gallery-render';
+  const mode=forceResize?'scoped-gallery-resize-long':thumbnailViewer?'scoped-gallery-thumbnail-long':focusWindow?'scoped-gallery-focus-long':ownershipOnly?'scoped-gallery-ownership-long':extended?'scoped-gallery-long':'scoped-gallery-render';
   const manager=useKeplerAppStateManager();
   const foreground=useRef(manager.getCurrentState()==='active'),mounted=useRef(true),started=useRef(false),fault=useRef(false);
   const session=useRef<Session|null>(null),gallery=useRef<ReturnType<typeof createGalleryThumbnailPage>|null>(null);
@@ -184,14 +185,14 @@ export default function App({extended=false,ownershipOnly=false,focusWindow=fals
     finally{close();}
   };
   return <View style={{flex:1,padding:28,backgroundColor:'#0d1320',gap:8}}>
-    <Text style={{color:'#fff',fontSize:24}}>LOCAL TEST ONLY: {thumbnailViewer?'full gallery with thumbnail viewer':focusWindow?'two-thumbnail focus window':ownershipOnly?'gallery ownership without rendering':'full gallery rendering'}</Text>
+    <Text style={{color:'#fff',fontSize:24}}>LOCAL TEST ONLY: {forceResize?'full gallery with forced resize':thumbnailViewer?'full gallery with thumbnail viewer':focusWindow?'two-thumbnail focus window':ownershipOnly?'gallery ownership without rendering':'full gallery rendering'}</Text>
     <Pressable hasTVPreferredFocus onPress={start} style={{padding:12,alignSelf:'flex-start',backgroundColor:'#204263'}}>
       <Text style={{color:'#fff',fontSize:20}}>Run scoped gallery test</Text>
     </Pressable>
     <Text style={{color:'#fff',fontSize:20}}>{message}</Text>
     {!!tiles.length&&<View style={{width:640,flexDirection:'row',flexWrap:'wrap'}}>
       {tiles.map((tile,i)=><View key={tile.id} style={{width:150,height:104,margin:4,backgroundColor:'#273345',justifyContent:'center',alignItems:'center'}}>
-        {tile.uri&&!ownershipOnly?<Image key={tile.uri} source={{uri:tile.uri}} resizeMode="contain" style={{width:144,height:98}}
+        {tile.uri&&!ownershipOnly?<Image key={tile.uri} source={{uri:tile.uri}} resizeMode="contain" resizeMethod={resizeMethod} style={{width:144,height:98}}
           onLoad={event=>{
             if(!latest.current.some(t=>t.id===tile.id&&t.uri===tile.uri))return;
             const {width,height}=event.nativeEvent.source;
@@ -210,7 +211,7 @@ export default function App({extended=false,ownershipOnly=false,focusWindow=fals
         onReady={()=>{if(serial.current===view.serial)loaded.current=view.serial;}}
         onFailed={()=>{if(serial.current===view.serial)fault.current=true;}}
         onCleanupFailed={()=>{fault.current=true;}}/>:
-      <PhotoViewer key={view.serial} source={view.source} photoId={view.photoId} quality={viewerQuality} copy={strings.en}
+      <PhotoViewer key={view.serial} source={view.source} photoId={view.photoId} quality={viewerQuality} resizeMethod={resizeMethod} copy={strings.en}
         onReady={()=>{if(serial.current===view.serial)loaded.current=view.serial;}}
         onFailed={()=>{if(serial.current===view.serial)fault.current=true;}}
         onCleanupFailed={()=>{fault.current=true;}}/>}

@@ -8,12 +8,13 @@ import type {strings} from './strings';
 
 type Props={
   source:ViewerSource; photoId:string; quality:ViewerQuality; copy:typeof strings.en;
+  resizeMethod?:'auto'|'resize';
   onReady:()=>void; onFailed:()=>void; onCleanupFailed?:()=>void;
 };
 type Controller=ReturnType<typeof createViewerLifecycle>;
 type Snapshot={source:ViewerSource;photoId:string;quality:ViewerQuality;owner:Controller;state:ViewerState};
 
-export default function PhotoViewer({source,photoId,quality,copy,onReady,onFailed,onCleanupFailed}:Props){
+export default function PhotoViewer({source,photoId,quality,copy,resizeMethod,onReady,onFailed,onCleanupFailed}:Props){
   const [snapshot,setSnapshot]=useState<Snapshot|null>(null);
   const current=useRef<Controller|null>(null);
   const callbacks=useRef({onReady,onFailed,onCleanupFailed});
@@ -39,7 +40,7 @@ export default function PhotoViewer({source,photoId,quality,copy,onReady,onFaile
   const image=state?.kind==='rendering'||state?.kind==='ready'?state.image:null;
   return <View style={styles.viewerImage}>
     {state?.kind==='failed'?<Text style={styles.error}>{copy.unavailable}</Text>:image?
-      <Image accessibilityLabel={copy.preview} source={{uri:image.uri}} resizeMode="contain" style={styles.image}
+      <Image accessibilityLabel={copy.preview} source={{uri:image.uri}} resizeMode="contain" resizeMethod={resizeMethod} style={styles.image}
         onLoad={()=>{if(current.current===active?.owner)active.owner.loaded(image);}}
         onError={()=>{if(current.current===active?.owner)active.owner.loadFailed(image);}}/>:
       <ActivityIndicator accessibilityLabel={copy.loading} color="#93c5fd"/>}

@@ -10,6 +10,7 @@ import tempfile
 import time
 from run_native_lifecycle_probe import ROOT, MAIN, PROBE, LAUNCHER, SERIAL, command, device, until, stop, verify_managed_packages
 from vvd_memory_monitor import MemoryMonitor
+from verified_main_restore import verify_restore, verify_digest
 from vega_managed_image_fixture import FIRST, route, fixture_event, png
 from vega_response_cancel_fixture import read_events
 
@@ -167,24 +168,19 @@ def preflight():
     if PROBE in installed or MAIN not in installed or LAUNCHER not in installed:raise RuntimeError("Unexpected app set")
     if device("is-port-forwarded","--port",PORT,"--forward","false")!="false":raise RuntimeError("Existing mapping")
 
-def run(output,mode,heap=False,*,allow_main_reinstall=False):
-    if mode in (*SCOPED_MODES,*ASSET_MODES,"file-adapter-render","file-viewer-render") and not allow_main_reinstall:
-        raise ValueError("Adapter test requires approval for possible main-app reinstall")
+def run(output,mode,heap=False,*,allow_main_reinstall=False,restore_package=None,restore_sha256=None):
+    if not allow_main_reinstall:
+        raise ValueError("Diagnostic test requires approval for possible main-app reinstall")
     if mode in (SCOPED_LONG,SCOPED_OWNERSHIP,SCOPED_FOCUS,SCOPED_THUMBNAIL,SCOPED_RESIZE,*ASSET_MODES) and heap:raise ValueError("Long gallery requires PSS")
+    main_pkg=verify_restore(restore_package,restore_sha256)
     labels=labels_for(mode)
     preflight()
     output.mkdir(parents=True,exist_ok=False)
     import json
     (output/"profile.json").write_text(json.dumps({"mode":mode,"profile":"heap" if heap else "pss"})+"\n")
+    (output/"restore-sha256.txt").write_text(restore_sha256+"\n")
     fixture_log=output/"fixture.log"
     log=output/"device.log"
-    main_pkg=ROOT/".vega-local/ImmichVegaTV/build/aarch64-release/immichvegatv_aarch64.vpkg"
-    if mode in (*SCOPED_MODES,*ASSET_MODES,"file-adapter-render","file-viewer-render"):
-        # Preserve the latest authorized main build, not the older rollback.
-        import hashlib
-        main_pkg=ROOT/".vega-local/ImmichVegaTV-quality-8a76d6a/build/aarch64-release/immichvegatv_aarch64.vpkg"
-        if hashlib.sha256(main_pkg.read_bytes()).hexdigest()!="d5a83a52e0c12d4fc6ff2c927abe91461b9c6900d85ff07d92eca7b89978f710":
-            raise ValueError("Unexpected main restore package")
     project=ASSET_PROJECTS[mode] if mode in ASSET_MODES else "CaresManagedScopedResizeProbe" if mode==SCOPED_RESIZE else "CaresManagedScopedThumbnailProbe" if mode==SCOPED_THUMBNAIL else "CaresManagedScopedFocusProbe" if mode==SCOPED_FOCUS else "CaresManagedScopedOwnershipProbe" if mode==SCOPED_OWNERSHIP else "CaresManagedScopedLongGalleryProbe" if mode==SCOPED_LONG else "CaresManagedScopedGalleryProbe" if mode==SCOPED_RENDER else "CaresManagedFileViewerProbe" if mode=="file-viewer-render" else "CaresManagedFileAdapterProbe" if mode=="file-adapter-render" else "CaresManagedSmallFileProbe" if mode=="file-render-720" else "CaresManagedLongFileProbe" if mode=="file-render-long" else "CaresManagedFileProbe" if mode=="file-render" else "CaresManagedBridgeProbe" if mode in BRIDGE_MODES else SPLIT_PROJECT if mode in (*SPLIT_MODES,"asset-render") else PROJECT
     pkg=ROOT/".vega-local"/project/f"build/aarch64-release/{project.lower()}_aarch64.vpkg"
     if not main_pkg.is_file() or not pkg.is_file():raise RuntimeError("Missing package")
@@ -269,7 +265,17 @@ def run(output,mode,heap=False,*,allow_main_reinstall=False):
             cleanup("uninstall",uninstall)
         cleanup("fixture",lambda:stop(server))
         if owns_mapping:cleanup("mapping",lambda:device("stop-port-forwarding","--port",PORT,"--forward","false"))
-        if install_attempted:cleanup("restore main",lambda:print(command(*app_args(main_pkg,MAIN),timeout=45),flush=True))
+        if install_attempted:
+            def restore():
+                verify_digest(main_pkg,restore_sha256)
+                print(command(*app_args(main_pkg,MAIN),timeout=45),flush=True)
+                def visible():
+                    return any(len(row.split())>=5 and row.split()[0]==MAIN and row.split()[4]=="VISIBLE"
+                               for row in command(*vda_args("shell","vlcm list")).splitlines())
+                until(visible,15,"Main not visible",.2)
+                if MAIN not in device("installed-apps").splitlines() or PROBE in device("installed-apps").splitlines():
+                    raise RuntimeError("Unexpected installed apps after cleanup")
+            cleanup("restore main",restore)
         if errors:raise RuntimeError("Cleanup incomplete: "+"; ".join(errors))
 
 if __name__=="__main__":
@@ -279,8 +285,12 @@ if __name__=="__main__":
     parser.add_argument("profile",nargs="?",choices=("pss","heap"))
     parser.add_argument("--heap",action="store_true")
     parser.add_argument("--allow-main-reinstall",action="store_true",help="Explicit approval for possible local main-app preference loss")
+    parser.add_argument("--restore-package",type=Path,required=True,help="Explicit approved main ARM64 package")
+    parser.add_argument("--restore-sha256",required=True,help="Expected SHA-256 of that package")
     args=parser.parse_args()
-    if args.mode in (*SCOPED_MODES,*ASSET_MODES,"file-adapter-render","file-viewer-render") and not args.allow_main_reinstall:parser.error("Adapter test requires approval for possible main-app reinstall")
+    if not args.allow_main_reinstall:parser.error("Diagnostic test requires approval for possible main-app reinstall")
+    try:verify_digest(args.restore_package,args.restore_sha256)
+    except ValueError as e:parser.error(str(e))
     try:heap=profile_for(args.mode,args.profile,args.heap)
     except ValueError as e:parser.error(str(e))
     if args.mode in ASSET_MODES:
@@ -321,4 +331,4 @@ if __name__=="__main__":
     else:
         verify_managed_packages(managed_formats=True,managed_memory=True)
         verify_assets()
-    run(args.output.resolve()/args.mode,args.mode,heap,allow_main_reinstall=args.allow_main_reinstall)
+    run(args.output.resolve()/args.mode,args.mode,heap,allow_main_reinstall=args.allow_main_reinstall,restore_package=args.restore_package,restore_sha256=args.restore_sha256)

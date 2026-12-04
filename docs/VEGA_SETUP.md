@@ -1881,3 +1881,58 @@ The new app stays installed with German selected.
 real-server connectivity or TLS verification, memory
 stress, physical device or remote CI test in this step.
 The live-login gate remains closed.
+
+## Diagnostic rollback admission (2026-12-05)
+
+The historical commands in native/transport/README.md for
+tests/run_managed_memory_controls.py and
+tests/run_scoped_bridge_probe.py are archival observations,
+not ready-to-run instructions. Their old fixed main-package
+paths no longer match the current installed server-setup
+build. Both runners now require the explicit
+--allow-main-reinstall, --restore-package and
+--restore-sha256 arguments, including memory modes that
+previously did not require separate reinstall approval.
+There is no default restore path. The Python entry points
+also fail before device preflight without these inputs.
+
+Before any future authorized run, independently confirm
+the actual installed baseline and obtain approval for the
+specific diagnostic installation, main-app restoration and
+possible loss of local preferences. A user-supplied digest
+does not by itself establish that the package is the current
+installed build. The new helper verifies a regular ARM64
+package, exact lowercase SHA-256, strict VPT validation,
+main component identity, main transport presence, absence
+of known diagnostic/key assets and the pinned public CA.
+It records the approved digest and rechecks it immediately
+before restoration. Both runners require the restored main
+component to become VISIBLE and the diagnostic component
+to be absent from the installed app set before claiming
+successful cleanup. Scoped bridge shell, launch, key input,
+log and Appium target selection are explicitly bound to
+emulator-5554, like the memory runner. No live server is
+involved in these checks.
+
+The previously installed bilingual server-setup ARM64
+package was checked read-only using the new helper:
+.vega-local/ImmichVegaTV-server-setup/build/aarch64-release/immichvegatv_aarch64.vpkg
+SHA-256:
+ed8985b873d08c4adbed64d389a5bb51edeb5adf13ac5c10c2bb5b5d12f0ecab
+VPT identity, ABI, certificate pin and digest passed.
+This is a historical verified local package, not an
+automatic selection for any future run.
+
+Three new offline tests cover digest mismatch, missing
+approval or explicit rollback inputs, nonregular package,
+wrong identity and forbidden diagnostic/credential assets.
+All passed; registered in core CI. The 25 existing
+memory/scoped/render fixture tests passed (6 + 10 + 2 + 7);
+229 TypeScript tests passed. No emulator installation or
+diagnostic runtime was performed. Host pressure remained
+level 2 and four existing containers remained running.
+Other historical runners (including run_native_lifecycle_probe.py
+and run_managed_recovery_probe.py) still require separate
+review of their rollback targets, approval and target
+binding before execution; this change does not certify
+them. The live connection gate remains closed.

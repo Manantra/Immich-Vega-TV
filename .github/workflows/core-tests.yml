@@ -37,6 +37,7 @@ jobs:
       - run: python3 tests/test_vega_managed_image_fixture.py
       - run: python3 tests/test_vega_managed_formats_fixture.py
       - run: python3 tests/test_managed_memory_controls.py
+      - run: python3 tests/test_verified_main_restore.py
       - run: python3 tests/test_vega_managed_render_fixture.py
       - run: python3 tests/test_vega_scoped_fixture.py
       - run: python3 tests/test_scoped_render_assets.py

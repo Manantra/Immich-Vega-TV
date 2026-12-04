@@ -5508,3 +5508,78 @@ production integration or real login in this step.
 Both release build and all three VPT identity/native module/
 isolated CA checks passed. Read-only serial-bound emulator
 preflight passed. The packages are built, not installed.
+
+### Full-gallery thumbnail viewer: Vega runtime result
+
+The approved scoped-gallery-thumbnail-long run completed
+on the verified ARM64 simulated TV (PID 2035543, runner
+exit zero, 315.88 seconds including setup and teardown).
+All three package checks passed. The independent fixture
+confirmed 98 ordered requests (96 thumbnail images and
+two version requests); the diagnostic confirmed 96 unique
+paths and releases, 12 scope switches and one close.
+All 22 phases and the terminal ALL PASS marker were
+reverified, with 308 same-process phase samples.
+
+| Phase | Preview viewer PSS | Thumbnail viewer PSS |
+| --- | ---: | ---: |
+| Baseline | 91786 | 78470 |
+| Gallery 1 | 102632 | 88432 |
+| Viewer 1 | 109512 | 89280 |
+| Viewer 2 | 111398.5 | 89793.5 |
+| Gallery 2 | 115508.5 | 94692 |
+| Viewer 3 | 118977 | 95532 |
+| Viewer 4 | 121240.5 | 96004 |
+| Gallery 3 | 124756.5 | 100048 |
+| Viewer 5 | 127932.5 | 99980 |
+| Viewer 6 | 135080 | 99907 |
+| Gallery 4 | 135440 | 103124 |
+| Viewer 7 | 138657 | 103380 |
+| Viewer 8 | 142201 | 103625.5 |
+| Gallery 5 | 143015.5 | 106809 |
+| Viewer 9 | 146605 | 107076 |
+| Viewer 10 | 150156.5 | 107328 |
+| Gallery 6 | 150700.5 | 110800 |
+| Viewer 11 | 153921 | 111064 |
+| Viewer 12 | 154013 | 111312 |
+| Gallery 7 | 154940 | 114476 |
+| Cleared | 154957 | 114492 |
+| Idle late | 154957 | 114511 |
+
+Raw monitor units. Thumbnail viewer idle-late growth is
+36041 (+45.9%) versus 63171 (+68.8%) for preview: 27130
+less, or a 42.9% reduction in absolute growth. Native
+heap growth is nearly identical (2200 versus 2204).
+OTHER_Uss growth is 35556 versus 63024, OTHER_Rss 36996
+versus 63640. Initial RSS is almost identical, while
+baseline PSS differs by 13316. Compare absolute deltas
+rather than relative percentages alone. Neither guard
+triggered. Both retain memory after sources are removed.
+Different image content, encoded sizes, decoded sizes
+and separate process conditions prevent attributing the
+entire delta to decoded resolution alone.
+
+Preserve the full-gallery design and existing explicit
+quality selection. The lower-quality option has measurable
+benefit in this workload but is not a lasting plateau or
+a reason to silently downgrade all images. The 250-square
+test thumbnail is a substantial visible quality tradeoff
+on a TV. The next design review should assess whether
+the official image pipeline provides a documented,
+supported decode-size or intermediate-quality option
+that preserves useful image detail without altering
+trust or ownership boundaries. Do not retry the blocked
+cache experiment or assume a production memory budget.
+
+All six completed comparisons were independently
+reverified (132 phases, 1880 phase samples).
+Local report: .vega-local/scoped-six-memory-comparison.json.
+The exact main package was restored. Independent checks
+confirmed main VISIBLE (PID 2085048), no installed
+diagnostic, no reverse mapping on fixture port 18786,
+no running memory monitor and both original emulators
+connected. Local demo preference retention was not
+independently checked. No production code, server
+configuration, native module, trust policy or live-login
+gate changed. Physical hardware and remote CI remain
+unverified.

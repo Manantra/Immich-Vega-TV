@@ -7,8 +7,9 @@ import re
 import subprocess
 import sys
 import time
-from run_native_lifecycle_probe import ROOT, MAIN, PROBE, command, device, state, until, stop, verify_managed_packages
+from run_native_lifecycle_probe import ROOT, MAIN, PROBE, command, device, state, until, stop, verify_managed_packages, vda_args, app_args
 from run_managed_memory_controls import preflight, PORT
+from verified_main_restore import verify_restore, restore_main, add_restore_arguments, check_mapping_absent
 from vega_managed_render_fixture import event
 from vega_response_cancel_fixture import read_events
 
@@ -29,13 +30,16 @@ def verify_fixture_only(messages,path):
     if messages!=["FIXTURE START",FIXTURE_PASS] or read_events(path)!=[]:
         raise ValueError("Unexpected offline recovery fixture result")
 
-def run(output,fixture_only=False):
+def run(output,fixture_only=False,*,allow_main_reinstall=False,restore_package=None,restore_sha256=None):
+    if not allow_main_reinstall:
+        raise ValueError("Diagnostic test requires approval for possible main-app reinstall")
+    main_pkg=verify_restore(restore_package,restore_sha256)
     preflight()
     verify_managed_packages(managed_formats=True,managed_recovery=not fixture_only,managed_recovery_fixture=fixture_only)
     output.mkdir(parents=True,exist_ok=False)
+    (output/"restore-sha256.txt").write_text(restore_sha256+"\n")
     fixture_log=output/"fixture.log"
     log=output/"device.log"
-    main_pkg=ROOT/".vega-local/ImmichVegaTV/build/aarch64-release/immichvegatv_aarch64.vpkg"
     project="CaresManagedRecoveryFixtureProbe" if fixture_only else "CaresManagedRecoveryProbe"
     pkg=ROOT/".vega-local"/project/f"build/aarch64-release/{project.lower()}_aarch64.vpkg"
     if not main_pkg.is_file() or not pkg.is_file():raise RuntimeError("Missing package")
@@ -50,11 +54,11 @@ def run(output,fixture_only=False):
             device("start-port-forwarding","--port",PORT,"--forward","false")
             owns_mapping=True
         with log.open("w") as out:
-            stream=subprocess.Popen(["vega","exec","vda","shell","loggingctl log -f -v com.manantra.immichvegatv.netprobe"],
+            stream=subprocess.Popen(vda_args("shell","loggingctl log -f -v com.manantra.immichvegatv.netprobe"),
                                     stdout=out,stderr=subprocess.STDOUT,start_new_session=True)
         time.sleep(1)
         install_attempted=True
-        print(command("vega","run-app",str(pkg),PROBE,timeout=45),flush=True)
+        print(command(*app_args(pkg,PROBE),timeout=45),flush=True)
         first=until(lambda:s[0] if (s:=state()) and s[1]=="VISIBLE" else None,15,"Probe not visible",.2)
         def messages(pid):
             return [m.group(1) for line in log.read_text(errors="replace").splitlines()
@@ -65,7 +69,7 @@ def run(output,fixture_only=False):
             return len(current)>=count
         def enter(pid):
             if state()!=(pid,"VISIBLE"):raise RuntimeError("Lost foreground")
-            return subprocess.Popen(["vega","exec","vda","shell","inputd-cli button_press KEY_ENTER"],
+            return subprocess.Popen(vda_args("shell","inputd-cli button_press KEY_ENTER"),
                                     stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
         time.sleep(5)
         keypress=enter(first)
@@ -111,12 +115,14 @@ def run(output,fixture_only=False):
             cleanup("terminate",terminate);cleanup("uninstall",uninstall)
         cleanup("fixture",lambda:stop(server))
         if owns_mapping:cleanup("mapping",lambda:device("stop-port-forwarding","--port",PORT,"--forward","false"))
-        if install_attempted:cleanup("restore main",lambda:print(command("vega","run-app",str(main_pkg),MAIN,timeout=45),flush=True))
+        if install_attempted:cleanup("restore main",lambda:restore_main(main_pkg,restore_sha256))
+        if owns_mapping:cleanup("mapping absence",lambda:check_mapping_absent(PORT))
         if errors:raise RuntimeError("Cleanup incomplete: "+"; ".join(errors))
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output",type=Path)
     parser.add_argument("--fixture-only",action="store_true")
+    add_restore_arguments(parser)
     args=parser.parse_args()
-    run(args.output.resolve(),args.fixture_only)
+    run(args.output.resolve(),args.fixture_only,allow_main_reinstall=args.allow_main_reinstall,restore_package=args.restore_package,restore_sha256=args.restore_sha256)

@@ -1936,3 +1936,60 @@ and run_managed_recovery_probe.py) still require separate
 review of their rollback targets, approval and target
 binding before execution; this change does not certify
 them. The live connection gate remains closed.
+
+### Shared diagnostic admission and rollback
+
+Follow-up to the diagnostic rollback admission above
+(2026-12-05): all five Python runners that install a
+probe and reinstall the main app now require the explicit
+approval flag, restore package and SHA-256. In addition
+to the memory and scoped bridge runners this includes
+run_native_lifecycle_probe.py, run_cares_vega_probe.py
+and run_managed_recovery_probe.py. The old invocation
+examples in native/transport/README.md remain historical;
+do not execute them without reviewing the current scripts
+and receiving specific installation/restoration approval.
+
+The common target preflight in run_native_lifecycle_probe.py
+validates the serial, the simulated ARM64 Vega TV identity,
+expected application set and absence of existing requested
+port mappings. Only the known parallel Android TV emulator
+is accepted as an additional attached device. All five
+Python runners use explicit serial-bound VDA shell and
+app-install commands. The old lifecycle probe also now
+checks the diagnostic package ABI and component identity
+before installation; the existing more detailed probe-specific
+certificate/module checks remain in place. The common
+restore_main helper rechecks the approved package digest,
+restores only to emulator-5554, requires the main app to
+be visible and verifies the installed main/probe set.
+Owned reverse mappings are checked for absence after
+cleanup. No default main rollback package remains in these
+five runners.
+
+The extended rollback test suite passed six tests,
+including three added tests covering remaining-runner
+admission, shared target/mapping rejection, and mocked
+restoration and cleanup. Together with the related fixture,
+memory, lifecycle, renderer comparison and export tests,
+60 Python tests passed. 229 TypeScript tests passed.
+All five CLI help outputs expose the three restore options.
+The actual shared preflight passed read-only on the
+existing simulated Vega TV with the known Android TV
+emulator attached, checking all six relevant ports
+18783/18784/18785/18786/18788/18790. The complete device
+diagnostics and actual restore actions were NOT executed.
+A correct hash and preflight cannot prove that a chosen
+rollback package is currently installed; that remains
+a separate operator verification and approval requirement.
+
+Historical shell CI utilities smoke-vvd.sh and
+collect-vvd-crash.sh are not covered by this refactor;
+they must not be used as local multi-device diagnostic
+runners without separate target review. The live gate,
+main application source, trust assets and installed app
+remain unchanged. Host memory pressure was still level 2;
+all four existing Docker containers were running and the
+isolated test project had zero containers. No package
+rebuild, emulator input, installation, service startup
+or remote CI execution was performed.

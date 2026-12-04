@@ -27,8 +27,48 @@ def command(*args, timeout=15):
 def device(*args):
     return command("vega", "device", *args, "--device", SERIAL)
 
+def vda_args(*args):
+    return ["vega","exec","vda","-s",SERIAL,*args]
+
+def app_args(package,component):
+    return ["vega","run-app",str(package),component,"--deviceId",SERIAL]
+
+def validate_devices(devices,android_listing=None):
+    if devices.count([SERIAL,"device"])!=1:
+        raise RuntimeError("Only verified disposable Vega VVD allowed")
+    extras=[row for row in devices if row!=[SERIAL,"device"]]
+    if not extras:return
+    # Admit only the independently identified local Android TV emulator.
+    # All device-affecting commands in this runner are explicitly serial-bound.
+    if len(extras)!=1 or len(extras[0])!=2 or extras[0]!=["emulator-5556","device"]:
+        raise RuntimeError("Unexpected additional device")
+    rows=[line.split() for line in (android_listing or "").splitlines()
+          if line.split() and line.split()[0]=="emulator-5556"]
+    if len(rows)!=1 or rows[0][1:2]!=["device"] or not {
+        "product:sdk_google_atv64_arm64","model:sdk_google_atv64_arm64","device:emu64a"
+    }.issubset(rows[0][2:]):
+        raise RuntimeError("Additional device is not the known Android TV emulator")
+
+def preflight_target(ports=()):
+    attached=command("vega","exec","vda","devices").splitlines()
+    devices=[line.split() for line in attached if line.strip() and not line.startswith("List of devices")]
+    extras=[row for row in devices if row!=[SERIAL,"device"]]
+    android=command("adb","devices","-l") if extras==[["emulator-5556","device"]] else None
+    validate_devices(devices,android)
+    if command(*vda_args("get-serialno"))!=SERIAL:
+        raise RuntimeError("VDA serial mismatch")
+    info=json.loads(device("info"))
+    if info.get("simulated") is not True or info.get("profile")!="tv" or info.get("os")!="vega" or info.get("architecture")!="aarch64" or info.get("deviceName")!=SERIAL:
+        raise RuntimeError("Only verified simulated ARM64 Vega TV allowed")
+    installed=device("installed-apps").splitlines()
+    if PROBE in installed or MAIN not in installed or LAUNCHER not in installed:
+        raise RuntimeError("Unexpected installed application set")
+    for port in ports:
+        if device("is-port-forwarded","--port",port,"--forward","false")!="false":
+            raise RuntimeError("Existing reverse mapping; refusing to replace it")
+
 def state():
-    rows = [line.split() for line in command("vega", "exec", "vda", "shell", "vlcm list").splitlines()
+    rows = [line.split() for line in command(*vda_args("shell","vlcm list")).splitlines()
             if line.split() and line.split()[0] == PROBE]
     if len(rows) == 1 and len(rows[0]) >= 5:
         return int(rows[0][2]), rows[0][4]
@@ -102,6 +142,19 @@ def verify_identity(data, component):
     if (manifest["package"]["id"] != component.removesuffix(".main")
             or [item["id"] for item in manifest["components"]["interactive"]] != [component]):
         raise ValueError("Unexpected package identity")
+
+def verify_diagnostic_identity(package):
+    # The oldest probes lacked a separate identity check before installation.
+    validation=command("vega","exec","vpt","validate",str(package),timeout=45)
+    if "ABI validation passed" not in validation or "dlopen usage" in validation.lower():
+        raise ValueError("Unexpected diagnostic package validation")
+    contents=command("vega","exec","vpt","show-contents",str(package)).splitlines()
+    if any(line.lower().endswith((".key",".p12",".pfx")) for line in contents):
+        raise ValueError("Unexpected diagnostic credential asset")
+    with tempfile.TemporaryDirectory() as tmp:
+        manifest=Path(tmp)/"manifest.toml"
+        command("vega","exec","vpt","dump",str(package),"manifest.toml","--dest-path",str(manifest))
+        verify_identity(manifest.read_text(),PROBE)
 
 def verify_session_packages(main_pkg, probe_pkg):
     """Fail closed before install: real library bytes, isolated trust asset."""
@@ -185,7 +238,7 @@ def terminate_during_response(fixture_log, initial_pid):
         if state() != (pid, "VISIBLE"):
             raise RuntimeError("Probe lost foreground before input")
         keypress = subprocess.Popen(
-            ["vega", "exec", "vda", "shell", "inputd-cli button_press KEY_ENTER"],
+            vda_args("shell","inputd-cli button_press KEY_ENTER"),
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         try:
             until(lambda: fixture_log.read_text().count('"event": "start"') == cycle + 1,
@@ -213,7 +266,12 @@ def terminate_during_response(fixture_log, initial_pid):
     # Logs can be dropped on process death; they are evidence, not a destructor trace.
     print("PASS: process termination controls; module destructor not independently observed", flush=True)
 
-def run(output, response=False, session_response=False, terminate=False, managed=False, managed_session=False, managed_adapter=False, managed_image=False, managed_formats=False, managed_split=False):
+def run(output, response=False, session_response=False, terminate=False, managed=False, managed_session=False, managed_adapter=False, managed_image=False, managed_formats=False, managed_split=False, *, allow_main_reinstall=False, restore_package=None, restore_sha256=None):
+    # Local import avoids a dependency cycle with the package verifier.
+    from verified_main_restore import verify_restore, restore_main, check_mapping_absent
+    if not allow_main_reinstall:
+        raise ValueError("Diagnostic test requires approval for possible main-app reinstall")
+    main_pkg=verify_restore(restore_package,restore_sha256)
     managed_formats = managed_formats or managed_split
     managed_image = managed_image or managed_formats
     managed_adapter = managed_adapter or managed_image
@@ -222,19 +280,7 @@ def run(output, response=False, session_response=False, terminate=False, managed
     if terminate:
         session_response = True
     port = "18786" if response or session_response or managed else PORT
-    attached = command("vega", "exec", "vda", "devices").splitlines()
-    devices = [line.split() for line in attached if line.strip() and not line.startswith("List of devices")]
-    if devices != [[SERIAL, "device"]]:
-        raise RuntimeError("Expected only the disposable emulator-5554")
-    info = json.loads(device("info"))
-    if info.get("simulated") is not True or info.get("profile") != "tv":
-        raise RuntimeError("Only a simulated TV is permitted")
-    installed = device("installed-apps").splitlines()
-    if PROBE in installed or MAIN not in installed or LAUNCHER not in installed:
-        raise RuntimeError("Unexpected installed application set")
-    if device("is-port-forwarded", "--port", port, "--forward", "false") != "false":
-        raise RuntimeError("Existing reverse mapping; refusing to replace it")
-    main_pkg = ROOT / ".vega-local/ImmichVegaTV/build/aarch64-release/immichvegatv_aarch64.vpkg"
+    preflight_target((port,))
     probe_pkg = ROOT / ".vega-local/NetworkProbe/build/aarch64-release/immichnetworkprobe_aarch64.vpkg"
     fixture_command = [sys.executable, "-u", str(ROOT / "tests/vega_cancel_fixture.py"), "serve", "--observe-start"]
     if response:
@@ -253,11 +299,13 @@ def run(output, response=False, session_response=False, terminate=False, managed
                          "serve",str(ROOT/".vega-local"/tls)]
     if not main_pkg.is_file() or not probe_pkg.is_file():
         raise RuntimeError("Required local release package missing")
+    verify_diagnostic_identity(probe_pkg)
     if session_response:
         verify_session_packages(main_pkg, probe_pkg)
     if managed:
         verify_managed_packages(managed_session, managed_adapter, managed_image, managed_formats, managed_split=managed_split)
     output.mkdir(parents=True, exist_ok=False)
+    (output/"restore-sha256.txt").write_text(restore_sha256+"\n")
     fixture_log = output / "fixture.log"
     log = output / "device.log"
     server = stream = keypress = None
@@ -271,12 +319,11 @@ def run(output, response=False, session_response=False, terminate=False, managed
         device("start-port-forwarding", "--port", port, "--forward", "false")
         owns_mapping = True
         with log.open("w") as out:
-            stream = subprocess.Popen(["vega", "exec", "vda", "shell",
-                                      "loggingctl log -f -v com.manantra.immichvegatv.netprobe"],
+            stream = subprocess.Popen(vda_args("shell","loggingctl log -f -v com.manantra.immichvegatv.netprobe"),
                                       stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
         time.sleep(1)
         install_attempted = True
-        print(command("vega", "run-app", str(probe_pkg), PROBE, timeout=45), flush=True)
+        print(command(*app_args(probe_pkg,PROBE),timeout=45), flush=True)
         initial = until(lambda: (s if (s := state()) and s[1] == "VISIBLE" else None),
                         15, "Probe not visible", .2)
         pid = initial[0]
@@ -301,7 +348,7 @@ def run(output, response=False, session_response=False, terminate=False, managed
         time.sleep(5)
         if state() != (pid, "VISIBLE"):
             raise RuntimeError("Probe lost foreground before input")
-        keypress = subprocess.Popen(["vega", "exec", "vda", "shell", "inputd-cli button_press KEY_ENTER"],
+        keypress = subprocess.Popen(vda_args("shell","inputd-cli button_press KEY_ENTER"),
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         until(lambda: '"event": "start"' in fixture_log.read_text(), 8, "No TLS fixture start observed")
         started = time.monotonic()
@@ -321,7 +368,7 @@ def run(output, response=False, session_response=False, terminate=False, managed
                 raise RuntimeError("Probe lost background before peer end")
         else:
             time.sleep(1)
-        command("vega", "exec", "vda", "shell", "vmsgr send orpheus://" + PROBE)
+        command(*vda_args("shell","vmsgr send orpheus://"+PROBE))
         until(lambda: state() == (pid, "VISIBLE"), 10, "No same-PID foreground", .2)
         print("PASS: same PID warm return", flush=True)
         if managed_formats:
@@ -390,7 +437,8 @@ def run(output, response=False, session_response=False, terminate=False, managed
         if owns_mapping:
             cleanup("reverse mapping", lambda: device("stop-port-forwarding", "--port", port, "--forward", "false"))
         if install_attempted:
-            cleanup("restore main", lambda: print(command("vega", "run-app", str(main_pkg), MAIN, timeout=45), flush=True))
+            cleanup("restore main", lambda: restore_main(main_pkg,restore_sha256))
+        if owns_mapping:cleanup("mapping absence",lambda:check_mapping_absent(port))
         if errors:
             raise RuntimeError("Cleanup incomplete: " + "; ".join(errors))
 
@@ -407,5 +455,7 @@ if __name__ == "__main__":
     mode.add_argument("--managed-image", action="store_true")
     mode.add_argument("--managed-formats", action="store_true")
     mode.add_argument("--managed-split", action="store_true")
+    from verified_main_restore import add_restore_arguments
+    add_restore_arguments(parser)
     args = parser.parse_args()
-    run(args.output.resolve(), args.response, args.session_response, args.terminate, args.managed, args.managed_session, args.managed_adapter, args.managed_image, args.managed_formats, args.managed_split)
+    run(args.output.resolve(), args.response, args.session_response, args.terminate, args.managed, args.managed_session, args.managed_adapter, args.managed_image, args.managed_formats, args.managed_split, allow_main_reinstall=args.allow_main_reinstall, restore_package=args.restore_package, restore_sha256=args.restore_sha256)

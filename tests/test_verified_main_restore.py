@@ -4,8 +4,8 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from verified_main_restore import verify_digest, verify_restore
-from run_native_lifecycle_probe import MAIN
+from verified_main_restore import verify_digest, verify_restore, restore_main, check_mapping_absent
+from run_native_lifecycle_probe import MAIN, PROBE, LAUNCHER, SERIAL, preflight_target
 from run_managed_memory_controls import run as memory_run
 from run_scoped_bridge_probe import run as scoped_run
 
@@ -69,5 +69,60 @@ class RestoreTests(unittest.TestCase):
         with patch("verified_main_restore.command") as cmd:
             with self.assertRaises(ValueError):verify_restore(self.pkg,"0"*64)
             cmd.assert_not_called()
+
+    def test_remaining_runners_fail_before_device_preflight(self):
+        import run_native_lifecycle_probe as lifecycle
+        import run_cares_vega_probe as cares
+        import run_managed_recovery_probe as recovery
+        cases=[
+            (lifecycle,"preflight_target",{}),
+            (lifecycle,"preflight_target",{"session_response":True}),
+            (lifecycle,"preflight_target",{"managed_formats":True}),
+            (cares,"preflight",{}),
+            (cares,"preflight",{"managed_dns":True}),
+            (recovery,"preflight",{"fixture_only":True}),
+        ]
+        for module,guard,kwargs in cases:
+            with self.subTest(module=module.__name__,kwargs=kwargs),patch.object(module,guard) as check:
+                with self.assertRaisesRegex(ValueError,"requires approval"):
+                    module.run(self.root/"out",**kwargs)
+                with self.assertRaisesRegex(ValueError,"Explicit restore"):
+                    module.run(self.root/"out",allow_main_reinstall=True,**kwargs)
+                with self.assertRaisesRegex(ValueError,"SHA-256 mismatch"):
+                    module.run(self.root/"out",allow_main_reinstall=True,restore_package=self.pkg,restore_sha256="0"*64,**kwargs)
+                check.assert_not_called()
+        self.assertFalse((self.root/"out").exists())
+
+    def test_shared_preflight_checks_simulator_identity_and_mapping(self):
+        import json
+        listing="List of devices attached\n"+SERIAL+" device\nemulator-5556 device"
+        android="emulator-5556 device product:sdk_google_atv64_arm64 model:sdk_google_atv64_arm64 device:emu64a"
+        info={"simulated":True,"profile":"tv","os":"vega","architecture":"aarch64","deviceName":SERIAL}
+        def verify(target,serial=SERIAL,mapping="false"):
+            with patch("run_native_lifecycle_probe.command",side_effect=[listing,android,serial]) as command,patch(
+                 "run_native_lifecycle_probe.device",side_effect=[json.dumps(target),MAIN+"\n"+LAUNCHER,mapping]) as device:
+                preflight_target(("18786",))
+                command.assert_any_call("vega","exec","vda","-s",SERIAL,"get-serialno")
+                device.assert_any_call("is-port-forwarded","--port","18786","--forward","false")
+        verify(info)
+        for key,value in (("simulated",False),("profile","phone"),("os","android"),("architecture","x86_64"),("deviceName","other")):
+            with self.assertRaisesRegex(RuntimeError,"simulated ARM64"):
+                verify(dict(info,**{key:value}))
+        with self.assertRaisesRegex(RuntimeError,"serial mismatch"):verify(info,serial="other")
+        with self.assertRaisesRegex(RuntimeError,"Existing reverse mapping"):verify(info,mapping="true")
+
+    def test_restore_rechecks_digest_and_requires_visible_main_without_probe(self):
+        with patch("verified_main_restore.command") as cmd:
+            with self.assertRaises(ValueError):restore_main(self.pkg,"0"*64)
+            cmd.assert_not_called()
+        visible=MAIN+" x 123 x VISIBLE"
+        with patch("verified_main_restore.command",side_effect=["installed",visible]) as cmd,patch("verified_main_restore.device",return_value=MAIN):
+            restore_main(self.pkg,self.digest)
+            self.assertEqual(cmd.call_args_list[0].args,("vega","run-app",str(self.pkg.resolve()),MAIN,"--deviceId",SERIAL))
+            self.assertEqual(cmd.call_args_list[1].args,("vega","exec","vda","-s",SERIAL,"shell","vlcm list"))
+        with patch("verified_main_restore.command",side_effect=["installed",visible]),patch("verified_main_restore.device",return_value=MAIN+"\n"+PROBE):
+            with self.assertRaisesRegex(RuntimeError,"Unexpected installed apps"):restore_main(self.pkg,self.digest)
+        with patch("verified_main_restore.device",return_value="true"):
+            with self.assertRaisesRegex(RuntimeError,"mapping still present"):check_mapping_absent("18786")
 
 if __name__=="__main__":unittest.main()

@@ -8,9 +8,9 @@ import subprocess
 import sys
 import tempfile
 import time
-from run_native_lifecycle_probe import ROOT, MAIN, PROBE, LAUNCHER, SERIAL, command, device, until, stop, verify_managed_packages
+from run_native_lifecycle_probe import ROOT, MAIN, PROBE, LAUNCHER, SERIAL, command, device, until, stop, verify_managed_packages, vda_args, app_args, validate_devices, preflight_target
 from vvd_memory_monitor import MemoryMonitor
-from verified_main_restore import verify_restore, verify_digest
+from verified_main_restore import verify_restore, verify_digest, restore_main, check_mapping_absent
 from vega_managed_image_fixture import FIRST, route, fixture_event, png
 from vega_response_cancel_fixture import read_events
 
@@ -126,47 +126,16 @@ def verify_render_assets():
                 if target.read_bytes()!=picture(index):raise ValueError("Packaged render PNG mismatch")
     print("PASS all three render assets byte-identical across architectures",flush=True)
 
-def vda_args(*args):
-    return ["vega","exec","vda","-s",SERIAL,*args]
-
-def app_args(package,component):
-    return ["vega","run-app",str(package),component,"--deviceId",SERIAL]
-
 def state():
     rows=[line.split() for line in command(*vda_args("shell","vlcm list")).splitlines()
           if line.split() and line.split()[0]==PROBE]
     if len(rows)==1 and len(rows[0])>=5:return int(rows[0][2]),rows[0][4]
     return None
 
-def validate_devices(devices,android_listing=None):
-    if devices.count([SERIAL,"device"])!=1:
-        raise RuntimeError("Only verified disposable Vega VVD allowed")
-    extras=[row for row in devices if row!=[SERIAL,"device"]]
-    if not extras:return
-    # Admit only the independently identified local Android TV emulator.
-    # All device-affecting commands in this runner are explicitly serial-bound.
-    if len(extras)!=1 or len(extras[0])!=2 or extras[0]!=["emulator-5556","device"]:
-        raise RuntimeError("Unexpected additional device")
-    rows=[line.split() for line in (android_listing or "").splitlines()
-          if line.split() and line.split()[0]=="emulator-5556"]
-    if len(rows)!=1 or rows[0][1:2]!=["device"] or not {
-        "product:sdk_google_atv64_arm64","model:sdk_google_atv64_arm64","device:emu64a"
-    }.issubset(rows[0][2:]):
-        raise RuntimeError("Additional device is not the known Android TV emulator")
-
 def preflight():
     existing=existing_monitor_pids(command("ps","-axo","pid=,command="),PROBE)
     if existing:raise RuntimeError("Existing scoped memory monitor: "+str(existing))
-    devices=[line.split() for line in command("vega","exec","vda","devices").splitlines()
-             if line.strip() and not line.startswith("List of devices")]
-    validate_devices(devices,command("adb","devices","-l") if devices==[[SERIAL,"device"],["emulator-5556","device"]] or devices==[["emulator-5556","device"],[SERIAL,"device"]] else None)
-    if command(*vda_args("get-serialno"))!=SERIAL:raise RuntimeError("VDA serial mismatch")
-    import json
-    info=json.loads(device("info"))
-    if info.get("simulated") is not True or info.get("profile")!="tv" or info.get("os")!="vega" or info.get("architecture")!="aarch64" or info.get("deviceName")!=SERIAL:raise RuntimeError("Only simulated TV allowed")
-    installed=device("installed-apps").splitlines()
-    if PROBE in installed or MAIN not in installed or LAUNCHER not in installed:raise RuntimeError("Unexpected app set")
-    if device("is-port-forwarded","--port",PORT,"--forward","false")!="false":raise RuntimeError("Existing mapping")
+    preflight_target((PORT,))
 
 def run(output,mode,heap=False,*,allow_main_reinstall=False,restore_package=None,restore_sha256=None):
     if not allow_main_reinstall:
@@ -265,17 +234,8 @@ def run(output,mode,heap=False,*,allow_main_reinstall=False,restore_package=None
             cleanup("uninstall",uninstall)
         cleanup("fixture",lambda:stop(server))
         if owns_mapping:cleanup("mapping",lambda:device("stop-port-forwarding","--port",PORT,"--forward","false"))
-        if install_attempted:
-            def restore():
-                verify_digest(main_pkg,restore_sha256)
-                print(command(*app_args(main_pkg,MAIN),timeout=45),flush=True)
-                def visible():
-                    return any(len(row.split())>=5 and row.split()[0]==MAIN and row.split()[4]=="VISIBLE"
-                               for row in command(*vda_args("shell","vlcm list")).splitlines())
-                until(visible,15,"Main not visible",.2)
-                if MAIN not in device("installed-apps").splitlines() or PROBE in device("installed-apps").splitlines():
-                    raise RuntimeError("Unexpected installed apps after cleanup")
-            cleanup("restore main",restore)
+        if install_attempted:cleanup("restore main",lambda:restore_main(main_pkg,restore_sha256))
+        if owns_mapping:cleanup("mapping absence",lambda:check_mapping_absent(PORT))
         if errors:raise RuntimeError("Cleanup incomplete: "+"; ".join(errors))
 
 if __name__=="__main__":

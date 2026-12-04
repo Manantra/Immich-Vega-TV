@@ -4,7 +4,7 @@ import hashlib
 from pathlib import Path
 import re
 import tempfile
-from run_native_lifecycle_probe import MAIN, command, verify_identity
+from run_native_lifecycle_probe import MAIN, PROBE, command, device, until, verify_identity, vda_args, app_args
 
 def verify_digest(package, expected):
     if package is None or not isinstance(expected, str) or not re.fullmatch(r"[a-f0-9]{64}", expected):
@@ -41,3 +41,23 @@ def verify_restore(package, expected):
             if hashlib.file_digest(stream, "sha256").hexdigest() != "427c064216761a1e72a8b30f0d954d08cb6e4435a82091fb865afd20c8497285":
                 raise ValueError("Unreviewed restore CA")
     return verify_digest(package, expected)
+
+def add_restore_arguments(parser):
+    parser.add_argument("--allow-main-reinstall",action="store_true",help="Explicit approval for possible main-app preference loss")
+    parser.add_argument("--restore-package",type=Path,required=True,help="Explicit approved main ARM64 package")
+    parser.add_argument("--restore-sha256",required=True,help="Expected SHA-256 of that package")
+
+def restore_main(package, expected):
+    package=verify_digest(package,expected)
+    print(command(*app_args(package,MAIN),timeout=45),flush=True)
+    def visible():
+        return any(len(row.split())>=5 and row.split()[0]==MAIN and row.split()[4]=="VISIBLE"
+                   for row in command(*vda_args("shell","vlcm list")).splitlines())
+    until(visible,15,"Main not visible",.2)
+    installed=device("installed-apps").splitlines()
+    if MAIN not in installed or PROBE in installed:
+        raise RuntimeError("Unexpected installed apps after cleanup")
+
+def check_mapping_absent(port):
+    if device("is-port-forwarded","--port",port,"--forward","false")!="false":
+        raise RuntimeError("Reverse mapping still present")

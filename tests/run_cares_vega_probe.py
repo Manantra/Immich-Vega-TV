@@ -9,30 +9,17 @@ import subprocess
 import sys
 import tempfile
 import time
-from run_native_lifecycle_probe import ROOT, MAIN, PROBE, SERIAL, LAUNCHER, command, device, state, until, stop, verify_identity
+from run_native_lifecycle_probe import ROOT, MAIN, PROBE, SERIAL, LAUNCHER, command, device, state, until, stop, verify_identity, preflight_target, vda_args, app_args
 from vega_https_probe_server import verify
+from verified_main_restore import verify_restore, restore_main, add_restore_arguments, check_mapping_absent
 
 def preflight(dns=False, curl_dns=False, multi_https=False, managed_dns=False):
     ports = () if curl_dns or managed_dns else ("18790",) if dns else ("18783","18784","18785")
-    attached = command("vega", "exec", "vda", "devices").splitlines()
-    if [line.split() for line in attached if line.strip() and not line.startswith("List of devices")] != [[SERIAL,"device"]]:
-        raise RuntimeError("Require one disposable emulator")
-    info = json.loads(device("info"))
-    if info.get("simulated") is not True or info.get("profile") != "tv":
-        raise RuntimeError("Require simulated TV")
-    installed = device("installed-apps").splitlines()
-    if PROBE in installed or MAIN not in installed or ((dns or managed_dns) and LAUNCHER not in installed):
-        raise RuntimeError("Unexpected installed application set")
-    for port in ports:
-        if device("is-port-forwarded","--port",port,"--forward","false") != "false":
-            raise RuntimeError("Existing mapping")
+    preflight_target(ports)
     probe = ROOT / (".vega-local/CaresManagedDnsProbe" if managed_dns else ".vega-local/CaresMultiNetworkProbe" if multi_https else ".vega-local/CaresCurlDnsProbe" if curl_dns else ".vega-local/CaresDnsProbe" if dns else ".vega-local/CaresNetworkProbe")
     project_name = "caresmanageddnsprobe" if managed_dns else "caresmultinetworkprobe" if multi_https else "carescurldnsprobe" if curl_dns else "caresdnsprobe" if dns else "caresnetworkprobe"
     module = ROOT / (".vega-local/CaresManagedDnsTransportProbe" if managed_dns else ".vega-local/CaresMultiTransportProbe" if multi_https else ".vega-local/CaresCurlDnsTransportProbe" if curl_dns else ".vega-local/CaresDnsTransportProbe" if dns else ".vega-local/CaresTransportProbe")
     tls = ROOT / (".vega-local/cares-multi-tls" if multi_https else ".vega-local/cares-vega-tls")
-    main = ROOT / ".vega-local/ImmichVegaTV/build/aarch64-release/immichvegatv_aarch64.vpkg"
-    if not main.is_file():
-        raise RuntimeError("Main restore package missing")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         for arch in ("aarch64","armv7","x86_64"):
@@ -68,7 +55,7 @@ def preflight(dns=False, curl_dns=False, multi_https=False, managed_dns=False):
                     if b"PRIVATE KEY" in data or data != (tls/asset).read_bytes():
                         raise RuntimeError("Invalid fixture CA asset")
             print("PASS",arch,"package, module and asset identity",flush=True)
-    return main, probe/f"build/aarch64-release/{project_name}_aarch64.vpkg", tls, ports
+    return probe/f"build/aarch64-release/{project_name}_aarch64.vpkg", tls, ports
 
 def verify_dns_logs(lines):
     messages = []
@@ -108,9 +95,13 @@ def verify_managed_dns_logs(lines):
     if not match or int(match[1])>=1000:
         raise ValueError("Missing or slow DNS worker destruction")
 
-def run(output, dns=False, curl_dns=False, multi_https=False, managed_dns=False):
-    main, probe, tls, required_ports = preflight(dns, curl_dns, multi_https, managed_dns)
+def run(output, dns=False, curl_dns=False, multi_https=False, managed_dns=False, *, allow_main_reinstall=False, restore_package=None, restore_sha256=None):
+    if not allow_main_reinstall:
+        raise ValueError("Diagnostic test requires approval for possible main-app reinstall")
+    main=verify_restore(restore_package,restore_sha256)
+    probe, tls, required_ports = preflight(dns, curl_dns, multi_https, managed_dns)
     output.mkdir(parents=True,exist_ok=False)
+    (output/"restore-sha256.txt").write_text(restore_sha256+"\n")
     fixture_log, device_log = output/"fixture.log", output/"device.log"
     fixture = stream = keypress = None
     ports = []
@@ -127,15 +118,15 @@ def run(output, dns=False, curl_dns=False, multi_https=False, managed_dns=False)
             device("start-port-forwarding","--port",port,"--forward","false")
             ports.append(port)
         with device_log.open("w") as out:
-            stream = subprocess.Popen(["vega","exec","vda","shell","loggingctl log -f -v com.manantra.immichvegatv.netprobe"],
+            stream = subprocess.Popen(vda_args("shell","loggingctl log -f -v com.manantra.immichvegatv.netprobe"),
                                       stdout=out,stderr=subprocess.STDOUT,start_new_session=True)
         attempted = True
-        print(command("vega","run-app",str(probe),PROBE,timeout=45),flush=True)
+        print(command(*app_args(probe,PROBE),timeout=45),flush=True)
         pid = until(lambda: s[0] if (s := state()) and s[1] == "VISIBLE" else None,15,"Probe not visible")
         time.sleep(5)
         if state() != (pid,"VISIBLE"):
             raise RuntimeError("Lost probe foreground")
-        keypress = subprocess.Popen(["vega","exec","vda","shell","inputd-cli button_press KEY_ENTER"],
+        keypress = subprocess.Popen(vda_args("shell","inputd-cli button_press KEY_ENTER"),
                                     stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
         marker = "MANAGED_DNS_PROBE" if managed_dns else "CURL_DNS_PROBE" if curl_dns else "CARES_DNS_PROBE" if dns else "CARES_TRANSPORT_MATRIX"
         def events():
@@ -150,7 +141,7 @@ def run(output, dns=False, curl_dns=False, multi_https=False, managed_dns=False)
                   5,"No DNS worker destruction before return",.1)
             if state()!=(pid,"NOT_VISIBLE"):
                 raise RuntimeError("Probe lost background before destruction observation")
-            command("vega","exec","vda","shell","vmsgr send orpheus://"+PROBE)
+            command(*vda_args("shell","vmsgr send orpheus://"+PROBE))
             until(lambda: state()==(pid,"VISIBLE"),10,"No same-PID foreground",.2)
             print("PASS: same PID warm return",pid,flush=True)
             until(lambda: any("'ALL PASS'" in line or "'FAIL " in line for line in events()),20,"No terminal DNS worker log",.2)
@@ -178,7 +169,7 @@ def run(output, dns=False, curl_dns=False, multi_https=False, managed_dns=False)
             until(lambda: '"event": "closed"' in fixture_log.read_text(),5,"DNS connection not closed",.1)
             if state() != (pid,"NOT_VISIBLE"):
                 raise RuntimeError("Probe lost background before peer closure")
-            command("vega","exec","vda","shell","vmsgr send orpheus://"+PROBE)
+            command(*vda_args("shell","vmsgr send orpheus://"+PROBE))
             until(lambda: state()==(pid,"VISIBLE"),10,"No same-PID foreground",.2)
             print("PASS: same PID warm return",pid,flush=True)
             until(lambda: any("'ALL PASS'" in line or "'FAIL " in line for line in events()),20,"No terminal DNS log",.2)
@@ -210,7 +201,9 @@ def run(output, dns=False, curl_dns=False, multi_https=False, managed_dns=False)
         for port in ports:
             cleanup("mapping "+port,lambda port=port:device("stop-port-forwarding","--port",port,"--forward","false"))
         if attempted:
-            cleanup("main restore",lambda:print(command("vega","run-app",str(main),MAIN,timeout=45),flush=True))
+            cleanup("main restore",lambda:restore_main(main,restore_sha256))
+        for port in ports:
+            cleanup("mapping absence "+port,lambda port=port:check_mapping_absent(port))
         if errors:
             raise RuntimeError("Cleanup incomplete: "+"; ".join(errors))
 
@@ -222,5 +215,6 @@ if __name__ == "__main__":
     mode.add_argument("--curl-dns",action="store_true")
     mode.add_argument("--multi-https",action="store_true")
     mode.add_argument("--managed-dns",action="store_true")
+    add_restore_arguments(parser)
     args=parser.parse_args()
-    run(args.output.resolve(),args.dns,args.curl_dns,args.multi_https,args.managed_dns)
+    run(args.output.resolve(),args.dns,args.curl_dns,args.multi_https,args.managed_dns,allow_main_reinstall=args.allow_main_reinstall,restore_package=args.restore_package,restore_sha256=args.restore_sha256)

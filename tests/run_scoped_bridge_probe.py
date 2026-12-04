@@ -10,7 +10,7 @@ import sys
 import time
 from run_native_lifecycle_probe import ROOT, MAIN, PROBE, command, device, until, stop, verify_managed_packages
 from run_managed_memory_controls import preflight, PORT, SERIAL, state, vda_args, app_args
-from verified_main_restore import verify_restore, verify_digest
+from verified_main_restore import verify_restore, restore_main, check_mapping_absent
 from vega_scoped_fixture import verify, verify_navigation
 
 MESSAGES=["START scoped bridge","PASS 12 gallery leases","PASS 2 viewer leases","ALL PASS scoped bridge"]
@@ -105,19 +105,8 @@ def run(output,*,allow_main_reinstall=False,navigation=False,restore_package=Non
             cleanup("terminate",terminate);cleanup("uninstall",uninstall)
         cleanup("fixture",lambda:stop(server))
         if owns_mapping:cleanup("mapping",lambda:device("stop-port-forwarding","--port",PORT,"--forward","false"))
-        if install_attempted:
-            def restore():
-                verify_digest(main_pkg,restore_sha256)
-                print(command(*app_args(main_pkg,MAIN),timeout=45),flush=True)
-                def visible():
-                    rows=command(*vda_args("shell","vlcm list")).splitlines()
-                    return any(len(l.split())>=5 and l.split()[0]==MAIN and l.split()[4]=="VISIBLE" for l in rows)
-                until(visible,15,"Main not visible",.2)
-                if MAIN not in device("installed-apps").splitlines() or PROBE in device("installed-apps").splitlines():
-                    raise RuntimeError("Unexpected installed apps after cleanup")
-            cleanup("restore main",restore)
-        if owns_mapping:
-            cleanup("mapping absence",lambda:check_mapping())
+        if install_attempted:cleanup("restore main",lambda:restore_main(main_pkg,restore_sha256))
+        if owns_mapping:cleanup("mapping absence",lambda:check_mapping_absent(PORT))
         if navigation:
             def check_appium():
                 if subprocess.run(["lsof","-nP","-iTCP:4723","-sTCP:LISTEN"],stdout=subprocess.DEVNULL,
@@ -125,10 +114,6 @@ def run(output,*,allow_main_reinstall=False,navigation=False,restore_package=Non
                     raise RuntimeError("Appium listener not confirmed closed")
             cleanup("Appium absence",check_appium)
         if errors:raise RuntimeError("Cleanup incomplete: "+"; ".join(errors))
-
-def check_mapping():
-    if device("is-port-forwarded","--port",PORT,"--forward","false")!="false":
-        raise RuntimeError("Reverse mapping still present")
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)

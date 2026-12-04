@@ -947,3 +947,26 @@ Do not run older managed-memory or scoped-bridge diagnostic
 runners against this updated app without reviewing the
 restore target: they still pin the earlier quality-enabled
 main package, not the new browse-focus candidate.
+
+### Browse-focus full offline regression
+
+The separately launched full Appium regression completed
+with exit code zero in 67.00 seconds, using the same installed
+candidate and explicit Vega simulator serial. It confirmed
+the offline library, server-style pagination to the third
+synthetic photo, image readiness and manual next/previous,
+the five-second slideshow interval, automatic advance,
+pause beyond the interval, resume and wrap, favorites
+viewer, remote Back and disconnect. The first Appium health
+request again occurred before the local server was ready;
+the retry and complete scenario succeeded. No screenshots
+were requested. The installed main app remained VISIBLE
+(PID 2372023); no test server remained listening on 4723.
+The new browse-focus candidate remains installed, with the
+previous package retained for rollback. Preference retention
+was not independently measured.
+
+The existing multi-page unit tests remain separate from
+the small demo fixture. This run did not repeat the video
+playback, renderer retention, background lifecycle or
+physical-device tests. No live login or release gate changed.

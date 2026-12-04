@@ -1,23 +1,41 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Run only on a developer machine with the official Vega Virtual Device installed.
+# Run only in explicitly admitted disposable GitHub-hosted CI.
 set -euo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$root/scripts/vvd-ci-target.sh"
+require_disposable_ci || exit 1
 vpkg="${1:?Usage: bash scripts/smoke-vvd.sh PATH.vpkg COMPONENT_ID}"
 component="${2:?Provide the exact interactive component ID from manifest.toml}"
-[[ -s "$vpkg" && "$vpkg" == *.vpkg ]] || { echo "Missing or empty VPKG." >&2; exit 1; }
+[[ "$#" == 2 && -s "$vpkg" && "$vpkg" == *_x86_64.vpkg ]] || { echo "Expected nonempty x86_64 VPKG." >&2; exit 1; }
 [[ "$component" =~ ^com\.manantra\.immichvegatv\.[A-Za-z0-9._-]+$ ]] || { echo "Unexpected component ID; inspect manifest.toml." >&2; exit 1; }
-command -v vega >/dev/null || { echo "Install the Vega SDK and Virtual Device first." >&2; exit 1; }
-if [[ "${VVD_HEADLESS:-0}" == 1 ]]; then
-  vega virtual-device start --no-gui
-else
-  vega virtual-device start
+command -v vega >/dev/null || exit 1
+# Require a fresh job, not an already running developer device.
+listing="$(timeout 15 vega exec vda devices)" || exit 1
+if printf '%s\n' "$listing" | awk 'NF && $0 !~ /^List of devices attached/ {found=1} END {exit !found}'; then
+  echo "Refusing pre-existing VDA devices." >&2; exit 1
 fi
-vega device list
-# Allow guest services and VDA transport to settle, not just the initial boot.
+# Validate actual package identity before starting the disposable guest.
+scratch="$(mktemp -d)"
+trap 'rm -rf "$scratch"' EXIT
+timeout 45 vega exec vpt validate "$vpkg" > "$scratch/validation" || exit 1
+grep -q 'ABI validation passed' "$scratch/validation" || exit 1
+if grep -iq 'dlopen usage' "$scratch/validation"; then exit 1; fi
+timeout 30 vega exec vpt dump "$vpkg" manifest.toml --dest-path "$scratch/manifest.toml" || exit 1
+[[ "$(python3 "$root/scripts/main-component.py" "$scratch/manifest.toml")" == "$component" ]] || { echo "Package component mismatch." >&2; exit 1; }
+if [[ "${VVD_HEADLESS:-0}" == 1 ]]; then
+  vega virtual-device start --no-gui || exit 2
+else
+  vega virtual-device start || exit 2
+fi
+# Admit one verified simulated x86_64 TV, require three consecutive checks.
 ready=0
+serial=""
 for attempt in {1..12}; do
-  if timeout 15 vega exec vda wait-for-device &&
-     timeout 10 vega exec vda shell echo IMMICH_VVD_READY | tr -d '\r' | grep -Fxq IMMICH_VVD_READY; then
+  if candidate="$(ci_vvd_serial)" &&
+     [[ -z "$serial" || "$candidate" == "$serial" ]] &&
+     timeout 10 vega exec vda -s "$candidate" shell echo IMMICH_VVD_READY | tr -d '\r' | grep -Fxq IMMICH_VVD_READY; then
+    serial="$candidate"
     ready=$((ready+1))
     [[ "$ready" -lt 3 ]] || break
   else
@@ -26,12 +44,14 @@ for attempt in {1..12}; do
   sleep 5
 done
 if [[ "$ready" -lt 3 ]]; then
-  echo "INFRASTRUCTURE FAILURE: VDA transport did not remain ready." >&2
+  echo "INFRASTRUCTURE FAILURE: verified VDA transport did not remain ready." >&2
   exit 2
 fi
+printf 'IMMICH_CI_DEVICE_SERIAL=%s\nIMMICH_UI_DEVICE_SERIAL=%s\n' "$serial" "$serial" >> "$GITHUB_ENV" || exit 1
 # Retry only explicit transport failures during installation, never a runtime crash.
 for attempt in 1 2 3; do
-  if output="$(timeout 60 vega device install-app -p "$vpkg" --device VirtualDevice 2>&1)"; then
+  require_ci_target "$serial" || exit 2
+  if output="$(timeout 60 vega device install-app -p "$vpkg" --device "$serial" 2>&1)"; then
     printf '%s\n' "$output"
     break
   fi
@@ -45,23 +65,24 @@ for attempt in 1 2 3; do
     exit 2
   fi
   sleep 10
-  timeout 30 vega exec vda wait-for-device || exit 2
+  require_ci_target "$serial" || exit 2
 done
 # Begin package-filtered log capture after install and before launch.
 # Only synthetic data is used in CI; never upload unfiltered logs.
-log="$(mktemp)"
-timeout 90 vega exec vda shell loggingctl log -v com.manantra.immichvegatv -f > "$log" 2>&1 &
+log="$scratch/app.log"
+timeout 90 vega exec vda -s "$serial" shell loggingctl log -v com.manantra.immichvegatv -f > "$log" 2>&1 &
 logpid=$!
 finish_log() {
   kill "$logpid" 2>/dev/null || true
   wait "$logpid" 2>/dev/null || true
   echo "Early application logs:"
-  grep -Eiv 'api.?key|authorization|bearer|password|access.?token|refresh.?token|cookie|secret' "$log" | tail -n 120 || true
-  rm -f "$log"
+  ci_filtered_logs < "$log"
+  rm -rf "$scratch"
 }
 trap finish_log EXIT
 sleep 2
-if ! timeout 30 vega device launch-app --device VirtualDevice --appName "$component"; then
+require_ci_target "$serial" || exit 2
+if ! timeout 30 vega device launch-app --device "$serial" --appName "$component"; then
   echo "LAUNCH FAILURE" >&2
   exit 3
 fi
@@ -69,20 +90,20 @@ fi
 # in the running-app list at multiple checkpoints.
 diagnostics() {
   echo "Capturing application-filtered device logs" >&2
-  timeout 30 vega exec vda shell loggingctl log -v com.manantra.immichvegatv || true
-  timeout 30 vega exec vda shell loggingctl vault --ls SYSTEM_TOMBSTONE/acr || true
-  timeout 30 vega exec vda shell loggingctl log -p err | tail -n 150 || true
+  require_ci_target "$serial" || return 1
+  timeout 30 vega exec vda -s "$serial" shell loggingctl log -v com.manantra.immichvegatv | ci_filtered_logs || true
 }
 for delay in 2 6 15; do
   sleep "$delay"
-  if ! running="$(vega device running-apps --device VirtualDevice)"; then
+  require_ci_target "$serial" || exit 2
+  if ! running="$(vega device running-apps --device "$serial")"; then
     diagnostics
     exit 1
   fi
   printf '%s\n' "$running"
   if ! printf '%s\n' "$running" | tr -d '\r' | grep -Fxq "$component"; then
     echo "RUNTIME FAILURE: $component is absent from the running-app list" >&2
-    vega device is-app-running --device VirtualDevice --appName "$component" || true
+    vega device is-app-running --device "$serial" --appName "$component" || true
     diagnostics
     exit 1
   fi

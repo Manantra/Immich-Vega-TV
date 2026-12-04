@@ -23,6 +23,8 @@ Install the official Vega Virtual Device on a supported developer host. Amazon d
 
     bash scripts/smoke-vvd.sh /path/to/immichvegatv_x86_64.vpkg COMPONENT_ID
 
+**Historical invocation (superseded 2026-12-05):** this script is now CI-only. Do not execute it locally; see the CI admission section at the end of this document.
+
 Replace COMPONENT_ID with the actual manifest interactive component ID; do not assume the package ID alone is the component ID. On ARM64 hosts use the aarch64 package. See [Amazon's run instructions](https://developer.amazon.com/docs/vega/2.0/run-apps). The script starts the VVD, installs and launches the app and queries its running status. It leaves the device open for visual inspection. It does not assert successful rendering, media decoding, remote navigation or safe networking. Complete the manual checks in VEGA_SETUP.md before enabling live login.
 
 ## Experimental hosted VVD test
@@ -130,3 +132,66 @@ Run 46999664622 passed liveness and produced real screenshots 01-start, 02-libra
 Commit 10e61f742c1dadc76b3dd8b0ced42686d2ccc2df built locally on Apple Silicon using SDK 2.0.15159. FFmpeg on the host was broken by a missing x265 dylib; the already validated synthetic MP4 was copied from the downloaded 9b2975a development VPKG instead of changing Homebrew. Native build and actual SDK typecheck succeeded, and staged package identity was checked for all three architectures. The aarch64 package installed successfully. Native remote input (KEY_ENTER, KEY_UP, KEY_RIGHT, KEY_DOWN, KEY_LEFT) opened the library, timeline, loaded the third photo and navigated to the video. The album card was fully visible and pagination reachable above the photos; after the load-more button disappears, focus jumps to the header Back button (open usability issue). The local player rendered its initial frame with duration 20 seconds, then showed changing frames and 00:03 and 00:06 timestamps plus increasing progress after selecting Play. Initial video focus also needed several navigation steps. Pause/seek/audio/remote streaming/physical Fire TV remain unverified. Local screenshots are kept in the ignored generated-project directory.
 
 CI run 47005225251 passed the full ID-based offline UI scenario and strict liveness, including the third photo, viewer position/load-state checks, favorites, Back and disconnect. Screenshot artifact: https://github.com/Manantra/Immich-Vega-TV/actions/runs/47005225251/artifacts/15672940386 . The timeline and two viewer captures had the same byte count (88825), so capture freshness needs checking; selector assertions passed but this does not independently establish the visual content of each capture. All live credentials remain disabled.
+
+## Disposable hosted CI admission (2026-12-05)
+
+The historical smoke-vvd.sh and collect-vvd-crash.sh
+commands are now explicitly restricted to the disposable
+GitHub-hosted CI context (GITHUB_ACTIONS=true,
+RUNNER_ENVIRONMENT=github-hosted, IMMICH_DISPOSABLE_CI=1
+and GITHUB_ENV set). This is an accidental-use guard, not
+a security boundary against a hostile host. The two
+hosted workflows set the opt-in flag; local developer
+runs and self-hosted runners are refused. Local device
+installs remain separate, explicitly authorized actions.
+
+The smoke script checks for no pre-existing VDA devices,
+validates the x86_64 package with official VPT, checks its
+manifest component against the requested component, then
+starts the fresh guest. It requires three consecutive
+readiness checks on a single simulated x86_64 Vega TV.
+The common helper rejects unknown, ambiguous, offline,
+Android, physical and wrong-architecture targets and
+requires exact serial identity. Installation, launch,
+liveness, log and crash collection commands are explicitly
+serial-bound. The verified serial is recorded in GITHUB_ENV
+for later diagnostic and Appium steps. A transport install
+failure can still be retried only after the same target
+passes admission again. The three liveness checkpoints
+remain mandatory. Workflow stop is conditional on the
+recorded target passing admission again; a guest that
+never reaches admission may be left for the disposable
+runner teardown rather than stopped through an ambiguous
+target. No actual hosted teardown has been tested here.
+
+Unfiltered system-wide error logs and the full vault
+index are no longer printed. Failure logs are package
+filtered and then bounded with credential-keyword
+exclusions. The collector reads at most eight unique
+matching app ACRs on the admitted target; individual
+report capture has a size bound and timeout, and the
+existing summary parser provides bounded hints. This is
+not general credential detection, anonymization or
+symbolication. These scripts remain synthetic-offline-CI
+only; do not use them with a real server or private media.
+
+The fake-CLI regression passed on macOS, including
+success, false-positive running status, transport error,
+missing CI authorization, self-hosted runner, pre-existing
+device, wrong package component/ABI, multiple or offline
+devices, Android, wrong architecture, physical target and
+serial mismatch. The collector fixture checks target
+selection, deduplication, own-app report selection and
+sensitive-line exclusion. During testing a false
+manifest comparison did not stop the shell under
+errexit alone, so the preflight/package checks now use
+explicit failure exits. The existing Appium target
+regression and both crash summary tests passed. No
+actual package was installed, no emulator was started,
+stopped or modified, no real vault was read and no
+remote hosted CI job was triggered by this local work.
+The hosted x86_64 device identity response, startup
+timing, crash collector and workflow integration still
+need actual CI verification before calling the gate
+runtime-tested. No production app behavior or login
+gate changed.

@@ -24,6 +24,7 @@ jobs:
       NONINTERACTIVE: 'true'
       VEGA_SDK_VERSION: '2.0.15159'
       VVD_HEADLESS: '1'
+      IMMICH_DISPOSABLE_CI: '1'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -68,10 +69,12 @@ jobs:
         if: failure()
         run: |
           if command -v vega >/dev/null; then
-            timeout 30 vega exec vda shell loggingctl log -v com.manantra.immichvegatv || true
             timeout 90 bash scripts/collect-vvd-crash.sh || true
           fi
       - name: Stop virtual device
         if: always()
         run: |
-          if command -v vega >/dev/null; then timeout 60 vega virtual-device stop || true; fi
+          if command -v vega >/dev/null && [[ -n "${IMMICH_CI_DEVICE_SERIAL:-}" ]]; then
+            source scripts/vvd-ci-target.sh
+            if require_disposable_ci && require_ci_target "$IMMICH_CI_DEVICE_SERIAL"; then timeout 60 vega virtual-device stop || true; fi
+          fi

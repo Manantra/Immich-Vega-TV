@@ -10,7 +10,7 @@ import type {Album, Photo, Person, VideoAsset, SearchPage} from './immich/client
 import {ConnectionSlot} from './immich/connectionSlot';
 import type {ConnectionHandle} from './immich/connectionSlot';
 import {demoFetch, DEMO_VIDEO_ID} from './immich/demo';
-import {extendedDemoFetch, extendedAlbumName} from './immich/extendedDemo';
+import {modernExtendedDemoFetch, extendedAlbumName} from './immich/extendedDemo';
 import VideoScreen from './ui/VideoScreen';
 import PhotoViewer from './ui/PhotoViewer';
 import {demoVideoSource} from './ui/video';
@@ -329,7 +329,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     connections.clear();
     setKey('');
     const connection = demo
-      ? {client: new ImmichClient('https://demo.invalid', 'demo-only', extendedDemo ? extendedDemoFetch : demoFetch), close: () => {}}
+      ? {client: new ImmichClient('https://demo.invalid', 'demo-only', extendedDemo ? modernExtendedDemoFetch : demoFetch), close: () => {}}
       : openNative!(server, key);
     const handle: ConnectionHandle = {demo, close: connection.close};
     connections.replace(handle);

@@ -246,3 +246,54 @@ installation, Docker deployment, or actual server login
 was attempted in this step. No remote CI run or push.
 Actual 3.2/3.4 server filter semantics, cursor pagination,
 and hardware/renderer/teardown stability remain open.
+
+## Modern search exercised through the extended offline demo
+
+To exercise the version-aware client before real server
+integration, the app's extended demo now uses a separate
+modernExtendedDemoFetch fixture in extendedDemo.ts. It
+advertises synthetic version 3.4.2 (including minor and
+patch) and accepts only the reviewed modern nested search
+shapes, explicit order, page sizes, fixed synthetic origin
+and demo key. The small demo still advertises major-only
+3 and uses legacy numeric pages. The original extended
+legacy fixture is retained for comparison in tests.
+
+Modern timeline and album queries retain the intentionally
+short first page (12 photos) followed by six remaining
+photos where applicable. This is a fixture choice, not
+a claim about real server page length. Modern continuations
+use a finite deterministic token specific to the exact
+synthetic scope; no arbitrary offset parsing or mutable
+cursor registry in the fixture. The client handles these
+through the same opaque-page path used by a negotiated
+modern server. Unknown scope, token, broadened visibility,
+extra filter fields or legacy search body fail rather than
+falling back to the legacy search API.
+
+The 18 original synthetic photos, 13 albums and existing
+local image bytes are unchanged. The two original synthetic
+person galleries and demo video reuse their existing fixture
+data; video metadata now exercises integer milliseconds.
+Only known read routes delegate to the existing fixture.
+The modern response supplies the visibility, favorite and
+trash fields used by the client validator. This is a small
+synthetic contract fixture, not a fully compliant mock of
+all Immich DTOs, nor evidence of server-side filter,
+authorization or pagination semantics.
+
+Five additional host tests passed (227/227 TypeScript tests
+in total): two-page timeline and media equality, all 13
+album galleries and six favorites compared to the legacy
+fixture, both people and video duration, strict modern
+filter/cursor rejection, and origin/key/mutation/abort
+rejection. All six API checker tests also passed. The
+existing offline scenarios using open-extended-demo will
+exercise the new path after the next approved installation.
+No new app screen, live request, image source, native
+policy, permission, production login or private video
+playback change. The Mac still reported warning-level
+memory pressure. No release build, SDK typecheck, app
+installation, emulator run or Docker service was started.
+Actual Vega runtime and real Immich server verification
+remain open.

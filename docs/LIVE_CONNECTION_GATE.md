@@ -1,0 +1,169 @@
+# Live connection gate: current evidence and next integration test
+
+Reviewed 2026-12-04. This is a development gate, not a release
+certification. LIVE_CONNECTIONS_ENABLED remains false.
+
+## Exact Immich API contract
+
+The upstream GitHub release API returned v3.4.2, published
+2026-11-18 20:14:51 UTC, as the latest stable release at
+inspection. The first page of the official release list also
+contained v2.7.5 as the highest v2 tag on that page.
+Use these two reviewed representatives, not an assertion that
+all 2.x/3.x releases are compatible or safe to deploy.
+Source: https://api.github.com/repos/immich-app/immich/releases/latest
+
+Downloaded the tagged public OpenAPI documents over normal HTTPS.
+The two exact reviewed files are pinned in
+scripts/check-immich-api-contract.py. Reproduce in a new local
+directory using the official source at the reviewed tags:
+
+    curl -fsS --proto '=https' --max-time 25 https://raw.githubusercontent.com/immich-app/immich/v2.7.5/open-api/immich-openapi-specs.json -o v2.7.5.json
+    curl -fsS --proto '=https' --max-time 25 https://raw.githubusercontent.com/immich-app/immich/v3.4.2/open-api/immich-openapi-specs.json -o v3.4.2.json
+    python3 scripts/check-immich-api-contract.py /path/to/that/directory
+
+Review a new upstream version deliberately before pinning it;
+the verifier never automatically accepts a changed digest.
+Do not commit the upstream schemas. Local report and inputs:
+.vega-local/security-gate-review. The checker verifies the seven
+reviewed operations, API key header, required query parameters,
+response schema references, selected consumed fields and enum
+values; it is not a full OpenAPI validator or runtime proof.
+Five synthetic checker regression tests passed and are registered
+in core CI, which has not yet been rerun remotely.
+
+| Existing read operation | Minimum documented permission |
+|---|---|
+| GET /server/version | No permission specified |
+| GET /albums | album.read |
+| GET /albums/{id} (v2 album path) | album.read |
+| POST /search/metadata (read-only search) | asset.read |
+| GET /people | person.read |
+| GET /people/{id}/thumbnail | person.read |
+| GET /assets/{id}/thumbnail | asset.view |
+
+The four permissions album.read, asset.read, asset.view,
+person.read are the documented union for these operations on
+both pinned releases. No full access, write, delete, administrator
+or download permission is indicated. Use a disposable regular
+test account, not the administrator, and confirm enforcement
+by actual requests. The private video stream remains disabled.
+
+Compatibility observations:
+- Both schemas still expose all seven operations and the legacy
+  nextPage field. In v3.4.2 the MetadataSearchDto fields albumIds,
+  personIds, isFavorite, visibility, type and page, and the
+  SearchAssetResponseDto.nextPage field, are deprecated since
+  v3.2.0. The newer filter and cursor are not yet implemented.
+  Test actual filter/pagination behavior before accepting v3.4.2;
+  plan a version-aware migration with regression coverage. Do not
+  remove the current v2-compatible behavior or silently drop a
+  visibility filter.
+- The v3.4.2 duration field is nullable integer milliseconds;
+  v2.7.5 uses a string. The current video metadata decoder
+  displays only validated strings, so numeric durations are
+  currently omitted. Correct separately and test both forms.
+  This does not enable private video.
+- Schema inspection cannot show actual authorization, sharing,
+  hidden assets, locked albums, response MIME type, pagination
+  progress, or server configuration behavior.
+
+## Fresh host regression
+
+On the Mac, the native Session policy and concurrent-shutdown
+test passed. All 209 TypeScript tests passed. The ordinary host
+HTTPS test initially failed the positive second-origin test:
+curl 8.7.1 selected by default pkg-config (system SecureTransport)
+returned tls/0/0 for the synthetic IP-address TLS host. No
+credential leakage was demonstrated. The exact cause of that
+backend-specific observation was not independently isolated.
+
+An explicit repeat of the same suite, with the already installed
+Homebrew libcurl 8.23.0/OpenSSL 4.1.0 selected, passed all 46
+checks, including 30 redirect sources, zero sink requests, no
+cookies, TLS rejection, size limits, timeout and cancellation:
+
+    PKG_CONFIG_PATH=/opt/homebrew/opt/curl/lib/pkgconfig bash scripts/test-native-https.sh
+
+No certificates, trust stores or TLS-verification flags were
+modified. This is a host test, not the exact packaged Vega
+OpenSSL 3.5.10 build and not a new on-device transport test.
+Both log files are preserved locally. Existing device evidence
+and native teardown limitations remain documented in
+native/transport/README.md. No production code, trust or
+package changed.
+
+## Disposable actual Immich deployment: preflight only
+
+Docker Desktop is now reachable (Engine 29.9.2, Compose
+v5.6.1, aarch64). The Mac has 24 GiB RAM and about 114 GiB
+free disk; the Docker VM reports 8,318,976,000 bytes of total
+memory (about 7.75 GiB) and 14 CPUs, with four running containers.
+No container names, configurations, credentials or data were
+inspected. No workloads were started/stopped, no resource
+allocation changed, no images pulled. The official Immich
+requirements specify 6 GB minimum, 8 GB recommended, and
+at least 2 GB for PostgreSQL if resource limits are configured.
+Sources:
+https://docs.immich.app/install/requirements/
+https://docs.immich.app/install/docker-compose/
+
+A separate disposable test deployment is feasible in principle,
+but available VM memory with existing workloads has not been
+established. Do not start it on this shared Docker engine
+without explicit permission and sufficient measured headroom.
+Do not alter the current containers or Docker resource settings.
+Prefer a separate Linux VM or other dedicated test environment
+if the existing engine cannot accommodate it.
+
+Before deploying:
+1. Review the current stable pinned official release, its
+   official Compose files, ARM64 images and security advisories.
+   Use an isolated Compose project/network and unique data
+   directories. Review rendered configuration before starting;
+   prevent collisions with existing container names, ports,
+   volumes and networks. Bind any host-facing test service only
+   to loopback. Do not reuse a production Immich database,
+   photo library, shared mount or password.
+2. Use synthetic media only, a disposable normal account and
+   the four read permissions above. Never print actual API
+   keys, auth headers, secrets, or upload diagnostics with keys.
+   Test missing permissions as well as positive reads.
+3. For an isolated fixture TLS endpoint, use a matching hostname
+   and temporary test CA exclusively in an explicitly separate
+   diagnostic package (the existing approved test approach).
+   Do not merge a test CA into the public bundle or turn off
+   certificate/hostname verification. An actual public-CA
+   endpoint needs a separately authorized host with a valid
+   public certificate. Do not expose a test installation to
+   the Internet simply to obtain a certificate.
+4. Use the existing official serial-bound Vega tooling and
+   only the simulated TV, not Android. A separate diagnostic
+   build with dummy/disposable credentials must not expose
+   real production login or displace the installed main app
+   without a verified rollback plan and approval.
+5. Exercise actual version, album listing/detail, album and
+   timeline pagination, favorites, people, thumbnail/preview
+   and video metadata. Confirm no mutation requests, no
+   original/fullsize download, no hidden/locked asset exposure,
+   bounded errors, wrong/revoked key, missing permission,
+   disconnect, cancellation and credential disposal. Verify
+   the actual server request history without retaining keys.
+   Test v3 first; review v2 separately rather than exposing
+   an old server version publicly.
+
+## Remaining release blockers
+
+- Actual Immich compatibility with the least-privilege key,
+  including the v3 search/cursor migration and duration format.
+- Production native DNS/worker teardown bounds; diagnostic
+  managed-worker alternatives have not been adopted.
+- Renderer retention/privacy and sustained memory behavior,
+  including physical supported Fire TV verification.
+- Trust maintenance/review, complete licensing and final
+  Appstore release checks.
+- No permanent credential storage or private video stream
+  until their own security gates are satisfied.
+
+The offline app remains usable. A positive host test or
+documented API contract cannot open the production login gate.

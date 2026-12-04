@@ -5781,3 +5781,55 @@ publication requires review and authorization. No
 production or emulator state changed. Release/login
 gates remain closed. Physical hardware and remote CI
 remain unverified.
+
+### Support submission and SDK/OS availability check (2026-12-04)
+
+With explicit user authorization, the English renderer
+report was submitted to the official Amazon Developer
+Community, Vega / Bug Reports:
+https://community.amazondeveloper.com/c/vega/bug-reports/11
+Title: Vega 2.0 RN 0.83: retained PSS grows when remounting
+byte-identical packaged images under different asset names.
+The forum confirmed receipt and one pending post requiring
+moderator approval. No public topic URL or response was
+available at submission. New-user attachment restrictions
+prevented upload; the approved reproducer TSX, standalone
+generator, build/monitor instructions and primary numerical
+results were included inline instead. The full reviewed
+source-only archive remains local. No repeated submission
+or attempt to bypass attachment restrictions.
+
+Read-only official CLI checks:
+- vega --version: active SDK 2.0.15159, CLI 1.4.10.
+- vega sdk list-installed --json: only main@2.0.15159,
+  active, not corrupted.
+- vega sdk list-remote --channel main --json: 2.0.15159
+  isLatest=true, released 2026-11-19T00:32:25+01:00.
+- vega virtual-device status: existing VVD running.
+- Installed SDK VVD tree has the TV image directory;
+  no separate OS 2.1 image was identified.
+- Device info and /etc/os-release: simulated ARM64 TV,
+  OS 2.0 (TV Ship/102687140), VERSION_NUMBER 2612268714030.
+
+Official SDK manager documentation states that the VVD
+is included in the SDK installation:
+https://developer.amazon.com/docs/vega/latest/sdk-manager
+The official 2.0 release notes describe the 2.0 SDK and
+OS target range:
+https://developer.amazon.com/docs/vega/2.0/vega-release-notes
+Community reports describe physical-device OS 2.1
+(build 2802010053420) while the current VVD uses 2.0:
+https://community.amazondeveloper.com/t/post-vega-os-2-1-2802010053420-sideloaded-apps-missing-from-home-and-your-apps-channels-visible-in-manage-installed-applications-and-vvd-os-2-0/30077
+
+The main-channel SDK catalogue provides no newer SDK;
+no official 2.1 VVD package was identified. A device OS
+version is not the same as a developer SDK version.
+Do not install older SDKs, replace VVD images manually,
+or change manifest targets merely because physical OS 2.1
+has been reported. The report remains applicable to the
+measured OS 2.0 environment; OS 2.1 renderer behavior is
+unknown. Re-run matched controls only when an appropriate
+official newer runtime is available or physical-device
+testing is authorized. No SDK installation, emulator
+restart, production change or additional memory test
+performed. Existing release/login gates remain unchanged.

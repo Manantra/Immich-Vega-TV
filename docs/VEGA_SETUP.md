@@ -1575,3 +1575,60 @@ log before further playback tests; avoid assuming the
 new feature is the cause or that the previous package has
 failed. Only the Vega emulator was targeted. No production
 login, server, trust, memory guard, or Android app changes.
+
+### Lifecycle investigation after the failed slideshow-options test
+
+Read-only inspection on 2026-12-04 confirmed the same
+Vega simulator (SDK 2.0.15159, OS 2.0 TV Ship/102687140,
+ARM64, emulator-5554) was still running. Its uptime was
+over 27 hours; the launcher was VISIBLE and the Immich
+component was no longer present. Approximately 3079 MiB
+was available after the failures, not a measurement at
+failure time. No memory-pressure cause can be excluded
+solely from that post-failure reading.
+
+The native LCM crash history is more decisive than the
+empty retrospective package log. It retained six entries
+for com.manantra.immichvegatv, all AppNotResponding with
+Lifecycle Callback and transition Creating surfaces.
+UTC times and PIDs:
+- 17:45:29.462, 2422395 (new package launch)
+- 17:46:00.650, 2422826 (first Appium attempt)
+- 17:47:54.116, 2424068 (second attempt)
+- 17:48:45.672, 2424628 (third attempt)
+- 17:50:22.144, 2427411 (prior fullscreen rollback)
+- 17:50:46.967, 2427798 (rollback relaunch)
+
+The latter two PIDs match the READY observations after
+rollback. This establishes that LCM killed both package
+versions for unacknowledged lifecycle transitions. It
+does not establish which thread/service failed to respond,
+nor that the new slideshow logic is the initiating cause.
+The recorded foreground display backstack contains only
+the launcher. The full local crash-history and display
+diagnostics are preserved in
+.vega-local/slideshow-options-lifecycle-investigation.
+No raw diagnostic information was uploaded.
+
+Amazon's official troubleshooting guide specifically
+prescribes stopping and restarting the VVD, then launching
+the app again when an app freezes after a device service
+crash:
+https://developer.amazon.com/docs/vega/2.0/kvd-issues
+The CLI stop/start commands are documented at
+https://developer.amazon.com/docs/vega/2.0/cli-tools
+and the AppNotResponding reason at
+https://developer.amazon.com/docs/vega/2.0/acr-summary-report.
+This is the next reasonable controlled recovery test, not
+proof that a device service crashed in this case.
+Request approval for restarting the Vega simulator only.
+Do not reset, wipe or resize it, or stop the Android
+emulator. Verify serial/profile/architecture after startup,
+then launch the already installed rollback without
+reinstallation and establish VISIBLE state and a bounded
+offline smoke test. Only after baseline recovery consider
+a separately authorized candidate retest, with bounded
+live package/lifecycle logs and screenshots where possible.
+No simulator restart, app launch, installation, settings
+change or native modification performed during this
+read-only investigation.

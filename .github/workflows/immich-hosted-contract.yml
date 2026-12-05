@@ -17,6 +17,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Ensure FFmpeg is installed
+        timeout-minutes: 5
+        run: |
+          command -v ffmpeg && command -v ffprobe || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          ffmpeg -version
+          ffprobe -version
       - name: Run disposable real-server contract
         env:
           IMMICH_METADATA_TOKEN: ${{ github.token }}

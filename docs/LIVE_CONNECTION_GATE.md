@@ -695,3 +695,26 @@ server metadata processing, duration equality, ordering and
 resource/time behavior remain to be verified. No hosted
 execution dispatched, no local Immich containers started.
 Push and manual execution require explicit approval.
+
+## Video contract blocked before startup by missing runner tools (2026-12-05)
+
+Manual run 47512408205 at 5f87236d389c5e65839eff6cbb3d858db38719de
+failed at the explicit FFmpeg/FFprobe prerequisite check:
+"Missing runner FFmpeg tools." No Immich images pulled, no
+server started and no real-server video assertions executed.
+Full log retained at .vega-local/ci-5f87236-contract-review/full.log.
+Core runs 47512408078 and 47512412310 succeeded, including
+the enabled real synthetic video generation/probe regression.
+The Core workflow already installs missing FFmpeg tools from
+the Ubuntu package repositories. Apply the same prerequisite
+to the disposable Ubuntu 24.04 integration workflow, before
+the guarded launcher and without its metadata token environment.
+Bound the preparation step to five minutes and require both
+version commands to succeed. Keep the launcher guard and all
+server resource, image digest and upstream security checks.
+No dependency changes on the Mac; no change to app or transport.
+Local YAML structure validation and 12 offline Python tests
+passed, with the real local encoder regression skipped because
+of the previously documented broken Homebrew dependency.
+Hosted prerequisite installation and actual video API contract
+remain to be confirmed. Push and manual run require approval.

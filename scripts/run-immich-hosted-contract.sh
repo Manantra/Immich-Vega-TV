@@ -12,6 +12,7 @@ set -euo pipefail
     echo 'Refusing: requires explicitly approved disposable hosted workflow.' >&2; exit 1;
 }
 [[ "$(uname -s):$(uname -m)" == Linux:x86_64 ]] || exit 1
+command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null || { echo "Missing runner FFmpeg tools." >&2; exit 1; }
 # Keep the short-lived workflow token out of every other child process.
 metadata_token="${IMMICH_METADATA_TOKEN:-}"
 unset IMMICH_METADATA_TOKEN

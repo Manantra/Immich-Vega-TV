@@ -640,3 +640,58 @@ local review passed again. Hosted authentication and the
 55-photo contract remain unverified. No app source or native
 transport changes, no local server started. Push and manual
 execution require explicit approval.
+
+## 55-photo actual client contract passed (2026-12-05)
+
+Manual run 47511406249 at 10611d8c68f5ae674604862d3226f983454b894c
+succeeded, as did Core API runs 47511405630 and 47511409586.
+Full log retained at .vega-local/ci-10611d8-contract-review/full.log.
+Authenticated upstream metadata review passed without a logged
+retry. The opaque Bearer syntax correction worked on the runner.
+The actual workflow token was never inspected or disclosed.
+The precise reason for the earlier anonymous HTTP 403 remains
+unproven; the authenticated run was successful.
+
+The real v3.4.2 server and unchanged app client completed the
+55-image contract, including timeline (50+3), favorites (50+2)
+and album (50+4), previous handle, replay and rejection of
+cross-filter and foreign-client cursors. Both active and revoked
+client markers passed. Server-side scope/visibility checks,
+image generation and project-scoped cleanup passed.
+This tests metadata and selected image responses through the
+Node-only loopback adapter; no Vega TLS or renderer load result.
+
+## Real video metadata extension (prepared, not executed)
+
+Retain the successful 55-photo fixture. Add 14 original tiny
+silent H.264 MP4 fixtures (96x64 at 4fps, 1.25 to 4.5 seconds,
+single encoder thread). Only 13 are timeline-visible; the last
+is hidden. Fixed synthetic color and unique creation dates;
+generate each in its own temporary directory, independently
+check stream and container duration with FFprobe, limit file
+size to 256 KiB and bound subprocess time. No external media.
+Wait at most 90 seconds for visible fixture metadata, check
+millisecond duration, verify actual server search and client
+video pages 12+1, previous-page navigation, duration formatting
+and cross-type cursor rejection. Playback URL construction is
+checked without requesting the video; the test adapter must
+reject the playback route. No new scopes, playback support,
+native code or production connection changes.
+
+Local FFmpeg 8.1.1 cannot start because its Homebrew-linked
+libx265.216.dylib is missing (current x265 cellar 4.3). The
+attempt to generate the first synthetic clip failed before
+encoding. No global dependencies were installed, upgraded,
+relinked or repaired. Mac memory pressure remains level 2.
+Use the existing hosted Core CI FFmpeg prerequisites for
+the actual two-clip generation/FFprobe regression; the
+manual contract checks for FFmpeg and FFprobe before pulling
+images. The local encoder test is deliberately skipped.
+Local results: 236 TypeScript tests passed; 12 Python tests
+passed, one real encoder test skipped. Mock generation and
+metadata readiness tests passed; shell/YAML syntax and direct
+local client admission refusal passed. Real video fixtures,
+server metadata processing, duration equality, ordering and
+resource/time behavior remain to be verified. No hosted
+execution dispatched, no local Immich containers started.
+Push and manual execution require explicit approval.

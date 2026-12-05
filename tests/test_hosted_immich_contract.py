@@ -38,6 +38,48 @@ class ContractTests(unittest.TestCase):
         self.assertIn(b"2025-02-24T12:00:00.000Z",c.fixture_upload(55)[0])
         self.assertTrue(body.endswith(("--"+kind.split("boundary=")[1]+"--\r\n").encode()))
 
+    def test_synthetic_video_generation_and_metadata_contract(self):
+        import subprocess
+        calls=[]
+        def fake_encoder(args,**kwargs):
+            calls.append(args)
+            if args[0]=="ffmpeg":
+                Path(args[-1]).write_bytes(b"synthetic-video-unit-fixture")
+                return subprocess.CompletedProcess(args,0,b"",b"")
+            info={"streams":[{"codec_name":"h264","codec_type":"video","width":96,"height":64}],
+                  "format":{"duration":"4.500000"}}
+            return subprocess.CompletedProcess(args,0,json.dumps(info).encode(),b"")
+        with patch.object(c.subprocess,"run",side_effect=fake_encoder):
+            (body,mime),duration=c.video_fixture(14)
+            self.assertEqual(duration,4500)
+            self.assertIn(b'name="visibility"\r\n\r\nhidden',body)
+            self.assertIn(b'name="duration"\r\n\r\n4500',body)
+            self.assertIn(b'filename="synthetic-video-14.mp4"',body)
+            self.assertIn(b"synthetic-video-unit-fixture",body)
+            self.assertEqual(calls[0][calls[0].index("-frames:v")+1],"18")
+            self.assertEqual(calls[0][calls[0].index("-threads")+1],"1")
+            with self.assertRaises(c.ContractError):c.video_fixture(15)
+            self.assertEqual(len(calls),2)
+        asset=str(uuid.uuid4())
+        responses=[{"id":asset,"type":"VIDEO","hasMetadata":False,"duration":None},
+                   {"id":asset,"type":"VIDEO","hasMetadata":True,"duration":4500}]
+        with patch.object(c,"json_call",side_effect=responses) as get, patch.object(c.time,"sleep"):
+            c.video_metadata_ready("dummy",[(asset,4500)])
+            self.assertEqual(get.call_count,2)
+            self.assertEqual(get.call_args.args,("GET","/assets/"+asset))
+        with patch.object(c,"json_call",return_value={**responses[1],"duration":1000}):
+            with self.assertRaisesRegex(c.ContractError,"unexpected video duration"):
+                c.video_metadata_ready("dummy",[(asset,4500)])
+
+    @unittest.skipUnless(os.environ.get("IMMICH_TEST_REAL_FFMPEG")=="1","real encoder test runs on hosted Core CI")
+    def test_real_synthetic_video_generation(self):
+        for seed in (1,14):
+            (body,mime),duration=c.video_fixture(seed)
+            self.assertEqual(duration,1000+seed*250)
+            self.assertIn(b"video/mp4",body)
+            self.assertLess(len(body),270000)
+            self.assertEqual(b'name="visibility"\r\n\r\nhidden' in body,seed==14)
+
     def test_fixed_http_target_and_no_redirect(self):
         connection=Mock()
         response=connection.getresponse.return_value

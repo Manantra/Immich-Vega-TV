@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 import subprocess
 from pathlib import Path
 import sys
+import tempfile
 import time
 import uuid
 import zlib
@@ -84,17 +85,75 @@ def png(seed):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w,h,8,2,0,0,0)) + chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b"")
 
 
-def fixture_upload(seed, visibility="timeline", favorite=False):
+def fixture_date(seed):
+    return (datetime(2025, 1, 1, 12, tzinfo=timezone.utc) + timedelta(days=seed-1)).isoformat(timespec="milliseconds").replace("+00:00","Z")
+
+
+def multipart_upload(filename, mime, content, fields):
     boundary = "immichfixture" + secrets.token_hex(16)
-    date = (datetime(2025, 1, 1, 12, tzinfo=timezone.utc) + timedelta(days=seed-1)).isoformat(timespec="milliseconds").replace("+00:00","Z")
-    fields = {"fileCreatedAt": date, "fileModifiedAt": date,
-              "visibility": visibility, "isFavorite": str(favorite).lower()}
     parts = []
     for name,value in fields.items():
         parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
-    parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="assetData"; filename="synthetic-{seed}.png"\r\nContent-Type: image/png\r\n\r\n'.encode() + png(seed) + b"\r\n")
+    parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="assetData"; filename="{filename}"\r\nContent-Type: {mime}\r\n\r\n'.encode() + content + b"\r\n")
     parts.append(f"--{boundary}--\r\n".encode())
     return b"".join(parts), "multipart/form-data; boundary=" + boundary
+
+
+def fixture_upload(seed, visibility="timeline", favorite=False):
+    date = fixture_date(seed)
+    return multipart_upload(f"synthetic-{seed}.png", "image/png", png(seed),
+        {"fileCreatedAt":date,"fileModifiedAt":date,
+         "visibility":visibility,"isFavorite":str(favorite).lower()})
+
+
+def video_fixture(seed):
+    # A tiny original constant-color MP4 per seed. No external media or URLs.
+    require(type(seed) is int and 1<=seed<=14,"invalid video seed")
+    duration_ms = 1000 + seed*250
+    date = fixture_date(60+seed)
+    color = f"0x{(seed*17)%256:02x}{(seed*31)%256:02x}{(seed*47)%256:02x}"
+    with tempfile.TemporaryDirectory(prefix="immich-synthetic-video-") as directory:
+        path = Path(directory)/"fixture.mp4"
+        result = subprocess.run(
+            ["ffmpeg","-nostdin","-hide_banner","-loglevel","error","-n",
+             "-f","lavfi","-i",f"color=c={color}:s=96x64:r=4",
+             "-frames:v",str(4+seed),"-an","-c:v","libx264","-threads","1",
+             "-preset","ultrafast","-pix_fmt","yuv420p","-movflags","+faststart",
+             "-metadata","creation_time="+date,str(path)],
+            capture_output=True,timeout=15,check=False)
+        require(result.returncode==0 and path.is_file() and 0<path.stat().st_size<=262144,
+                "synthetic video generation failed")
+        result = subprocess.run(
+            ["ffprobe","-v","error","-show_entries",
+             "format=duration:stream=codec_name,codec_type,width,height",
+             "-of","json",str(path)],capture_output=True,timeout=10,check=False)
+        require(result.returncode==0,"synthetic video probe failed")
+        info=json.loads(result.stdout)
+        streams=info["streams"]
+        require(len(streams)==1 and streams[0]=={"codec_name":"h264","codec_type":"video","width":96,"height":64},
+                "unexpected synthetic video format")
+        require(abs(float(info["format"]["duration"])*1000-duration_ms)<1,"unexpected synthetic video duration")
+        content=path.read_bytes()
+    return multipart_upload(f"synthetic-video-{seed}.mp4","video/mp4",content,
+        {"fileCreatedAt":date,"fileModifiedAt":date,"duration":str(duration_ms),
+         "visibility":"hidden" if seed==14 else "timeline"}), duration_ms
+
+
+def video_metadata_ready(key, videos):
+    deadline=time.monotonic()+90
+    pending=dict(videos)
+    while pending and time.monotonic()<deadline:
+        for asset, expected in list(pending.items()):
+            require(time.monotonic()<deadline,"video metadata readiness timeout")
+            result=json_call("GET","/assets/"+asset,key=key)
+            require(result["id"]==asset and result["type"]=="VIDEO","unexpected video metadata identity")
+            if result["hasMetadata"] is True:
+                require(type(result["duration"]) is int and abs(result["duration"]-expected)<=1,
+                        "unexpected video duration")
+                del pending[asset]
+        if pending:
+            time.sleep(2)
+    require(not pending,"video metadata readiness timeout")
 
 
 def ready():
@@ -176,19 +235,19 @@ def image_ready(key, asset, size):
     raise ContractError("generated image readiness timeout")
 
 
-def client_contract(key, limited, wrong, album, photos, phase):
+def client_contract(key, limited, wrong, album, photos, phase, videos=None):
     # Credentials travel only through a private stdin pipe, never argv,
     # environment, files or raw child output. Report only fixed stage names.
     result = subprocess.run(
         ["node", "--experimental-transform-types",
          str(Path(__file__).with_name("client-contract.ts"))],
         input=json.dumps({"key":key,"limited":limited,"wrong":wrong,
-                          "album":album,"photos":photos,"phase":phase}),
+                          "album":album,"photos":photos,"phase":phase,"videos":videos or []}),
         capture_output=True,text=True,timeout=90,check=False)
     marker = "PASS client " + ("active contract" if phase == "active" else "revoked key")
     if result.returncode != 0 or result.stdout.strip() != marker:
         stages = ("admission","fixture-input","version","albums","timeline",
-                  "favorites","album-photos","people-video","images",
+                  "favorites","album-photos","people-video","video-pages","images",
                   "permission-errors","revoked")
         stage = next((name for name in stages
                       if "FAIL client stage "+name in result.stderr.splitlines()),"unknown")
@@ -222,6 +281,13 @@ def run():
                       data={"albumName":"Synthetic album","assetIds":photos[:54]})
     album_id = valid_id(album["id"])
     require(len(set(photos))==55,"duplicate uploaded asset IDs")
+    videos=[]
+    for seed in range(1,15):
+        multipart, duration=video_fixture(seed)
+        result=json_call("POST","/assets",expected=201,token=token,multipart=multipart)
+        videos.append((valid_id(result["id"]),duration))
+    require(len({asset for asset,_ in videos})==14 and not set(photos).intersection(asset for asset,_ in videos),
+            "duplicate uploaded video IDs")
     key_id, key = create_key(token,PERMISSIONS)
     limited_id, limited = create_key(token,["album.read"])
     require(key!=limited,"key collision")
@@ -235,15 +301,16 @@ def run():
     search(key,{**timeline,"isFavorite":{"eq":True}},list(reversed([photos[0]]+photos[2:53])),size=12)
     search(key,{"visibility":{"in":["timeline","archive"]},"albumIds":{"any":[album_id]}},
            list(reversed(photos[:54])),size=12)
-    search(key,timeline,[],media_type="VIDEO",size=12)
+    video_metadata_ready(key,videos[:13])
+    search(key,timeline,[asset for asset,_ in reversed(videos[:13])],media_type="VIDEO",size=12)
     people = json_call("GET","/people",key=key)
     require(isinstance(people["people"],list) and people["people"]==[],"unexpected people fixture")
-    print("PASS album, timeline cursor, favorite, visibility, empty video and people reads",flush=True)
+    print("PASS album, timeline cursor, favorite, visibility, video cursor and empty people reads",flush=True)
     image_ready(key,photos[0],"thumbnail")
     image_ready(key,photos[0],"preview")
     print("PASS generated thumbnail and preview",flush=True)
     wrong = secrets.token_urlsafe(32)
-    client_contract(key, limited, wrong, album_id, photos, "active")
+    client_contract(key, limited, wrong, album_id, photos, "active", videos)
     denied("GET","/albums")
     denied("GET","/albums",key=secrets.token_urlsafe(32))
     denied("POST","/search/metadata",key=limited,
@@ -259,7 +326,7 @@ def run():
         require(status==204,"key revocation failed")
     denied("GET","/albums",key=key)
     denied("GET","/albums",key=limited)
-    client_contract(key, limited, wrong, album_id, photos, "revoked")
+    client_contract(key, limited, wrong, album_id, photos, "revoked", videos)
     print("PASS missing permissions, wrong key, write/admin rejection and revocation",flush=True)
 
 

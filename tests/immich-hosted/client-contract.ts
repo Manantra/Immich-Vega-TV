@@ -39,11 +39,14 @@ async function run(){
   require(admitted);
   stage='fixture-input';
   const input=readFileSync(0,'utf8');
-  require(input.length<4096);
-  const {key,limited,wrong,album,photos,phase}=JSON.parse(input);
+  require(input.length<8192);
+  const {key,limited,wrong,album,photos,phase,videos}=JSON.parse(input);
   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
   require([key,limited,wrong].every(v=>typeof v==='string'&&/^[\x21-\x7e]{1,512}$/.test(v)));
   require(uuid.test(album)&&Array.isArray(photos)&&photos.length===55&&photos.every(v=>uuid.test(v))&&new Set(photos).size===55);
+  require(Array.isArray(videos)&&videos.length===14&&videos.every((v,i)=>Array.isArray(v)&&
+    v.length===2&&uuid.test(v[0])&&v[1]===1000+(i+1)*250)&&
+    new Set([...photos,...videos.map(v=>v[0])]).size===69);
   const clientFor=(secret:string)=>new ImmichClient(fixtureOrigin,secret,fixtureTransport(secret));
   const client=clientFor(key);
   if(phase==='revoked'){
@@ -69,7 +72,34 @@ async function run(){
   await errorKind(()=>foreign.libraryPhotos(false,timelineCursor),'config');
   stage='people-video';
   const people=await client.people();require(people.people.length===0&&people.nextPage===null);
-  const videos=await client.libraryVideos();require(videos.videos.length===0&&videos.nextPage===null);
+  stage='video-pages';
+  const expected=videos.slice(0,13).reverse();
+  function checkVideos(actual:Awaited<ReturnType<ImmichClient['libraryVideos']>>,offset:number,count:number){
+    const subset=expected.slice(offset,offset+count);
+    ids(actual.videos,subset.map(v=>v[0]));
+    for(let i=0;i<subset.length;i++){
+      const millis=subset[i][1];
+      const duration='00:00:'+String(Math.floor(millis/1000)).padStart(2,'0')+'.'+String(millis%1000).padStart(3,'0');
+      require(actual.videos[i].type==='VIDEO'&&actual.videos[i].duration===duration);
+    }
+  }
+  const firstVideo=await client.libraryVideos();
+  checkVideos(firstVideo,0,12);
+  const videoCursor=firstVideo.nextPage;
+  require(videoCursor!==null&&typeof videoCursor!=='number'&&searchPageNumber(videoCursor)===2);
+  const secondVideo=await client.libraryVideos(videoCursor);
+  checkVideos(secondVideo,12,1);require(secondVideo.nextPage===null);
+  const previous=client.previousSearchPage(videoCursor);require(previous===1);
+  checkVideos(await client.libraryVideos(previous),0,12);
+  await errorKind(()=>client.libraryVideos(timelineCursor),'config');
+  await errorKind(()=>client.libraryPhotos(false,videoCursor),'config');
+  // Playback URL construction only; never request a video or range.
+  require(client.videoPlaybackUrl(expected[0][0])===fixtureOrigin+'/api/assets/'+expected[0][0]+'/video/playback');
+  let playbackRejected=false;
+  try {await fixtureTransport(key)(client.videoPlaybackUrl(expected[0][0]),
+    {method:'GET',headers:{'x-api-key':key},redirect:'error',credentials:'omit'});}
+  catch {playbackRejected=true;}
+  require(playbackRejected);
   stage='images';
   image(await client.preview(photos[0]));
   const viewer=await client.viewerImage(photos[0]);image(viewer.uri);require(viewer.quality==='preview');

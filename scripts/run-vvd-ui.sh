@@ -14,16 +14,27 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # Official Appium capability accepts vda://<serial>. Never let a second
 # (e.g. Android TV) emulator become an implicit test target.
 serial="${IMMICH_UI_DEVICE_SERIAL:-}"
-listing="$(vega exec vda devices)"
-if [[ -z "$serial" ]]; then
-  serial="$(printf '%s\n' "$listing" | awk 'NF==2 && $2=="device" {print $1}')"
+hosted_ci=0
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  source "$root/scripts/vvd-ci-target.sh"
+  require_disposable_ci || exit 1
+  [[ -n "${IMMICH_CI_DEVICE_SERIAL:-}" && "$serial" == "$IMMICH_CI_DEVICE_SERIAL" ]] || {
+    echo "UI test requires the admitted hosted VVD target." >&2; exit 1;
+  }
+  require_ci_target "$serial" || exit 1
+  hosted_ci=1
+else
+  listing="$(vega exec vda devices)"
+  if [[ -z "$serial" ]]; then
+    serial="$(printf '%s\n' "$listing" | awk 'NF==2 && $2=="device" {print $1}')"
+  fi
+  if [[ ! "$serial" =~ ^[A-Za-z0-9._:-]+$ ]] || ! printf '%s\n' "$listing" | awk -v s="$serial" 'NF==2 && $1==s && $2=="device" {n++} END {exit n!=1}'; then
+    echo "Specify exactly one online Vega simulator with IMMICH_UI_DEVICE_SERIAL" >&2
+    exit 1
+  fi
+  [[ "$(vega exec vda -s "$serial" get-serialno)" == "$serial" ]] || { echo "VDA serial mismatch" >&2; exit 1; }
+  vega device info --device "$serial" | jq -e --arg serial "$serial" '.simulated == true and .profile == "tv" and .os == "vega" and .deviceName == $serial' >/dev/null
 fi
-if [[ ! "$serial" =~ ^[A-Za-z0-9._:-]+$ ]] || ! printf '%s\n' "$listing" | awk -v s="$serial" 'NF==2 && $1==s && $2=="device" {n++} END {exit n!=1}'; then
-  echo "Specify exactly one online Vega simulator with IMMICH_UI_DEVICE_SERIAL" >&2
-  exit 1
-fi
-[[ "$(vega exec vda -s "$serial" get-serialno)" == "$serial" ]] || { echo "VDA serial mismatch" >&2; exit 1; }
-vega device info --device "$serial" | jq -e --arg serial "$serial" '.simulated == true and .profile == "tv" and .os == "vega" and .deviceName == $serial' >/dev/null
 # The existing MemoryMonitor deliberately profiles emulator-5554 only.
 case "${IMMICH_UI_SCENARIO:-}" in
   media-probe|video-memory) [[ "$serial" == emulator-5554 ]] || { echo "Memory monitor target mismatch" >&2; exit 1; } ;;
@@ -71,7 +82,11 @@ if [[ "${IMMICH_UI_SCENARIO:-}" == media-probe ]]; then
 elif [[ "${IMMICH_UI_SCENARIO:-}" == quality-probe || "${IMMICH_UI_SCENARIO:-}" == scoped-navigation ]]; then
   component=com.manantra.immichvegatv.netprobe.main
 fi
-vega device info --device "$serial" | jq -e '.simulated == true and .profile == "tv"' >/dev/null
+if [[ "$hosted_ci" == 1 ]]; then
+  require_ci_target "$serial" || exit 1
+else
+  vega device info --device "$serial" | jq -e '.simulated == true and .profile == "tv"' >/dev/null
+fi
 vega device installed-apps --device "$serial" | grep -Fx "$component" >/dev/null
 # Start a fresh component without clearing its stored language or interval.
 if vega device running-apps --device "$serial" | grep -Fx "$component" >/dev/null; then

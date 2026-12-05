@@ -300,3 +300,54 @@ this additional device; local mutation remains blocked
 until the device set is independently verified. Host
 memory pressure remained level 2. Local commit only
 pending explicit push approval.
+
+## Hosted retry 1aab311 (2026-12-05)
+
+Core runs 47460056295 and 47460063109 passed. Hosted
+VVD run 47460056227 passed the package gate and booted
+the VVD, but all 12 readiness attempts reported "VVD
+admission: VDA serial mismatch." No app installation
+or Appium session occurred. The raw returned serial
+was deliberately not recorded in public logs; the
+exact Linux response remains unknown.
+
+Official Vega 2.0 VDA reference distinguishes the
+transport identifier from the device serial number:
+https://developer.amazon.com/docs/vega/2.0/vda-tools
+It documents emulator-<port> as a VVD target and
+get-serialno as the DSN query (explicitly distinguishing
+TCP/IP addresses from DSNs). It does not establish
+that this Linux VVD actually returned a distinct DSN.
+Read-only inspection of the existing known ARM64 Mac
+VVD showed emulator-5554 followed by LF, plus a
+device-info object containing deviceName, simulated,
+profile, os, architecture and idme. Three attached
+serials remain; no local device mutation was made.
+
+For explicitly disposable hosted CI, admission now
+requires a single online emulator-<digits> transport
+alias, a successful targeted serial query, and exactly
+one valid device-info object with the existing simulated
+x86_64 Vega TV checks and matching deviceName.
+One trailing CR is normalized. If the reported value
+is a different alphanumeric DSN of 8–64 characters,
+the same targeted CLI device-info object's idme must
+match exactly. The idme match is a conservative
+cross-check based on the observed CLI field, not a
+claim that Linux's response is already verified.
+Unknown, mismatched, extra-line or malformed serials
+remain rejected. No raw DSN/hostname is emitted.
+All device operations retain the verified transport
+alias. Hosted Appium preflight and its check before
+device operations now reuse the exact same CI admission
+and recorded target; developer-machine admission is
+unchanged. No Appium capability change.
+
+Both fake-CLI regression suites passed, including
+CRLF, corroborated/unconfirmed DSN, wrong simulated
+state/name, malformed output, mismatched recorded
+target, self-hosted and multiple-device rejections.
+These are synthetic cases, not Linux runtime evidence.
+No new app build or install, remote dispatch, server
+startup, or production login was performed.
+The local fix requires explicit push approval.

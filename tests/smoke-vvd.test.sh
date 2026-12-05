@@ -22,7 +22,7 @@ case "$*" in
   'device info --device emulator-5554')
     if [[ "${TEST_INFO_ERROR:-0}" == 1 ]]; then exit 1; fi
     if [[ "${TEST_INVALID_JSON:-0}" == 1 ]]; then echo "not json"; exit 0; fi
-    printf '{"simulated":%s,"profile":"%s","os":"%s","architecture":"%s","deviceName":"%s","hostname":"private-fixture-host"}\n' "${TEST_SIMULATED:-true}" "${TEST_PROFILE:-tv}" "${TEST_OS:-vega}" "${TEST_ARCH:-x86_64}" "${TEST_DEVICE_NAME:-emulator-5554}" ;;
+    printf '{"simulated":%s,"profile":"%s","os":"%s","architecture":"%s","deviceName":"%s","idme":"%s","hostname":"private-fixture-host"}\n' "${TEST_SIMULATED:-true}" "${TEST_PROFILE:-tv}" "${TEST_OS:-vega}" "${TEST_ARCH:-x86_64}" "${TEST_DEVICE_NAME:-emulator-5554}" "${TEST_IDME:-}" ;;
   'exec vpt validate '*)
     printf '%s\n' "${TEST_VALIDATION:-manifest validation found 0 errors}"
     if [[ "${TEST_VPT_EXIT:-0}" != 0 ]]; then exit 1; fi ;;
@@ -63,7 +63,7 @@ expect() {
   local code=0
   "$@" > "$scratch/result" 2>&1 || code=$?
   if [[ "$code" != "$expected" ]]; then cat "$scratch/result"; echo "Expected $expected, got $code" >&2; exit 1; fi
-  if grep -Eq 'secret-fixture|private-fixture-host' "$scratch/result"; then echo 'Sensitive log leaked' >&2; exit 1; fi
+  if grep -Eq 'secret-fixture|private-fixture-host|TESTDSN000001' "$scratch/result"; then echo 'Sensitive log leaked' >&2; exit 1; fi
 }
 no_install() { if grep -Eq '^device (install-app|launch-app)' "$TEST_CALLS"; then echo 'Unexpected device mutation' >&2; exit 1; fi; }
 reset; expect 0 run
@@ -109,5 +109,15 @@ reset; expect 0 run TEST_DEVICES=$'emulator-5554 device\r'
 reset; expect 2 run TEST_ARCH=aarch64; no_install
 reset; expect 2 run TEST_SIMULATED=false; no_install
 reset; expect 2 run TEST_SERIAL=wrong; no_install
+reset; expect 0 run TEST_SERIAL=$'emulator-5554\r'
+reset; expect 0 run TEST_SERIAL=TESTDSN000001 TEST_IDME=TESTDSN000001
+grep -Fq 'DSN corroborated' "$scratch/result"
+reset; expect 2 run TEST_SERIAL=TESTDSN000001; no_install
+grep -Fq 'identity checks failed: DSN corroboration.' "$scratch/result"
+reset; expect 2 run TEST_SERIAL=TESTDSN000001 TEST_IDME=TESTDSN000001 TEST_SIMULATED=false; no_install
+reset; expect 2 run TEST_SERIAL=TESTDSN000001 TEST_IDME=TESTDSN000001 TEST_DEVICE_NAME=wrong; no_install
+reset; expect 2 run TEST_SERIAL=$'emulator-5554\nextra'; no_install
+reset; expect 2 run TEST_SERIAL=$'emulator-5554 '; no_install
+
 reset; expect 2 run TEST_DEVICES='emulator-5554 offline'; no_install
 echo 'PASS disposable CI smoke and crash collection regression (simulated CLI).'

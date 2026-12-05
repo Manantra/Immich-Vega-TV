@@ -24,6 +24,7 @@ STUB
 chmod +x "$scratch/vega"
 export PATH="$scratch:$PATH"
 export TEST_DEVICES=$'emulator-5554\tdevice\nemulator-5556\tdevice'
+unset GITHUB_ACTIONS RUNNER_ENVIRONMENT IMMICH_DISPOSABLE_CI IMMICH_CI_DEVICE_SERIAL
 export IMMICH_UI_SCENARIO=browse-focus
 export TEST_INFO='{"simulated":true,"profile":"tv","os":"vega","deviceName":"emulator-5554"}'
 check() { IMMICH_UI_DEVICE_SERIAL="$1" bash "$root/scripts/run-vvd-ui.sh" --preflight-only; }
@@ -36,4 +37,15 @@ TEST_SERIAL_REPLY=unexpected reject emulator-5554
 TEST_INFO='{"simulated":false,"profile":"tv","os":"vega","deviceName":"emulator-5554"}' reject emulator-5554
 TEST_DEVICES=$'emulator-5554\toffline' reject emulator-5554
 TEST_DEVICES=$'emulator-5554\tdevice' check ""
+# Hosted tests must share the same corroborated-DSN admission as smoke.
+export GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted IMMICH_DISPOSABLE_CI=1
+export GITHUB_ENV="$scratch/github-env" IMMICH_CI_DEVICE_SERIAL=emulator-5554
+export TEST_DEVICES=$'emulator-5554\tdevice'
+export TEST_INFO='{"simulated":true,"profile":"tv","os":"vega","architecture":"x86_64","deviceName":"emulator-5554","idme":"TESTDSN000001"}'
+TEST_SERIAL_REPLY=TESTDSN000001 check emulator-5554
+TEST_SERIAL_REPLY=DIFFERENTDSN reject emulator-5554
+reject ""
+IMMICH_CI_DEVICE_SERIAL=emulator-5556 reject emulator-5554
+RUNNER_ENVIRONMENT=self-hosted reject emulator-5554
+TEST_DEVICES=$'emulator-5554\tdevice\nemulator-5556\tdevice' reject emulator-5554
 echo 'PASS serial-bound UI target admission'

@@ -17,14 +17,17 @@ ci_vvd_serial() {
   serial="$(printf '%s\n' "$listing" | tr -d '\r' | awk 'NF && $0 !~ /^List of devices attached/ {n++; if(NF==2 && $2=="device") s=$1} END {if(n==1 && s!="") print s; else exit 1}')" || {
     echo "VVD admission: expected exactly one online VDA device." >&2; return 1;
   }
-  [[ "$serial" =~ ^[A-Za-z0-9._:-]+$ ]] || {
-    echo "VVD admission: malformed serial." >&2; return 1;
+  [[ "$serial" =~ ^emulator-[0-9]+$ ]] || {
+    echo "VVD admission: expected a virtual-device transport alias." >&2; return 1;
   }
   reported="$(timeout 15 vega exec vda -s "$serial" get-serialno)" || {
     echo "VVD admission: serial query failed." >&2; return 1;
   }
-  [[ "$reported" == "$serial" ]] || {
-    echo "VVD admission: VDA serial mismatch." >&2; return 1;
+  # Accept one CR from a CRLF terminator, not arbitrary whitespace or
+  # additional output lines. The reported DSN can differ from a VDA alias.
+  reported="${reported%$'\r'}"
+  [[ "$reported" == "$serial" || "$reported" =~ ^[A-Za-z0-9]{8,64}$ ]] || {
+    echo "VVD admission: VDA serial mismatch (unexpected format)." >&2; return 1;
   }
   info="$(timeout 15 vega device info --device "$serial")" || {
     echo "VVD admission: device info query failed." >&2; return 1;
@@ -32,19 +35,24 @@ ci_vvd_serial() {
   # Report only the names of failed checks, never raw device info (which
   # includes identifiers and hostnames). Do not relax identity requirements.
   local rejected
-  rejected="$(printf '%s\n' "$info" | jq -er --arg serial "$serial" '
-    if type != "object" then error("Expected object") else
+  rejected="$(printf '%s\n' "$info" | jq -ers --arg serial "$serial" --arg reported "$reported" '
+    if length != 1 or (.[0] | type) != "object" then error("Expected one object") else
+    .[0] |
     [if .simulated != true then "simulated" else empty end,
      if .profile != "tv" then "profile" else empty end,
      if .os != "vega" then "os" else empty end,
      if .architecture != "x86_64" then "architecture" else empty end,
-     if .deviceName != $serial then "deviceName" else empty end] | join(",")
+     if .deviceName != $serial then "deviceName" else empty end,
+     if $reported != $serial and .idme != $reported then "DSN corroboration" else empty end] | join(",")
     end' 2>/dev/null)" || {
     echo "VVD admission: device info is not valid JSON." >&2; return 1;
   }
   [[ -z "$rejected" ]] || {
     echo "VVD admission: identity checks failed: $rejected." >&2; return 1;
   }
+  if [[ "$reported" != "$serial" ]]; then
+    echo "VVD admission: device DSN corroborated by CLI device info." >&2
+  fi
   printf '%s\n' "$serial"
 }
 require_ci_target() {

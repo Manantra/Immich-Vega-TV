@@ -351,3 +351,53 @@ These are synthetic cases, not Linux runtime evidence.
 No new app build or install, remote dispatch, server
 startup, or production login was performed.
 The local fix requires explicit push approval.
+
+## Hosted retry 8f0df8f (2026-12-05)
+
+Both Core API runs 47461287583 and 47461293773 passed.
+Hosted smoke 47461287650 compiled the app, passed VPT and
+booted the VVD; all 12 readiness attempts rejected the
+VDA get-serialno output as an unexpected format. The
+earlier DSN-corroboration hypothesis did not resolve this.
+Actual Linux serial bytes remain unknown. No installation
+or application test was reached.
+
+Rather than guessing another DSN format, the disposable
+hosted CI guard now uses the documented VDA transport
+selectors and long device inventory:
+https://developer.amazon.com/docs/vega/2.0/vda-tools
+VDA's installed SDK help explicitly documents devices,
+get-state, -s SERIAL and -t transport ID. A read-only
+check against the already known Mac Vega simulator
+confirmed devices -l reports a transport_id and both
+targeted get-state commands return device. No claim is
+made that the Linux host will provide the same response.
+
+Admission requires exactly one online emulator alias
+with exactly one positive numeric transport ID in
+devices -l, successful online-state checks through both
+selectors, one targeted Vega device-info object with
+simulated=true, tv, vega, x86_64 and matching deviceName,
+and unchanged long inventory across the checks. The
+alias/transport pair must remain stable for the three
+shell-readiness checks and is recorded in GITHUB_ENV.
+Post-admission checks for installation, launch,
+Appium, diagnostics and stop require that same pair.
+The redundant DSN equality/corroboration predicate is
+replaced deliberately, not silently bypassed: device
+serial and transport identity are different concepts.
+This is only for a newly created, explicitly admitted
+GitHub-hosted disposable VVD. The developer-device
+serial check remains unchanged. This guard is not a
+cryptographic identity or adversarial-host boundary.
+
+Both smoke and UI target fake-CLI suites passed,
+including missing/duplicate/zero transport ID, invalid
+alias, offline selectors, wrong OS/profile/architecture,
+physical device, changed or absent recorded transport,
+multi-device inventory and unapproved host rejections.
+The actual local three-device set was refused by the
+CI admission helper. No local device state changed.
+No new app source, local build, installation or test
+server startup. The revised Linux admission is unverified
+until the next hosted run. Explicit push approval needed.

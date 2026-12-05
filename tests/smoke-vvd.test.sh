@@ -11,14 +11,21 @@ cat > "$scratch/bin/vega" <<'STUB'
 set -euo pipefail
 printf '%s\n' "$*" >> "$TEST_CALLS"
 case "$*" in
-  'exec vda devices')
+  'exec vda devices'|'exec vda devices -l')
     echo 'List of devices attached'
     if [[ -f "$TEST_STARTED" || "${TEST_PREEXISTING:-0}" == 1 ]]; then
-      printf '%s\n' "${TEST_DEVICES:-emulator-5554 device}"
+      if [[ "$*" == 'exec vda devices -l' ]]; then
+        printf '%s\n' "${TEST_LONG_DEVICES:-${TEST_DEVICES:-emulator-5554 device transport_id:9}}"
+      else
+        printf '%s\n' "${TEST_DEVICES:-emulator-5554 device}"
+      fi
     fi ;;
-  'exec vda -s emulator-5554 get-serialno')
-    if [[ "${TEST_SERIAL_ERROR:-0}" == 1 ]]; then exit 1; fi
-    echo "${TEST_SERIAL:-emulator-5554}" ;;
+  'exec vda -s emulator-5554 get-state')
+    if [[ "${TEST_ALIAS_ERROR:-0}" == 1 ]]; then exit 1; fi
+    echo "${TEST_ALIAS_STATE:-device}" ;;
+  'exec vda -t 9 get-state')
+    if [[ "${TEST_TRANSPORT_ERROR:-0}" == 1 ]]; then exit 1; fi
+    echo "${TEST_TRANSPORT_STATE:-device}" ;;
   'device info --device emulator-5554')
     if [[ "${TEST_INFO_ERROR:-0}" == 1 ]]; then exit 1; fi
     if [[ "${TEST_INVALID_JSON:-0}" == 1 ]]; then echo "not json"; exit 0; fi
@@ -69,12 +76,15 @@ no_install() { if grep -Eq '^device (install-app|launch-app)' "$TEST_CALLS"; the
 reset; expect 0 run
 grep -Fxq 'IMMICH_CI_DEVICE_SERIAL=emulator-5554' "$GITHUB_ENV"
 grep -Fxq 'IMMICH_UI_DEVICE_SERIAL=emulator-5554' "$GITHUB_ENV"
+grep -Fxq 'IMMICH_CI_TRANSPORT_ID=9' "$GITHUB_ENV"
 # Collector must use the recorded verified CI serial and only own reports.
-export IMMICH_CI_DEVICE_SERIAL=emulator-5554
+export IMMICH_CI_DEVICE_SERIAL=emulator-5554 IMMICH_CI_TRANSPORT_ID=9
 expect 0 bash "$root/scripts/collect-vvd-crash.sh"
 [[ "$(grep -c 'vault --cat' "$TEST_CALLS")" == 1 ]]
 grep -q 'TypeError: synthetic diagnostic' "$scratch/result"
 expect 1 env IMMICH_CI_DEVICE_SERIAL=unknown bash "$root/scripts/collect-vvd-crash.sh"
+expect 1 env IMMICH_CI_TRANSPORT_ID=8 bash "$root/scripts/collect-vvd-crash.sh"
+unset IMMICH_CI_TRANSPORT_ID
 reset; expect 1 run TEST_EXIT=1
 reset; expect 2 run TEST_TRANSPORT=1
 reset; expect 1 run IMMICH_DISPOSABLE_CI=0; [[ ! -s "$TEST_CALLS" ]]
@@ -100,24 +110,22 @@ reset; expect 2 run TEST_INFO_ERROR=1; no_install
 grep -Fq 'device info query failed.' "$scratch/result"
 reset; expect 2 run TEST_INVALID_JSON=1; no_install
 grep -Fq 'device info is not valid JSON.' "$scratch/result"
-reset; expect 2 run TEST_SERIAL_ERROR=1; no_install
-grep -Fq 'serial query failed.' "$scratch/result"
+reset; expect 2 run TEST_ALIAS_ERROR=1; no_install
+grep -Fq 'alias state query failed.' "$scratch/result"
+reset; expect 2 run TEST_ALIAS_STATE=offline; no_install
+reset; expect 2 run TEST_TRANSPORT_ERROR=1; no_install
+grep -Fq 'transport state query failed.' "$scratch/result"
+reset; expect 2 run TEST_TRANSPORT_STATE=offline; no_install
+reset; expect 2 run TEST_LONG_DEVICES='emulator-5554 device'; no_install
+reset; expect 2 run TEST_LONG_DEVICES='emulator-5554 device transport_id:9 transport_id:10'; no_install
+reset; expect 2 run TEST_LONG_DEVICES='emulator-5554 device transport_id:0'; no_install
+reset; expect 2 run TEST_LONG_DEVICES='physical123 device transport_id:9'; no_install
+reset; expect 2 run IMMICH_CI_TRANSPORT_ID=8; no_install
 reset; expect 2 run TEST_SHELL_ERROR=1; no_install
 grep -Fq 'verified device shell did not respond.' "$scratch/result"
-reset; expect 0 run TEST_DEVICES=$'emulator-5554 device\r'
+reset; expect 0 run TEST_LONG_DEVICES=$'emulator-5554 device transport_id:9\r'
 
 reset; expect 2 run TEST_ARCH=aarch64; no_install
 reset; expect 2 run TEST_SIMULATED=false; no_install
-reset; expect 2 run TEST_SERIAL=wrong; no_install
-reset; expect 0 run TEST_SERIAL=$'emulator-5554\r'
-reset; expect 0 run TEST_SERIAL=TESTDSN000001 TEST_IDME=TESTDSN000001
-grep -Fq 'DSN corroborated' "$scratch/result"
-reset; expect 2 run TEST_SERIAL=TESTDSN000001; no_install
-grep -Fq 'identity checks failed: DSN corroboration.' "$scratch/result"
-reset; expect 2 run TEST_SERIAL=TESTDSN000001 TEST_IDME=TESTDSN000001 TEST_SIMULATED=false; no_install
-reset; expect 2 run TEST_SERIAL=TESTDSN000001 TEST_IDME=TESTDSN000001 TEST_DEVICE_NAME=wrong; no_install
-reset; expect 2 run TEST_SERIAL=$'emulator-5554\nextra'; no_install
-reset; expect 2 run TEST_SERIAL=$'emulator-5554 '; no_install
-
 reset; expect 2 run TEST_DEVICES='emulator-5554 offline'; no_install
 echo 'PASS disposable CI smoke and crash collection regression (simulated CLI).'

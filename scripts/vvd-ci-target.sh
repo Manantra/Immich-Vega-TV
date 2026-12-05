@@ -9,57 +9,76 @@ require_disposable_ci() {
     return 1
   }
 }
-ci_vvd_serial() {
-  local listing serial reported info
-  listing="$(timeout 15 vega exec vda devices)" || {
+# For a freshly started disposable VVD, bind the documented emulator alias
+# to its VDA transport ID, not to the unrelated device serial number (DSN).
+# Both selectors must report online; the targeted Vega CLI must independently
+# identify a simulated x86_64 Vega TV with the same alias.
+ci_vvd_target() {
+  local listing target serial transport info state
+  listing="$(timeout 15 vega exec vda devices -l)" || {
     echo "VVD admission: VDA enumeration failed." >&2; return 1;
   }
-  serial="$(printf '%s\n' "$listing" | tr -d '\r' | awk 'NF && $0 !~ /^List of devices attached/ {n++; if(NF==2 && $2=="device") s=$1} END {if(n==1 && s!="") print s; else exit 1}')" || {
-    echo "VVD admission: expected exactly one online VDA device." >&2; return 1;
+  target="$(printf '%s\n' "$listing" | tr -d '\r' | awk '
+    NF && $0 !~ /^List of devices attached/ {
+      n++; alias=$1; online=($2=="device");
+      for(i=3;i<=NF;i++) if($i ~ /^transport_id:[0-9]+$/) {t++; id=substr($i,14)}
+    }
+    END {if(n==1 && online && t==1 && alias!="" && id!="") print alias " " id; else exit 1}
+  ')" || {
+    echo "VVD admission: expected one online VDA device with one transport ID." >&2; return 1;
   }
-  [[ "$serial" =~ ^emulator-[0-9]+$ ]] || {
-    echo "VVD admission: expected a virtual-device transport alias." >&2; return 1;
+  read -r serial transport <<< "$target"
+  [[ "$serial" =~ ^emulator-[0-9]+$ && "$transport" =~ ^[1-9][0-9]{0,9}$ ]] || {
+    echo "VVD admission: invalid emulator alias or transport ID." >&2; return 1;
   }
-  reported="$(timeout 15 vega exec vda -s "$serial" get-serialno)" || {
-    echo "VVD admission: serial query failed." >&2; return 1;
+  if [[ -n "${IMMICH_CI_TRANSPORT_ID:-}" && "$transport" != "$IMMICH_CI_TRANSPORT_ID" ]]; then
+    echo "VVD admission: recorded transport ID changed." >&2; return 1
+  fi
+  state="$(timeout 15 vega exec vda -s "$serial" get-state)" || {
+    echo "VVD admission: alias state query failed." >&2; return 1;
   }
-  # Accept one CR from a CRLF terminator, not arbitrary whitespace or
-  # additional output lines. The reported DSN can differ from a VDA alias.
-  reported="${reported%$'\r'}"
-  [[ "$reported" == "$serial" || "$reported" =~ ^[A-Za-z0-9]{8,64}$ ]] || {
-    echo "VVD admission: VDA serial mismatch (unexpected format)." >&2; return 1;
+  [[ "${state%$'\r'}" == device ]] || {
+    echo "VVD admission: alias is not online." >&2; return 1;
+  }
+  state="$(timeout 15 vega exec vda -t "$transport" get-state)" || {
+    echo "VVD admission: transport state query failed." >&2; return 1;
+  }
+  [[ "${state%$'\r'}" == device ]] || {
+    echo "VVD admission: transport is not online." >&2; return 1;
   }
   info="$(timeout 15 vega device info --device "$serial")" || {
     echo "VVD admission: device info query failed." >&2; return 1;
   }
-  # Report only the names of failed checks, never raw device info (which
-  # includes identifiers and hostnames). Do not relax identity requirements.
   local rejected
-  rejected="$(printf '%s\n' "$info" | jq -ers --arg serial "$serial" --arg reported "$reported" '
+  rejected="$(printf '%s\n' "$info" | jq -ers --arg serial "$serial" '
     if length != 1 or (.[0] | type) != "object" then error("Expected one object") else
     .[0] |
     [if .simulated != true then "simulated" else empty end,
      if .profile != "tv" then "profile" else empty end,
      if .os != "vega" then "os" else empty end,
      if .architecture != "x86_64" then "architecture" else empty end,
-     if .deviceName != $serial then "deviceName" else empty end,
-     if $reported != $serial and .idme != $reported then "DSN corroboration" else empty end] | join(",")
+     if .deviceName != $serial then "deviceName" else empty end] | join(",")
     end' 2>/dev/null)" || {
     echo "VVD admission: device info is not valid JSON." >&2; return 1;
   }
   [[ -z "$rejected" ]] || {
     echo "VVD admission: identity checks failed: $rejected." >&2; return 1;
   }
-  if [[ "$reported" != "$serial" ]]; then
-    echo "VVD admission: device DSN corroborated by CLI device info." >&2
-  fi
-  printf '%s\n' "$serial"
+  # Confirm the complete alias/transport mapping again after the queries.
+  local after
+  after="$(timeout 15 vega exec vda devices -l)" || return 1
+  [[ "$(printf '%s\n' "$listing" | tr -d '\r')" == "$(printf '%s\n' "$after" | tr -d '\r')" ]] || {
+    echo "VVD admission: device inventory changed during verification." >&2; return 1;
+  }
+  printf '%s %s\n' "$serial" "$transport"
 }
 require_ci_target() {
   local expected="$1" actual
-  [[ -n "$expected" ]] || { echo "VVD admission: no recorded target." >&2; return 1; }
-  actual="$(ci_vvd_serial)" || return 1
-  [[ "$actual" == "$expected" ]] || {
+  [[ -n "$expected" && "${IMMICH_CI_TRANSPORT_ID:-}" =~ ^[1-9][0-9]{0,9}$ ]] || {
+    echo "VVD admission: no recorded alias/transport target." >&2; return 1;
+  }
+  actual="$(ci_vvd_target)" || return 1
+  [[ "$actual" == "$expected $IMMICH_CI_TRANSPORT_ID" ]] || {
     echo "VVD admission: selected target changed." >&2; return 1;
   }
 }

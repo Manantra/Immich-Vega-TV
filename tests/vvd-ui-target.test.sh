@@ -8,8 +8,9 @@ cat > "$scratch/vega" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
 case "$*" in
-  'exec vda devices')
+  'exec vda devices'|'exec vda devices -l')
     printf 'List of devices attached\n%s\n' "$TEST_DEVICES" ;;
+  'exec vda -s emulator-5554 get-state'|'exec vda -t 9 get-state') echo device ;;
   'exec vda -s emulator-5554 get-serialno')
     printf '%s\n' "${TEST_SERIAL_REPLY:-emulator-5554}" ;;
   'exec vda -s emulator-5556 get-serialno')
@@ -37,13 +38,14 @@ TEST_SERIAL_REPLY=unexpected reject emulator-5554
 TEST_INFO='{"simulated":false,"profile":"tv","os":"vega","deviceName":"emulator-5554"}' reject emulator-5554
 TEST_DEVICES=$'emulator-5554\toffline' reject emulator-5554
 TEST_DEVICES=$'emulator-5554\tdevice' check ""
-# Hosted tests must share the same corroborated-DSN admission as smoke.
+# Hosted tests must share the same alias/transport admission as smoke.
 export GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted IMMICH_DISPOSABLE_CI=1
-export GITHUB_ENV="$scratch/github-env" IMMICH_CI_DEVICE_SERIAL=emulator-5554
-export TEST_DEVICES=$'emulator-5554\tdevice'
+export GITHUB_ENV="$scratch/github-env" IMMICH_CI_DEVICE_SERIAL=emulator-5554 IMMICH_CI_TRANSPORT_ID=9
+export TEST_DEVICES=$'emulator-5554\tdevice transport_id:9'
 export TEST_INFO='{"simulated":true,"profile":"tv","os":"vega","architecture":"x86_64","deviceName":"emulator-5554","idme":"TESTDSN000001"}'
-TEST_SERIAL_REPLY=TESTDSN000001 check emulator-5554
-TEST_SERIAL_REPLY=DIFFERENTDSN reject emulator-5554
+check emulator-5554
+IMMICH_CI_TRANSPORT_ID=8 reject emulator-5554
+IMMICH_CI_TRANSPORT_ID= reject emulator-5554
 reject ""
 IMMICH_CI_DEVICE_SERIAL=emulator-5556 reject emulator-5554
 RUNNER_ENVIRONMENT=self-hosted reject emulator-5554

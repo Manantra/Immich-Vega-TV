@@ -29,16 +29,17 @@ fi
 # Admit one verified simulated x86_64 TV, require three consecutive checks.
 ready=0
 serial=""
+transport=""
 for attempt in {1..12}; do
   echo "VVD readiness attempt $attempt/12."
-  if ! candidate="$(ci_vvd_serial)"; then
+  if ! candidate_target="$(ci_vvd_target)"; then
     ready=0
-  elif [[ -n "$serial" && "$candidate" != "$serial" ]]; then
+  elif [[ -n "$serial" && "$candidate_target" != "$serial $transport" ]]; then
     echo "INFRASTRUCTURE FAILURE: verified device changed during readiness." >&2
     exit 2
   else
     # Lock the first fully verified identity, even if its shell is not yet ready.
-    serial="$candidate"
+    read -r serial transport <<< "$candidate_target"
     if timeout 10 vega exec vda -s "$serial" shell echo IMMICH_VVD_READY | tr -d '\r' | grep -Fxq IMMICH_VVD_READY; then
       ready=$((ready+1))
       echo "VVD shell readiness: $ready/3."
@@ -54,7 +55,8 @@ if [[ "$ready" -lt 3 ]]; then
   echo "INFRASTRUCTURE FAILURE: verified VDA transport did not remain ready." >&2
   exit 2
 fi
-printf 'IMMICH_CI_DEVICE_SERIAL=%s\nIMMICH_UI_DEVICE_SERIAL=%s\n' "$serial" "$serial" >> "$GITHUB_ENV" || exit 1
+export IMMICH_CI_TRANSPORT_ID="$transport"
+printf 'IMMICH_CI_DEVICE_SERIAL=%s\nIMMICH_UI_DEVICE_SERIAL=%s\nIMMICH_CI_TRANSPORT_ID=%s\n' "$serial" "$serial" "$transport" >> "$GITHUB_ENV" || exit 1
 # Retry only explicit transport failures during installation, never a runtime crash.
 for attempt in 1 2 3; do
   require_ci_target "$serial" || exit 2

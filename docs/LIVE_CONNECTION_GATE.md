@@ -526,3 +526,43 @@ on the Mac passed. No server, app or native transport change.
 The next hosted run requires approval; the diagnostic
 improvement does not establish that the original failure
 has been resolved.
+
+## Actual app-client integration passed (2026-12-05)
+
+Manual run 47509685235 at e97c6313edd37e159cc28282bebbc67214d7219e
+completed successfully, as did Core API runs 47509685100 and
+47509689240. The retained full log is
+.vega-local/ci-e97c631-contract-review/full.log.
+Upstream review passed without a logged retry; the previous
+metadata failure's precise cause remains unknown.
+The actual v3.4.2 server-side checks passed again, plus explicit
+PASS client active contract and PASS client revoked key markers.
+This verifies the unchanged TypeScript client's reads, image
+data URI conversion, quality selection and tested error mapping
+against the small disposable real-server fixture through the
+test-only Node loopback adapter. Scoped cleanup succeeded.
+No direct native Vega transport or device renderer was tested.
+
+## Real client pagination extension (prepared, not executed)
+
+Increase the fixture from five to 55 distinct 96x64 synthetic
+PNGs with valid consecutive UTC dates (including month rollover).
+Expected sets: 53 timeline photos, 52 favorites, one archived
+photo included in the 54-photo album, and one hidden photo
+excluded from all app searches. Check unique uploaded IDs.
+The independent Python contract traverses 12-item pages with
+the same ordering and visibility filters. The actual client
+retains its real 50-item page size: verify exact ordered IDs
+on both pages for timeline (50+3), favorites (50+2), album
+(50+4), terminal cursor, previous page handle and replay.
+Reject timeline cursor reuse across filter scopes and client
+instances. Existing small-fixture auth, image and empty video/
+people checks stay in place. No larger image rendering workload
+is introduced; the server must generate more fixture thumbnails.
+Nine Python tests (including unique PNGs and valid date rollover)
+and 236 TypeScript tests passed locally. The direct host
+execution refusal also passed. The larger real-server fixture
+has not yet been executed; server job resource/time limits remain
+unchanged. No changes to app source, native transport, private
+server or local containers. Live connection gate remains false.
+Push and manual hosted run require approval.

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Execute the unmodified app client on synthetic actual-server fixtures only.
 import {readFileSync} from 'node:fs';
-import {ImmichClient,ImmichError} from '../../src/immich/client.ts';
+import {ImmichClient,ImmichError,searchPageNumber} from '../../src/immich/client.ts';
+import type {PhotoPage,SearchPage} from '../../src/immich/client.ts';
 import {fixtureOrigin,fixtureTransport} from './client-transport.ts';
 
 const admitted=process.env.GITHUB_ACTIONS==='true'&&
@@ -20,6 +21,18 @@ async function errorKind(action:()=>Promise<unknown>,kind:string){
 function ids(actual:{id:string}[],expected:string[]){
   require(JSON.stringify(actual.map(item=>item.id))===JSON.stringify(expected));
 }
+async function twoPages(client:ImmichClient,load:(page:SearchPage)=>Promise<PhotoPage>,expected:string[]){
+  require(expected.length>50&&expected.length<=100);
+  const first=await load(1);ids(first.photos,expected.slice(0,50));
+  const next=first.nextPage;
+  require(next!==null&&typeof next!=='number'&&searchPageNumber(next)===2);
+  require(client.previousSearchPage(next)===1);
+  const second=await load(next);ids(second.photos,expected.slice(50));
+  require(second.nextPage===null);
+  const replay=await load(next);ids(replay.photos,expected.slice(50));
+  require(replay.nextPage===null);
+  return next;
+}
 function image(uri:string){require(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(uri));}
 
 async function run(){
@@ -30,7 +43,7 @@ async function run(){
   const {key,limited,wrong,album,photos,phase}=JSON.parse(input);
   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
   require([key,limited,wrong].every(v=>typeof v==='string'&&/^[\x21-\x7e]{1,512}$/.test(v)));
-  require(uuid.test(album)&&Array.isArray(photos)&&photos.length===5&&photos.every(v=>uuid.test(v)));
+  require(uuid.test(album)&&Array.isArray(photos)&&photos.length===55&&photos.every(v=>uuid.test(v))&&new Set(photos).size===55);
   const clientFor=(secret:string)=>new ImmichClient(fixtureOrigin,secret,fixtureTransport(secret));
   const client=clientFor(key);
   if(phase==='revoked'){
@@ -43,17 +56,17 @@ async function run(){
   stage='version';
   const major=await client.version();require(major===3);
   stage='albums';
-  const albums=await client.albums();ids(albums,[album]);require(albums[0].assetCount===4);
+  const albums=await client.albums();ids(albums,[album]);require(albums[0].assetCount===54);
   stage='timeline';
-  const timeline=await client.libraryPhotos();ids(timeline.photos,[photos[2],photos[1],photos[0]]);
-  require(timeline.nextPage===null);
+  const timelineCursor=await twoPages(client,p=>client.libraryPhotos(false,p),photos.slice(0,53).reverse());
   stage='favorites';
-  const favorites=await client.libraryPhotos(true);ids(favorites.photos,[photos[2],photos[0]]);
-  require(favorites.nextPage===null);
+  await twoPages(client,p=>client.libraryPhotos(true,p),[photos[0],...photos.slice(2,53)].reverse());
+  await errorKind(()=>client.libraryPhotos(true,timelineCursor),'config');
   stage='album-photos';
-  const albumPhotos=await client.albumPhotos(album,major);
-  ids(albumPhotos.photos,[photos[3],photos[2],photos[1],photos[0]]);
-  require(albumPhotos.nextPage===null);
+  await twoPages(client,p=>client.albumPhotos(album,major,p),photos.slice(0,54).reverse());
+  await errorKind(()=>client.albumPhotos(album,major,timelineCursor),'config');
+  const foreign=clientFor(key);require(await foreign.version()===3);
+  await errorKind(()=>foreign.libraryPhotos(false,timelineCursor),'config');
   stage='people-video';
   const people=await client.people();require(people.people.length===0&&people.nextPage===null);
   const videos=await client.libraryVideos();require(videos.videos.length===0&&videos.nextPage===null);

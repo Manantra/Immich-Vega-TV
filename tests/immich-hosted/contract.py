@@ -6,6 +6,7 @@ import json
 import os
 import secrets
 import struct
+from datetime import datetime, timedelta, timezone
 import subprocess
 from pathlib import Path
 import sys
@@ -85,7 +86,7 @@ def png(seed):
 
 def fixture_upload(seed, visibility="timeline", favorite=False):
     boundary = "immichfixture" + secrets.token_hex(16)
-    date = f"2025-01-{seed:02d}T12:00:00.000Z"
+    date = (datetime(2025, 1, 1, 12, tzinfo=timezone.utc) + timedelta(days=seed-1)).isoformat(timespec="milliseconds").replace("+00:00","Z")
     fields = {"fileCreatedAt": date, "fileModifiedAt": date,
               "visibility": visibility, "isFavorite": str(favorite).lower()}
     parts = []
@@ -209,15 +210,18 @@ def run():
     token = login("viewer@example.invalid", user_password, False)
     print("PASS disposable non-admin account",flush=True)
     photos = []
-    for seed, visibility, favorite in [(1,"timeline",True),(2,"timeline",False),(3,"timeline",True),
-                                       (4,"archive",False),(5,"hidden",False)]:
+    # 53 timeline photos (52 favorites), one archive and one hidden.
+    for seed in range(1,56):
+        visibility = "archive" if seed==54 else "hidden" if seed==55 else "timeline"
+        favorite = seed<=53 and seed!=2
         result = json_call("POST","/assets",expected=201,token=token,
                            multipart=fixture_upload(seed,visibility,favorite))
         photos.append(valid_id(result["id"]))
     # Album includes archived asset; hidden asset must never appear in app-shaped search.
     album = json_call("POST","/albums",expected=201,token=token,
-                      data={"albumName":"Synthetic album","assetIds":photos[:4]})
+                      data={"albumName":"Synthetic album","assetIds":photos[:54]})
     album_id = valid_id(album["id"])
+    require(len(set(photos))==55,"duplicate uploaded asset IDs")
     key_id, key = create_key(token,PERMISSIONS)
     limited_id, limited = create_key(token,["album.read"])
     require(key!=limited,"key collision")
@@ -225,12 +229,12 @@ def run():
     albums = json_call("GET","/albums",key=key)
     require(len(albums)==1 and albums[0]["id"]==album_id,"unexpected albums")
     detail = json_call("GET","/albums/"+album_id,key=key)
-    require(detail["id"]==album_id and detail["assetCount"]==4,"unexpected album detail")
+    require(detail["id"]==album_id and detail["assetCount"]==54,"unexpected album detail")
     timeline = {"visibility":{"eq":"timeline"}}
-    search(key,timeline,list(reversed(photos[:3])))
-    search(key,{**timeline,"isFavorite":{"eq":True}},[photos[2],photos[0]])
+    search(key,timeline,list(reversed(photos[:53])),size=12)
+    search(key,{**timeline,"isFavorite":{"eq":True}},list(reversed([photos[0]]+photos[2:53])),size=12)
     search(key,{"visibility":{"in":["timeline","archive"]},"albumIds":{"any":[album_id]}},
-           list(reversed(photos[:4])))
+           list(reversed(photos[:54])),size=12)
     search(key,timeline,[],media_type="VIDEO",size=12)
     people = json_call("GET","/people",key=key)
     require(isinstance(people["people"],list) and people["people"]==[],"unexpected people fixture")

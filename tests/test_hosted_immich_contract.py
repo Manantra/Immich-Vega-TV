@@ -23,8 +23,8 @@ import validate_config as cfg
 
 class ContractTests(unittest.TestCase):
     def test_synthetic_png_and_multipart(self):
-        images=[c.png(n) for n in range(1,6)]
-        self.assertEqual(len(set(images)),5)
+        images=[c.png(n) for n in range(1,56)]
+        self.assertEqual(len(set(images)),55)
         for image in images:
             self.assertEqual(image[:8],b"\x89PNG\r\n\x1a\n")
             self.assertEqual(struct.unpack(">II",image[16:24]),(96,64))
@@ -35,6 +35,7 @@ class ContractTests(unittest.TestCase):
         self.assertIn(b'name="visibility"\r\n\r\narchive',body)
         self.assertIn(b'name="isFavorite"\r\n\r\ntrue',body)
         self.assertIn(images[0],body)
+        self.assertIn(b"2025-02-24T12:00:00.000Z",c.fixture_upload(55)[0])
         self.assertTrue(body.endswith(("--"+kind.split("boundary=")[1]+"--\r\n").encode()))
 
     def test_fixed_http_target_and_no_redirect(self):

@@ -47,6 +47,7 @@ jobs:
       - run: bash scripts/test-synthetic-bridge-envelope.sh
       - run: bash -n scripts/run-vvd-ui.sh
       - run: bash tests/vvd-ui-target.test.sh
+      - run: bash tests/vvd-hosted-suite.test.sh
       - run: python3 -m py_compile tests/vvd-offline-ui.py tests/vvd-offline-ui-v2.py tests/vvd_memory_monitor.py
       - run: python3 tests/test_vvd_memory_monitor.py
       - run: python3 tests/test_compare_video_memory.py

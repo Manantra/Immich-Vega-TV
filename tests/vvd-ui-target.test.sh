@@ -50,4 +50,17 @@ reject ""
 IMMICH_CI_DEVICE_SERIAL=emulator-5556 reject emulator-5554
 RUNNER_ENVIRONMENT=self-hosted reject emulator-5554
 TEST_DEVICES=$'emulator-5554\tdevice\nemulator-5556\tdevice' reject emulator-5554
-echo 'PASS serial-bound UI target admission'
+# Plan admission is read-only and runs no Appium process or device mutation.
+suite_check() {
+  IMMICH_UI_HOSTED_SUITE=1 IMMICH_UI_DEVICE_SERIAL=emulator-5554     bash "$root/scripts/run-vvd-ui.sh" --preflight-only
+}
+suite_reject() {
+  if suite_check; then echo "Unexpected hosted suite admission" >&2; exit 1; fi
+}
+IMMICH_RESET_APPROVED=1 IMMICH_UI_SCENARIO= suite_check > "$scratch/plan"
+grep -Fxq 'Hosted offline suite: full extended-demo fullscreen server-setup-de preferences-reset server-setup' "$scratch/plan"
+IMMICH_RESET_APPROVED=0 IMMICH_UI_SCENARIO= suite_reject
+IMMICH_RESET_APPROVED=1 IMMICH_UI_SCENARIO=video-memory suite_reject
+IMMICH_RESET_APPROVED=1 IMMICH_UI_SCENARIO= IMMICH_CI_TRANSPORT_ID=8 suite_reject
+GITHUB_ACTIONS=false IMMICH_RESET_APPROVED=1 IMMICH_UI_SCENARIO= suite_reject
+echo 'PASS serial-bound UI target and hosted suite admission'

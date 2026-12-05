@@ -443,3 +443,65 @@ Mac memory pressure remains level 2. The separate native
 dependency isolation workflow has not yet been rerun with
 the working admission. The dedicated development package
 upload workflow did not run. No publication or merge.
+
+## Expanded hosted offline suite (2026-12-05)
+
+The successful default offline gallery test remains
+first in the fixed hosted feature suite. The same
+generated app and admitted disposable Linux VVD are
+used for six consecutive scenarios:
+
+1. full: legacy offline timeline, pagination, viewer,
+   favorites and timed slideshow controls.
+2. extended-demo: synthetic Immich 3.4.2 cursor API,
+   album/page changes and restored photo/album focus.
+3. fullscreen: explicit fullscreen entry, OK/Back
+   reveal and slideshow advance.
+4. server-setup-de: German locked setup, validation,
+   four reviewed read permissions and demo fallback.
+5. preferences-reset: explicit cancellation and Back
+   keep preferences; confirm restores option defaults.
+6. server-setup: English locked setup after reset.
+
+The CI workflow explicitly opts into the hosted suite
+and preference-reset test on the disposable device.
+The runner rejects the suite on developer devices,
+without reset approval, with a scenario override,
+or with the live-login source gate open. Existing
+hosted alias/transport admission is required before
+provisioning and before each scenario's device
+operations. The SDK build and Appium provisioning
+are reused; each scenario starts a new Appium session
+after the old component has been verified stopped.
+Preferences remain available across scenarios, with
+the intentional synthetic reset in scenario five.
+Individual UI test processes retain their 180-second
+timeout; the suite step is bounded to 1500 seconds
+and the job to 40 minutes. A failure stops the sequence,
+so a partially completed suite cannot pass.
+
+Screenshots are stored under distinct scenario
+directories and uploaded as raw diagnostic evidence,
+not as validated visual or store-ready screenshots.
+Source changes anywhere in src/ now trigger the
+hosted workflow. There is no app, native transport,
+TLS, persistence-policy or device-admission relaxation
+in this change.
+
+Local validation: 232/232 TypeScript tests passed;
+Python and shell syntax checks and the hosted admission
+fixture passed. A new fully stubbed orchestration
+test (registered in Core API tests) verifies exact
+scenario order, single provisioning, six fresh starts,
+per-scenario screenshot paths, fail-fast behavior
+and refusal when the previous component cannot stop.
+No actual SDK/Appium installation or device mutation
+was performed by the fixture. The YAML parsed locally.
+The expanded suite has not yet run on GitHub and
+D-pad routes/real timings may need adjustment there.
+It still tests synthetic offline data, not a live
+Immich server or the separately staged custom native
+session package. Mac pressure remains a blocker for
+local build/installation. Commit is local pending
+explicit push approval, together with the preceding
+successful-run documentation commit.

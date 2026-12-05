@@ -35,6 +35,26 @@ else
   [[ "$(vega exec vda -s "$serial" get-serialno)" == "$serial" ]] || { echo "VDA serial mismatch" >&2; exit 1; }
   vega device info --device "$serial" | jq -e --arg serial "$serial" '.simulated == true and .profile == "tv" and .os == "vega" and .deviceName == $serial' >/dev/null
 fi
+# The fixed multi-scenario suite may change/reset synthetic preferences.
+# Never enable it for a developer device or combine it with probe scenarios.
+suite="${IMMICH_UI_HOSTED_SUITE:-0}"
+case "$suite" in
+  0) scenarios=("${IMMICH_UI_SCENARIO:-full}") ;;
+  1)
+    [[ "$hosted_ci" == 1 && -z "${IMMICH_UI_SCENARIO:-}" &&
+       "${IMMICH_RESET_APPROVED:-}" == 1 ]] || {
+      echo "Hosted suite requires disposable CI, explicit reset approval and no scenario override." >&2
+      exit 1
+    }
+    scenarios=(full extended-demo fullscreen server-setup-de preferences-reset server-setup)
+    # This suite is for the generated main app with the live-login gate closed.
+    grep -Fxq 'const LIVE_CONNECTIONS_ENABLED = false;' "$root/src/ImmichApp.tsx" || {
+      echo "Hosted suite requires the locked offline main app." >&2; exit 1
+    }
+    echo "Hosted offline suite: ${scenarios[*]}"
+    ;;
+  *) echo "Invalid hosted suite option." >&2; exit 1 ;;
+esac
 # The existing MemoryMonitor deliberately profiles emulator-5554 only.
 case "${IMMICH_UI_SCENARIO:-}" in
   media-probe|video-memory) [[ "$serial" == emulator-5554 ]] || { echo "Memory monitor target mismatch" >&2; exit 1; } ;;
@@ -75,29 +95,59 @@ for attempt in {1..30}; do
   sleep 2
 done
 [[ "$ready" == 1 ]] || { echo "Appium server did not become ready" >&2; tail -n 40 "$scratch/appium.log"; exit 1; }
-# Fail early if another development package displaced the intended app.
-component=com.manantra.immichvegatv.main
-if [[ "${IMMICH_UI_SCENARIO:-}" == media-probe ]]; then
-  component=com.manantra.immichvegatv.mediaprobe.main
-elif [[ "${IMMICH_UI_SCENARIO:-}" == quality-probe || "${IMMICH_UI_SCENARIO:-}" == scoped-navigation ]]; then
-  component=com.manantra.immichvegatv.netprobe.main
-fi
-if [[ "$hosted_ci" == 1 ]]; then
-  require_ci_target "$serial" || exit 1
-else
-  vega device info --device "$serial" | jq -e '.simulated == true and .profile == "tv"' >/dev/null
-fi
-vega device installed-apps --device "$serial" | grep -Fx "$component" >/dev/null
-# Start a fresh component without clearing its stored language or interval.
-if vega device running-apps --device "$serial" | grep -Fx "$component" >/dev/null; then
-  vega device terminate-app --device "$serial" --appName "$component"
-fi
-vega exec vda -s "$serial" shell "touch /tmp/automation-toolkit.enable"
-limit=180
-if [[ "${IMMICH_UI_SCENARIO:-}" == video-memory ]]; then limit=300; fi
-if ! timeout "$limit" "$scratch/python/bin/python" -u "$root/tests/vvd-offline-ui-v2.py"; then
-  echo "Offline UI scenario failed; last Appium diagnostics:" >&2
-  grep -Eiv 'authorization|bearer|password|api.?key|access.?token|refresh.?token|cookie|secret' "$scratch/appium.log" | tail -n 80 || true
-  exit 1
-fi
-echo "PASS: offline UI smoke scenario completed."
+# Reuse the Appium environment, but create a new component and session per
+# scenario. Stop on the first failure; never report a partial suite as green.
+run_one() {
+  local scenario="$1" component running limit
+  component=com.manantra.immichvegatv.main
+  case "$scenario" in
+    media-probe) component=com.manantra.immichvegatv.mediaprobe.main ;;
+    quality-probe|scoped-navigation) component=com.manantra.immichvegatv.netprobe.main ;;
+  esac
+  if [[ "$hosted_ci" == 1 ]]; then
+    require_ci_target "$serial" || return 1
+  else
+    vega device info --device "$serial" | jq -e '.simulated == true and .profile == "tv"' >/dev/null || return 1
+  fi
+  vega device installed-apps --device "$serial" | grep -Fx "$component" >/dev/null || return 1
+  # Start a fresh component without clearing its stored preferences.
+  running="$(vega device running-apps --device "$serial")" || return 1
+  if printf '%s\n' "$running" | grep -Fxq "$component"; then
+    vega device terminate-app --device "$serial" --appName "$component" || return 1
+    # Require the old component to disappear before creating a new session.
+    local stopped=0
+    for attempt in {1..10}; do
+      running="$(vega device running-apps --device "$serial")" || return 1
+      if ! printf '%s\n' "$running" | grep -Fxq "$component"; then
+        stopped=1
+        break
+      fi
+      sleep 1
+    done
+    [[ "$stopped" == 1 ]] || { echo "Previous app session did not stop." >&2; return 1; }
+  fi
+  if [[ "$hosted_ci" == 1 ]]; then
+    require_ci_target "$serial" || return 1
+  fi
+  vega exec vda -s "$serial" shell "touch /tmp/automation-toolkit.enable" || return 1
+  limit=180
+  if [[ "$scenario" == video-memory ]]; then limit=300; fi
+  echo "BEGIN offline UI scenario: $scenario"
+  if [[ "$suite" == 1 ]]; then
+    # Appium captures are raw diagnostic evidence, not visual acceptance.
+    export IMMICH_UI_SCREENSHOTS="$root/ui-screenshots/$scenario"
+    if [[ -e "$IMMICH_UI_SCREENSHOTS" ]]; then
+      echo "Refusing to overwrite existing scenario screenshots." >&2; return 1
+    fi
+  fi
+  if ! IMMICH_UI_SCENARIO="$scenario" timeout "$limit" "$scratch/python/bin/python" -u "$root/tests/vvd-offline-ui-v2.py"; then
+    echo "Offline UI scenario failed: $scenario; last Appium diagnostics:" >&2
+    grep -Eiv 'authorization|bearer|password|api.?key|access.?token|refresh.?token|cookie|secret' "$scratch/appium.log" | tail -n 80 || true
+    return 1
+  fi
+  echo "PASS: offline UI scenario completed: $scenario"
+}
+for scenario in "${scenarios[@]}"; do
+  run_one "$scenario" || exit 1
+done
+echo "PASS: all ${#scenarios[@]} offline UI scenario(s) completed."

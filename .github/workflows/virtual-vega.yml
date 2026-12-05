@@ -11,7 +11,7 @@ on:
       - scripts/collect-vvd-crash.sh
       - scripts/configure-media.cjs
       - scripts/prepare-vega.sh
-      - src/ImmichApp.tsx
+      - 'src/**'
       - scripts/run-vvd-ui.sh
       - tests/vvd-offline-ui.py
       - tests/vvd-offline-ui-v2.py
@@ -28,7 +28,7 @@ jobs:
       matrix:
         variant: [immich]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       NONINTERACTIVE: 'true'
       VEGA_SDK_VERSION: '2.0.15159'
@@ -78,16 +78,19 @@ jobs:
         run: |
           if [[ -f "$HOME/vega/env" ]]; then source "$HOME/vega/env"; fi
           timeout 300 bash scripts/smoke-vvd.sh .vega-local/ImmichVegaTV/build/x86_64-release/immichvegatv_x86_64.vpkg "$APP_COMPONENT"
-      - name: Offline gallery UI smoke (Appium)
+      - name: Offline TV feature suite (Appium)
+        env:
+          IMMICH_UI_HOSTED_SUITE: '1'
+          IMMICH_RESET_APPROVED: '1'
         run: |
           if [[ -f "$HOME/vega/env" ]]; then source "$HOME/vega/env"; fi
-          timeout 600 bash scripts/run-vvd-ui.sh
-      - name: Upload real offline UI screenshots
+          timeout 1500 bash scripts/run-vvd-ui.sh
+      - name: Upload raw offline UI diagnostic screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: immich-vega-ui-screenshots-${{ github.sha }}
-          path: ui-screenshots/*.png
+          path: ui-screenshots/**/*.png
           if-no-files-found: warn
           retention-days: 7
       - name: Capture runtime diagnostics

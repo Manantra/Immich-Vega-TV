@@ -497,3 +497,32 @@ passed. Actual hosted follow-up is not yet executed. Node 24
 setup is added to the reusable job only. No app source or gate
 changes, no local install or server startup. A new push and
 manual execution require explicit approval.
+
+## Hosted client follow-up blocked at upstream review (2026-12-05)
+
+Manual run 47509271179 at f41aaac2d7ad851c69904bb7d16fabb1aaa9d4c8
+failed before image pull or server startup. Node 24 setup and
+rendered Compose validation passed. The full log (locally
+.vega-local/ci-f41aaac-contract-review/full.log) explicitly
+reports the upstream metadata review failure, not a client
+or Immich failure. Both accompanying Core API runs
+47509270795 and 47509275195 succeeded. No client runtime
+result exists yet. The same pinned metadata review on the
+Mac still succeeds; the exact hosted HTTP/transport failure
+is unknown because the previous diagnostics suppressed it.
+
+Keep all release/digest/advisory comparisons unchanged.
+Report only fixed endpoint labels, numeric HTTP status/curl
+exit code or predefined validation errors; never print raw
+responses or curl stderr. Permit one bounded retry with a
+two-second delay only for specified transient transport
+failures, HTTP 429 or selected 5xx statuses. TLS validation
+failure, HTTP 403, redirects, malformed responses,
+pagination, release or advisory drift remain fail-closed.
+No authentication, TLS overrides or alternate unreviewed
+sources were added. Nine offline Python tests (including
+retry and rejection cases) and fresh actual upstream review
+on the Mac passed. No server, app or native transport change.
+The next hosted run requires approval; the diagnostic
+improvement does not establish that the original failure
+has been resolved.

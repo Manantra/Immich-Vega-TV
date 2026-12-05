@@ -157,6 +157,30 @@ class ContractTests(unittest.TestCase):
                 c.client_contract(key,"limited","wrong",album,photos,"active")
             self.assertNotIn(key,str(error.exception))
 
+    def test_metadata_fetch_retries_only_transient_failure(self):
+        import subprocess
+        def result(status, body=b"{}", link=b"", code=0):
+            return subprocess.CompletedProcess([],code,body+b"\n"+str(status).encode()+b"\n"+link,b"not-for-output")
+        endpoint="/releases/latest"
+        with patch.object(upstream.subprocess,"run",side_effect=[result(503),result(200)]) as child, patch.object(upstream.time,"sleep") as pause:
+            self.assertEqual(upstream.fetch(endpoint),{})
+            self.assertEqual(child.call_count,2)
+            pause.assert_called_once_with(2)
+            self.assertNotIn("--insecure",child.call_args.args[0])
+            self.assertNotIn("--location",child.call_args.args[0])
+        for response, diagnostic in [(result(403,b"private-body"),"HTTP 403"),
+                (result(302),"HTTP 302"),(result(200,link=b'rel="next"'),"pagination"),
+                (result(200,b"private-body"),"invalid JSON"),(result(0,code=60),"curl exit 60")]:
+            with patch.object(upstream.subprocess,"run",return_value=response) as child:
+                with self.assertRaisesRegex(upstream.ReviewError,diagnostic) as error:
+                    upstream.fetch(endpoint)
+                self.assertEqual(child.call_count,1)
+                self.assertNotIn("private-body",str(error.exception))
+        with patch.object(upstream.subprocess,"run",return_value=result(429)) as child, patch.object(upstream.time,"sleep"):
+            with self.assertRaisesRegex(upstream.ReviewError,"HTTP 429"):
+                upstream.fetch(endpoint)
+            self.assertEqual(child.call_count,2)
+
     def test_upstream_review_drift(self):
         review={"tag":"v3.4.2","compose_sha256":"a"*64,"advisories":[]}
         release={"tag_name":"v3.4.2","draft":False,"prerelease":False,

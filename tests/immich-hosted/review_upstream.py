@@ -2,27 +2,64 @@
 import json
 import sys
 import subprocess
+import time
 from pathlib import Path
 
 BASE = "https://api.github.com/repos/immich-app/immich"
 MAX_BYTES = 4 * 1024 * 1024
+ENDPOINTS = {"/releases/latest":"release", "/security-advisories?per_page=100":"advisories"}
+# Only transient DNS, connect, partial transfer, timeout and receive failures.
+RETRY_CURL = {5, 6, 7, 18, 28, 52, 55, 56}
+RETRY_HTTP = {429, 500, 502, 503, 504}
+
+
+class ReviewError(ValueError):
+    """Fixed, non-sensitive diagnostic."""
 
 
 def fetch(path):
-    # Use the platform curl trust backend; no curlrc, proxy, redirects,
-    # credentials, or certificate-verification overrides.
-    result = subprocess.run(
-        ["curl", "-q", "--fail", "--silent", "--proto", "=https",
-         "--noproxy", "*", "--connect-timeout", "10", "--max-time", "20",
-         "--max-filesize", str(MAX_BYTES), "--header", "Accept: application/vnd.github+json",
-         "--user-agent", "Immich-Vega-disposable-contract",
-         "--write-out", "\n%{http_code}\n%header{link}", BASE + path],
-        capture_output=True, timeout=25, check=True,
-    )
-    body, status, link = result.stdout.rsplit(b"\n", 2)
-    if status != b"200" or b'rel="next"' in link or len(body) > MAX_BYTES:
-        raise ValueError("unexpected upstream status, pagination or size")
-    return json.loads(body)
+    if path not in ENDPOINTS:
+        raise ReviewError("unapproved metadata endpoint")
+    label = ENDPOINTS[path]
+    for attempt in range(1, 3):
+        # No auth, curlrc, proxy, redirects or trust exceptions.
+        # Inspect the status even for HTTP errors; never print response bodies.
+        result = subprocess.run(
+            ["curl", "-q", "--silent", "--proto", "=https",
+             "--noproxy", "*", "--connect-timeout", "5", "--max-time", "10",
+             "--max-filesize", str(MAX_BYTES), "--header", "Accept: application/vnd.github+json",
+             "--user-agent", "Immich-Vega-disposable-contract",
+             "--write-out", "\n%{http_code}\n%header{link}", BASE + path],
+            capture_output=True, timeout=12, check=False,
+        )
+        retry = False
+        if result.returncode:
+            reason = f"{label}: curl exit {result.returncode}"
+            retry = result.returncode in RETRY_CURL
+        else:
+            try:
+                body, status, link = result.stdout.rsplit(b"\n", 2)
+                if len(status)!=3 or not status.isdigit():
+                    raise ValueError()
+                code = int(status)
+            except ValueError:
+                raise ReviewError(label+": invalid HTTP metadata") from None
+            if code != 200:
+                reason = f"{label}: HTTP {code}"
+                retry = code in RETRY_HTTP
+            elif b'rel="next"' in link or len(body) > MAX_BYTES:
+                raise ReviewError(label+": unexpected pagination or size")
+            else:
+                try:
+                    return json.loads(body)
+                except (ValueError, UnicodeError):
+                    raise ReviewError(label+": invalid JSON") from None
+        if retry and attempt == 1:
+            print("Metadata retry: "+reason,flush=True)
+            time.sleep(2)
+            continue
+        raise ReviewError(reason)
+    raise ReviewError(label+": retry exhausted")
 
 
 def normalized_advisories(rows):
@@ -36,18 +73,20 @@ def normalized_advisories(rows):
 
 def check(review, release, rows):
     if (release["tag_name"]!=review["tag"] or release["draft"] or release["prerelease"]):
-        raise ValueError("upstream release changed")
+        raise ReviewError("upstream release changed")
     digests=[a["digest"] for a in release["assets"] if a["name"]=="docker-compose.yml"]
     if digests!=["sha256:"+review["compose_sha256"]]:
-        raise ValueError("upstream compose changed")
+        raise ReviewError("upstream compose changed")
     if normalized_advisories(rows)!=review["advisories"]:
-        raise ValueError("upstream advisory review changed")
+        raise ReviewError("upstream advisory review changed")
 
 
 if __name__=="__main__":
     try:
         review=json.loads(Path(__file__).with_name("upstream-review.json").read_text())
         check(review,fetch("/releases/latest"),fetch("/security-advisories?per_page=100"))
-    except Exception:
-        sys.exit("Upstream verification failed or review drifted; manual review required.")
+    except ReviewError as exc:
+        sys.exit("Upstream verification failed: "+str(exc)+"; manual review required.")
+    except Exception as exc:
+        sys.exit("Upstream verification failed: "+type(exc).__name__+"; manual review required.")
     print("PASS pinned release and reviewed advisory metadata unchanged.")

@@ -505,3 +505,56 @@ session package. Mac pressure remains a blocker for
 local build/installation. Commit is local pending
 explicit push approval, together with the preceding
 successful-run documentation commit.
+
+## Expanded hosted suite result 0c34520 (2026-12-05)
+
+Both Core API runs (push 47466623991, PR 47466627642)
+and hosted Vega run 47466623924 succeeded. SDK
+installation, app build, VPT, disposable x86_64 device
+admission, application startup and hosted stop passed.
+The raw log explicitly records all six scenario completion
+markers and the final all-six PASS. The sequence from
+the first scenario start to final completion took about
+192 seconds including intervening component restarts.
+
+- full: timeline pagination, image navigation, slideshow
+  advance, pause, resume, wrap, favorites and disconnect.
+- extended-demo: synthetic modern cursor album/photo page
+  changes and restored focus.
+- fullscreen: enter, OK/Back reveal, timed advance and
+  gallery return.
+- server-setup-de: locked German setup, example validation,
+  step navigation, reviewed read permissions and fallback.
+- preferences-reset: Select and Back cancellation preserve
+  preferences; explicit confirmation restores defaults.
+- server-setup: locked English setup and offline fallback.
+
+Artifact 15910386180 (3833770 bytes, seven-day retention)
+contains 29 PNGs, all with 1920x1080 headers and 20 unique
+SHA256 digests. Original downloaded images, digest list,
+full log and scenario contact sheets are stored under
+.vega-local/ci-0c34520-review/. Counts: full 8, extended-demo
+2, fullscreen 3, preferences-reset 2, German setup 7,
+English setup 7. Some identical states across scenarios
+are expected (e.g. welcome). But the first/next photo
+pair and valid/HTTP-rejected example pairs also duplicate,
+and visually reviewed captures for fullscreen and reset
+confirmation show the preceding viewer/settings instead.
+Gallery thumbnails are not visible in reviewed captures.
+These limitations persist despite successful independent
+Appium assertions. They are diagnostic captures, not
+store-ready screenshots or validated visual regression.
+
+The successful suite is synthetic/offline only. It does
+not verify real Immich server access, the custom native
+session package, physical-device behavior or renderer
+memory. The latest dedicated development-package workflow
+is still the successful 47010281760 at older commit
+b416db18; it is not evidence for the current package.
+The next proposed verification is a fresh hosted
+development build with SDK typecheck and actual VPKG
+inspection for aarch64, armv7 and x86_64, plus artifact
+retrieval. This is not a publication or live-login
+approval. A manual workflow dispatch requires approval.
+Local Mac memory pressure remains level 2; no local
+build, app installation or Docker change was made.

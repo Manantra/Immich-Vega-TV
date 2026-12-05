@@ -80,6 +80,40 @@ class ContractTests(unittest.TestCase):
             self.assertLess(len(body),270000)
             self.assertEqual(b'name="visibility"\r\n\r\nhidden' in body,seed==14)
 
+    def test_manual_people_fixture_and_read_contract(self):
+        photos=[str(uuid.uuid4()) for _ in range(55)]
+        people=[str(uuid.uuid4()) for _ in range(3)]
+        writes=[]
+        def person_write(method,path,**kwargs):
+            writes.append((method,path,kwargs))
+            index=len([call for call in writes if call[0]=="POST"])-1
+            if method=="PUT":
+                index=people.index(path.rsplit("/",1)[1])
+            return {"id":people[index],"name":"Synthetic person "+chr(65+index),"isHidden":index==2}
+        with patch.object(c,"json_call",side_effect=person_write) as json_call, patch.object(c,"request",return_value=(201,"",b"")) as request:
+            self.assertEqual(c.create_people("session",photos),people)
+            self.assertEqual(json_call.call_count,6)
+            self.assertEqual(request.call_count,8)
+            self.assertEqual([x.kwargs["data"]["assetId"] for x in request.call_args_list],
+                             [photos[i] for i in (0,1,2,53,54,3,4,5)])
+            for call in request.call_args_list:
+                self.assertEqual(call.args,("POST","/faces"))
+                self.assertEqual(call.kwargs["token"],"session")
+                self.assertNotIn("key",call.kwargs)
+            self.assertEqual([x[2]["data"]["featureFaceAssetId"] for x in writes if x[0]=="PUT"],
+                             [photos[i] for i in (0,3,5)])
+        page={"hasNextPage":False,"people":[{"id":people[i],"name":"Synthetic person "+chr(65+i),"isHidden":False} for i in (1,0)]}
+        with patch.object(c,"json_call",return_value=page), patch.object(c,"search") as search, patch.object(c,"image_route_ready") as image:
+            c.check_people("read-key",people,photos)
+            self.assertEqual(search.call_count,2)
+            self.assertEqual(search.call_args_list[0].args[2],[photos[2],photos[1],photos[0]])
+            self.assertEqual(search.call_args_list[1].args[2],[photos[4],photos[3]])
+            self.assertEqual(image.call_count,2)
+            self.assertEqual(image.call_args_list[0].args,("read-key","/people/"+people[0]+"/thumbnail"))
+        with patch.object(c,"json_call",return_value={**page,"hasNextPage":True}):
+            with self.assertRaisesRegex(c.ContractError,"unexpected people page"):
+                c.check_people("read-key",people,photos)
+
     def test_fixed_http_target_and_no_redirect(self):
         connection=Mock()
         response=connection.getresponse.return_value

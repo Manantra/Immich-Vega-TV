@@ -718,3 +718,46 @@ passed, with the real local encoder regression skipped because
 of the previously documented broken Homebrew dependency.
 Hosted prerequisite installation and actual video API contract
 remain to be confirmed. Push and manual run require approval.
+
+## Real video metadata and pagination passed (2026-12-05)
+
+Manual run 47512979881 at d8a80ce6947027edf3c571b25a14af9e28b656b0
+succeeded, as did Core API runs 47512978935 and 47512982284.
+Full log retained at .vega-local/ci-d8a80ce-contract-review/full.log.
+FFmpeg preparation, authenticated upstream review, the exact
+v3.4.2 server, 55 photo and 14 video fixtures, visible video
+metadata duration and 12+1 client pages, previous-page navigation,
+cross-type cursor rejection, existing photo and permission checks,
+active/revoked client markers and scoped cleanup all passed.
+No playback request or device-side video decoding was performed.
+
+## Manual person fixtures (prepared, not executed)
+
+Reviewed the pinned v3.4.2 OpenAPI and tagged person.service.ts:
+POST /people (201), POST /faces (201, empty response), and
+PUT /people/{id} featureFaceAssetId. The service supports manual
+face rectangles and queues a PersonGenerateThumbnail job;
+no automatic face recognition required. Use only synthetic
+96x64 color-pattern PNGs and a fixed in-bounds rectangle.
+Three invented named persons, A and B visible and C hidden.
+Eight manual face assignments: A on three timeline photos,
+one archived and one hidden photo; B on two timeline photos;
+C on one timeline photo. Wait for the three feature previews,
+then set feature face assets. All setup writes use only the
+disposable non-admin session, never the restricted app key.
+Retain the empty-people check before person creation. Assert
+exact visible person IDs and names (order not assumed), no
+next page, person-specific timeline filters and two generated
+person thumbnails through the unchanged actual client. Reject
+timeline cursor reuse for a person and missing person.read
+on list/thumbnail; reject a person update with the read key.
+The Node test adapter adds only exact GET /people/{uuid}/thumbnail
+(no mutation, arbitrary path or extra query). No new app scopes.
+237 TypeScript tests passed; 13 local Python tests passed,
+one real encoder test skipped due to the documented Mac FFmpeg
+failure. Pinned API shape, synthetic write/read mock checks,
+adapter allowlist and non-hosted invocation refusal passed.
+Actual person creation, visibility semantics and thumbnail
+generation with ML disabled are not yet runtime verified.
+No app/native changes, no local server or system repair.
+Push and manual hosted run require approval.

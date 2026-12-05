@@ -8,6 +8,7 @@ export const fixtureOrigin='https://immich-contract.invalid';
 const prefix=fixtureOrigin+'/api';
 const uuid='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const imageRoute=new RegExp('^/assets/'+uuid+'/thumbnail\\?size=(thumbnail|preview)$');
+const personImageRoute=new RegExp('^/people/'+uuid+'/thumbnail$');
 const MAX=8*1024*1024;
 
 export function fixtureRoute(input:string, init:SecureRequestInit, key:string) {
@@ -19,7 +20,7 @@ export function fixtureRoute(input:string, init:SecureRequestInit, key:string) {
     throw new Error('fixture key');
   const post=init.method==='POST' && route==='/search/metadata';
   const get=init.method==='GET' && (route==='/server/version'||route==='/albums'||
-    route==='/people?withHidden=false&size=12&page=1'||imageRoute.test(route));
+    route==='/people?withHidden=false&size=12&page=1'||imageRoute.test(route)||personImageRoute.test(route));
   if(!post&&!get)throw new Error('fixture route');
   const names=[...headers.keys()].sort().join(',');
   if(post) {

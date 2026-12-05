@@ -17,6 +17,13 @@ test('fixture route maps only exact test origin and known reads',()=>{
                     'http://127.0.0.1:18283/api/albums',api+'/../albums'])
     assert.throws(()=>fixtureRoute(url,init,key));
 });
+test('fixture admits only exact person thumbnail reads',()=>{
+  const person='/people/11111111-1111-4111-8111-111111111111';
+  assert.equal(fixtureRoute(api+person+'/thumbnail',init,key).path,'/api'+person+'/thumbnail');
+  for(const path of [person,person+'/thumbnail?size=original',person+'/thumbnail/extra','/people/not-a-uuid/thumbnail','/faces'])
+    assert.throws(()=>fixtureRoute(api+path,init,key));
+  assert.throws(()=>fixtureRoute(api+person+'/thumbnail',{...init,method:'PUT'},key));
+});
 test('fixture rejects unsafe methods, headers, keys and transport options',()=>{
   for(const invalid of [{...init,method:'DELETE'},{...init,method:'PUT'},
       {...init,headers:{'x-api-key':'other'}},{...init,headers:{'x-api-key':key,cookie:'x'}},

@@ -40,13 +40,14 @@ async function run(){
   stage='fixture-input';
   const input=readFileSync(0,'utf8');
   require(input.length<8192);
-  const {key,limited,wrong,album,photos,phase,videos}=JSON.parse(input);
+  const {key,limited,wrong,album,photos,phase,videos,people}=JSON.parse(input);
   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
   require([key,limited,wrong].every(v=>typeof v==='string'&&/^[\x21-\x7e]{1,512}$/.test(v)));
   require(uuid.test(album)&&Array.isArray(photos)&&photos.length===55&&photos.every(v=>uuid.test(v))&&new Set(photos).size===55);
   require(Array.isArray(videos)&&videos.length===14&&videos.every((v,i)=>Array.isArray(v)&&
     v.length===2&&uuid.test(v[0])&&v[1]===1000+(i+1)*250)&&
     new Set([...photos,...videos.map(v=>v[0])]).size===69);
+  require(Array.isArray(people)&&people.length===3&&people.every(v=>uuid.test(v))&&new Set(people).size===3);
   const clientFor=(secret:string)=>new ImmichClient(fixtureOrigin,secret,fixtureTransport(secret));
   const client=clientFor(key);
   if(phase==='revoked'){
@@ -71,7 +72,18 @@ async function run(){
   const foreign=clientFor(key);require(await foreign.version()===3);
   await errorKind(()=>foreign.libraryPhotos(false,timelineCursor),'config');
   stage='people-video';
-  const people=await client.people();require(people.people.length===0&&people.nextPage===null);
+  const peoplePage=await client.people();
+  require(peoplePage.nextPage===null&&peoplePage.people.length===2);
+  const peopleById=new Map(peoplePage.people.map(p=>[p.id,p.name]));
+  require(peopleById.get(people[0])==='Synthetic person A'&&peopleById.get(people[1])==='Synthetic person B');
+  stage='person-photos';
+  const personA=await client.personPhotos(people[0]);
+  ids(personA.photos,[photos[2],photos[1],photos[0]]);require(personA.nextPage===null);
+  const personB=await client.personPhotos(people[1]);
+  ids(personB.photos,[photos[4],photos[3]]);require(personB.nextPage===null);
+  await errorKind(()=>client.personPhotos(people[0],timelineCursor),'config');
+  stage='person-images';
+  for(const person of people.slice(0,2))image(await client.personThumbnail(person));
   stage='video-pages';
   const expected=videos.slice(0,13).reverse();
   function checkVideos(actual:Awaited<ReturnType<ImmichClient['libraryVideos']>>,offset:number,count:number){
@@ -109,6 +121,8 @@ async function run(){
   const limitedClient=clientFor(limited);require(await limitedClient.version()===3);
   await errorKind(()=>limitedClient.libraryPhotos(),'permission');
   await errorKind(()=>clientFor(limited).preview(photos[0]),'permission');
+  await errorKind(()=>limitedClient.people(),'permission');
+  await errorKind(()=>limitedClient.personThumbnail(people[0]),'permission');
   await errorKind(()=>clientFor(wrong).albums(),'auth');
   console.log('PASS client active contract');
 }

@@ -221,10 +221,10 @@ def search(key, filters, expected_ids, *, media_type="IMAGE", size=2):
     raise ContractError("cursor traversal limit")
 
 
-def image_ready(key, asset, size):
+def image_route_ready(key, route):
     deadline = time.monotonic() + 45
     while time.monotonic() < deadline:
-        status, content_type, body = request("GET", f"/assets/{asset}/thumbnail?size={size}", key=key)
+        status, content_type, body = request("GET", route, key=key)
         if status == 200:
             require(content_type.startswith("image/") and
                     (body.startswith(b"\xff\xd8\xff") or body.startswith(b"\x89PNG\r\n\x1a\n") or
@@ -235,19 +235,60 @@ def image_ready(key, asset, size):
     raise ContractError("generated image readiness timeout")
 
 
-def client_contract(key, limited, wrong, album, photos, phase, videos=None):
+def image_ready(key, asset, size):
+    image_route_ready(key,f"/assets/{asset}/thumbnail?size={size}")
+
+
+def create_people(token, photos):
+    # Manual synthetic bounding boxes, no face recognition or real faces.
+    people=[]
+    for name, hidden, positions in (
+        ("Synthetic person A",False,(0,1,2,53,54)),
+        ("Synthetic person B",False,(3,4)),
+        ("Synthetic person C",True,(5,))):
+        row=json_call("POST","/people",expected=201,token=token,
+                      data={"name":name,"isHidden":hidden})
+        person=valid_id(row["id"])
+        require(row["name"]==name and row["isHidden"] is hidden,"unexpected created person")
+        for position in positions:
+            status,_,_=request("POST","/faces",token=token,data={
+                "personId":person,"assetId":photos[position],
+                "imageWidth":96,"imageHeight":64,"x":24,"y":12,"width":40,"height":40})
+            require(status==201,"manual synthetic face creation failed: HTTP "+str(status))
+        row=json_call("PUT","/people/"+person,token=token,
+                      data={"featureFaceAssetId":photos[positions[0]]})
+        require(row["id"]==person and row["isHidden"] is hidden,"unexpected feature face person")
+        people.append(person)
+    require(len(set(people))==3,"duplicate synthetic person IDs")
+    return people
+
+
+def check_people(key, people, photos):
+    result=json_call("GET","/people?withHidden=false&size=12&page=1",key=key)
+    require(result["hasNextPage"] is False and len(result["people"])==2,"unexpected people page")
+    require({(p["id"],p["name"],p["isHidden"]) for p in result["people"]}==
+            {(people[0],"Synthetic person A",False),(people[1],"Synthetic person B",False)},
+            "unexpected visible people")
+    timeline={"visibility":{"eq":"timeline"}}
+    search(key,{**timeline,"personIds":{"any":[people[0]]}},[photos[2],photos[1],photos[0]])
+    search(key,{**timeline,"personIds":{"any":[people[1]]}},[photos[4],photos[3]])
+    for person in people[:2]:
+        image_route_ready(key,"/people/"+person+"/thumbnail")
+
+
+def client_contract(key, limited, wrong, album, photos, phase, videos=None, people=None):
     # Credentials travel only through a private stdin pipe, never argv,
     # environment, files or raw child output. Report only fixed stage names.
     result = subprocess.run(
         ["node", "--experimental-transform-types",
          str(Path(__file__).with_name("client-contract.ts"))],
         input=json.dumps({"key":key,"limited":limited,"wrong":wrong,
-                          "album":album,"photos":photos,"phase":phase,"videos":videos or []}),
+                          "album":album,"photos":photos,"phase":phase,"videos":videos or [],"people":people or []}),
         capture_output=True,text=True,timeout=90,check=False)
     marker = "PASS client " + ("active contract" if phase == "active" else "revoked key")
     if result.returncode != 0 or result.stdout.strip() != marker:
         stages = ("admission","fixture-input","version","albums","timeline",
-                  "favorites","album-photos","people-video","video-pages","images",
+                  "favorites","album-photos","people-video","person-photos","person-images","video-pages","images",
                   "permission-errors","revoked")
         stage = next((name for name in stages
                       if "FAIL client stage "+name in result.stderr.splitlines()),"unknown")
@@ -306,17 +347,25 @@ def run():
     people = json_call("GET","/people",key=key)
     require(isinstance(people["people"],list) and people["people"]==[],"unexpected people fixture")
     print("PASS album, timeline cursor, favorite, visibility, video cursor and empty people reads",flush=True)
+    for position in (0,3,5):
+        image_ready(key,photos[position],"preview")
+    people=create_people(token,photos)
+    print("PASS synthetic manual person and face fixtures",flush=True)
+    check_people(key,people,photos)
+    print("PASS visible people, timeline person filters and generated person thumbnails",flush=True)
     image_ready(key,photos[0],"thumbnail")
     image_ready(key,photos[0],"preview")
     print("PASS generated thumbnail and preview",flush=True)
     wrong = secrets.token_urlsafe(32)
-    client_contract(key, limited, wrong, album_id, photos, "active", videos)
+    client_contract(key, limited, wrong, album_id, photos, "active", videos, people)
     denied("GET","/albums")
     denied("GET","/albums",key=secrets.token_urlsafe(32))
     denied("POST","/search/metadata",key=limited,
            data={"filter":{"type":{"eq":"IMAGE"},**timeline},"size":2})
     denied("GET",f"/assets/{photos[0]}/thumbnail?size=thumbnail",key=limited)
     denied("GET","/people",key=limited)
+    denied("GET","/people/"+people[0]+"/thumbnail",key=limited)
+    denied("PUT","/people/"+people[0],key=key,data={"name":"Not permitted"})
     denied("GET","/admin/users",key=key)
     denied("GET",f"/assets/{photos[0]}/original",key=key)
     # Attempt only a harmless change to a known synthetic asset, expected denied.
@@ -326,7 +375,7 @@ def run():
         require(status==204,"key revocation failed")
     denied("GET","/albums",key=key)
     denied("GET","/albums",key=limited)
-    client_contract(key, limited, wrong, album_id, photos, "revoked", videos)
+    client_contract(key, limited, wrong, album_id, photos, "revoked", videos, people)
     print("PASS missing permissions, wrong key, write/admin rejection and revocation",flush=True)
 
 

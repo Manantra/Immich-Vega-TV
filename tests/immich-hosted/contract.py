@@ -281,23 +281,43 @@ def check_people(key, people, photos):
         image_route_ready(key,"/people/"+person+"/thumbnail")
 
 
-def foreign_read_denied(path, key, permission):
+def require_object_access_error(mime, body, permission):
     # v3.4.2 requireAccess/requirePersonAccess intentionally throw
     # BadRequestException for missing object-level access; the global
     # exception filter removes Nest's statusCode/error fields.
     require(permission in ("album.read","asset.view","person.read"),"invalid foreign read permission")
+    require(mime.split(";",1)[0].strip().lower()=="application/json",
+            "foreign "+permission+" rejection was not JSON")
+    try:
+        error=json.loads(body)
+    except (ValueError,UnicodeError):
+        raise ContractError("invalid foreign "+permission+" rejection") from None
+    require(error=={"message":"Not found or no "+permission+" access"},
+            "unexpected foreign "+permission+" HTTP 400 response")
+
+
+def foreign_read_denied(path, key, permission):
+    require(permission in ("album.read","asset.view","person.read"),"invalid foreign read permission")
     status,mime,body=request("GET",path,key=key)
     if status==400:
-        require(mime.split(";",1)[0].strip().lower()=="application/json",
-                "foreign "+permission+" rejection was not JSON")
-        try:
-            error=json.loads(body)
-        except (ValueError,UnicodeError):
-            raise ContractError("invalid foreign "+permission+" rejection") from None
-        require(error=={"message":"Not found or no "+permission+" access"},
-                "unexpected foreign "+permission+" HTTP 400 response")
+        require_object_access_error(mime,body,permission)
     else:
         require(status in (403,404),"expected foreign "+permission+" rejection; got "+str(status))
+
+
+def foreign_filter_denied(key, field, target):
+    require(field in ("albumIds","personIds"),"invalid foreign filter")
+    status,mime,body=request("POST","/search/metadata",key=key,
+        data={"filter":{"type":{"eq":"IMAGE"},"visibility":{"eq":"timeline"},field:{"any":[target]}},
+              "size":50,"orderBy":{"field":"fileCreatedAt","direction":"desc"}})
+    if status==200:
+        assets=json.loads(body)["assets"]
+        require(assets["items"]==[] and assets["nextCursor"] is None,"foreign filter leaked assets")
+    elif status==400 and field=="albumIds":
+        # resolveSearchScopeV3 explicitly checks AlbumRead on every album ID.
+        require_object_access_error(mime,body,"album.read")
+    else:
+        require(status in (403,404),"unexpected foreign "+field+" filter HTTP "+str(status))
 
 
 def isolated_account(admin, key, album, photos, people):
@@ -330,17 +350,13 @@ def isolated_account(admin, key, album, photos, people):
         for size in ("thumbnail","preview"):
             foreign_read_denied(f"/assets/{foreign_photo}/thumbnail?size={size}",secret,"asset.view")
     foreign_read_denied("/people/"+people[0]+"/thumbnail",second,"person.read")
-    # No account-A data may appear in the second client's foreign-person search.
-    # Foreign filters may either be explicitly denied or return an empty page.
-    for field,target in (("albumIds",album),("personIds",people[0])):
-        status,_,body=request("POST","/search/metadata",key=second,
-            data={"filter":{"type":{"eq":"IMAGE"},**timeline,field:{"any":[target]}},
-                  "size":50,"orderBy":{"field":"fileCreatedAt","direction":"desc"}})
-        if status==200:
-            assets=json.loads(body)["assets"]
-            require(assets["items"]==[] and assets["nextCursor"] is None,"foreign filter leaked assets")
-        else:
-            require(status in (403,404),"unexpected foreign filter response")
+    print("PASS direct foreign object read rejection",flush=True)
+    # Album filters are access-checked explicitly; person filters remain
+    # confined to the viewer's search scope. Do not admit generic HTTP 400.
+    foreign_filter_denied(second,"albumIds",album)
+    print("PASS foreign album filter rejection",flush=True)
+    foreign_filter_denied(second,"personIds",people[0])
+    print("PASS foreign person filter rejection",flush=True)
     return token,key_id,{"key":second,"album":own_album,"photo":photo}
 
 

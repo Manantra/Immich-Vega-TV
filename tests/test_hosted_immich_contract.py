@@ -137,6 +137,30 @@ class ContractTests(unittest.TestCase):
         with patch.object(c,"request",return_value=(400,"application/json",exact)):
             with self.assertRaises(c.ContractError):c.denied("GET","/fixture",key="dummy")
 
+    def test_foreign_search_only_admits_reviewed_album_access_error(self):
+        target=str(uuid.uuid4())
+        exact=b'{"message":"Not found or no album.read access"}'
+        with patch.object(c,"request",return_value=(400,"application/json",exact)) as request:
+            c.foreign_filter_denied("dummy","albumIds",target)
+            self.assertEqual(request.call_args.args,("POST","/search/metadata"))
+            self.assertEqual(request.call_args.kwargs["data"]["filter"]["albumIds"],{"any":[target]})
+            with self.assertRaisesRegex(c.ContractError,"personIds filter HTTP 400"):
+                c.foreign_filter_denied("dummy","personIds",target)
+        for field in ("albumIds","personIds"):
+            for status,body in ((200,b'{"assets":{"items":[],"nextCursor":null}}'),(403,b""),(404,b"")):
+                with patch.object(c,"request",return_value=(status,"application/json",body)):
+                    c.foreign_filter_denied("dummy",field,target)
+            for status,body in ((400,b'{"message":"Validation failed"}'),
+                                (400,b'{"message":"Not found or no person.read access"}'),
+                                (400,b'{"message":"Not found or no album.read access","data":"private"}'),
+                                (200,b'{"assets":{"items":[],"nextCursor":"extra"}}'),
+                                (200,b'{"assets":{"items":[{"id":"private"}],"nextCursor":null}}'),
+                                (401,b""),(500,b"")):
+                with patch.object(c,"request",return_value=(status,"application/json",body)):
+                    with self.assertRaises(c.ContractError) as error:
+                        c.foreign_filter_denied("dummy",field,target)
+                    self.assertNotIn("private",str(error.exception))
+
     def test_independent_account_fixture_and_foreign_filters(self):
         photo, album, other_photo, other_album, person, key_id = [str(uuid.uuid4()) for _ in range(6)]
         results=[{"isAdmin":False},{"id":other_photo},{"id":other_album},

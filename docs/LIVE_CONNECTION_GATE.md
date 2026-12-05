@@ -911,3 +911,37 @@ one real encoder test remains skipped due to the local FFmpeg
 problem. Actual account isolation remains unverified. No local
 container or application changes. Push and manual run require
 approval.
+
+## Foreign album filter access contract (2026-12-05)
+
+Manual run 47516849422 at be3a14d76b0656e0369a6e0542a431eb4c2990be
+passed dependency ordering, server readiness, all original fixture
+setup and first-account API checks, second-account setup and
+own-data checks, and all seven direct foreign-object read denial
+assertions. It then failed with "unexpected foreign filter response".
+The old message did not identify which filter or HTTP status.
+The server was still running, dependencies healthy and no OOM
+flags were reported; scoped cleanup verified. Both Core API
+runs 47516849337 and 47516852226 passed.
+Log: .vega-local/ci-be3a14d-contract-review/full.log.
+
+Reviewed tagged v3.4.2 server/src/services/search.service.ts:
+searchMetadataV3 uses resolveSearchScopeV3, which explicitly
+collects albumIds and calls requireAccess with AlbumRead.
+The reviewed access.ts and global-exception.filter.ts therefore
+support the exact JSON HTTP 400 album.read access denial for
+this POST search too. Person filters use the viewer search scope;
+do not generalize the album-specific HTTP 400 exception to them.
+Reuse exact permission-specific JSON error validation only for
+foreign album search, retaining existing 403/404 or empty
+terminal-page expectations. Reject leaked items, extra cursors,
+arbitrary 400 messages, wrong permission, extra error fields,
+401 and 5xx. Report fixed filter name/status on unexpected status
+and separate PASS markers for the three denial groups.
+18 local Python tests passed, one real encoder check skipped
+due to the documented Mac FFmpeg dependency failure.
+No app/native changes. The previous failure's actual status and
+body were not logged, and this fix's hosted effect and overall
+multi-user client/revocation result remain unverified.
+No local container or system changes. Push and manual run
+require approval.

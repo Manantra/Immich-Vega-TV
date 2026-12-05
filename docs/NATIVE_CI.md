@@ -195,3 +195,64 @@ timing, crash collector and workflow integration still
 need actual CI verification before calling the gate
 runtime-tested. No production app behavior or login
 gate changed.
+
+## Hosted runs for 9eaccc7 (2026-12-05)
+
+After the approved fast-forward push of 43 local commits,
+both Core API tests (push 47451344948 and pull_request
+47451347531) completed successfully, including their core
+and native-https jobs. Virtual-device smoke 47451344989
+and all three dependency isolation jobs in 47451344992
+completed their build steps but failed in Start VVD and
+app, exit 1, immediately after the official VPT warning
+about regenerated meta-info. No VVD boot or app launch
+was observed in these failed steps. This is not evidence
+of a runtime app crash. The native package upload workflow
+was not triggered by this push.
+
+The likely cause is the new smoke preflight requiring
+the literal native ABI success marker even for JavaScript
+packages without bundled native libraries. The hosted
+validator stdout was redirected into temporary scratch
+and was not available in the job log; therefore the exact
+failing line is inferred, not independently recorded.
+Read-only local VPT validation reproduced the distinction
+using the existing SDK 2.0.15159 x86_64 packages:
+
+- ScopedRepeatedAssetsProbe: valid manifest, zero errors,
+  successful command and no packaged native libraries;
+  no ABI success message.
+- ImmichVegaTV-server-setup: valid manifest, zero errors,
+  lib/x86_64/libImmichTransport.so present, native ABI
+  validation started and passed.
+
+The revised shared CI package admission requires a
+successful default VPT validate, the zero-error manifest
+marker, successful package inventory including manifest.toml
+and no known dlopen or ABI failure warning. When inventory
+contains native library paths or library extensions, or
+VPT announces ABI validation, the explicit native ABI
+success marker remains mandatory. This is not an ABI
+bypass or a full executable-file inventory. VPT remains
+the authority for package validation. The wrapper now
+reports which admission check failed instead of silently
+exiting on a grep. Both actual local packages pass their
+respective branches of the new helper. Fake-CLI tests
+cover both successful cases, failed VPT, missing manifest,
+native library without success marker, announced but
+incomplete ABI check and dlopen warning; smoke and UI
+target regressions passed.
+
+The hosted build-native.sh flow still builds the generated
+offline app without the separately staged custom native
+session transport used in the reviewed local server-setup
+package. Hosted builds and native-session packages must
+not be represented as identical. No new development
+artifact was obtained from these failed hosted runs, and
+the real current UI has not yet been tested in a new VVD
+package. Local evidence is under
+.vega-local/ci-9eaccc7-review/. This corrective change is
+local only until separately approved for push; the
+existing remote results are unchanged. No emulator
+operation, new build, Docker startup, transport/trust
+change or production login was performed.

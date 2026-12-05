@@ -18,9 +18,7 @@ fi
 # Validate actual package identity before starting the disposable guest.
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
-timeout 45 vega exec vpt validate "$vpkg" > "$scratch/validation" || exit 1
-grep -q 'ABI validation passed' "$scratch/validation" || exit 1
-if grep -iq 'dlopen usage' "$scratch/validation"; then exit 1; fi
+ci_validate_package "$vpkg" "$scratch" || exit 1
 timeout 30 vega exec vpt dump "$vpkg" manifest.toml --dest-path "$scratch/manifest.toml" || exit 1
 [[ "$(python3 "$root/scripts/main-component.py" "$scratch/manifest.toml")" == "$component" ]] || { echo "Package component mismatch." >&2; exit 1; }
 if [[ "${VVD_HEADLESS:-0}" == 1 ]]; then

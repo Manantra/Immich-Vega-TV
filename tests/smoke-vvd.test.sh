@@ -20,7 +20,10 @@ case "$*" in
   'device info --device emulator-5554')
     printf '{"simulated":%s,"profile":"tv","os":"%s","architecture":"%s","deviceName":"emulator-5554"}\n' "${TEST_SIMULATED:-true}" "${TEST_OS:-vega}" "${TEST_ARCH:-x86_64}" ;;
   'exec vpt validate '*)
-    echo "${TEST_VALIDATION:-ABI validation passed}" ;;
+    printf '%s\n' "${TEST_VALIDATION:-manifest validation found 0 errors}"
+    if [[ "${TEST_VPT_EXIT:-0}" != 0 ]]; then exit 1; fi ;;
+  'exec vpt show-contents '*)
+    printf '%s\n' "${TEST_CONTENTS:-manifest.toml}" ;;
   'exec vpt dump '*)
     printf '[package]\nid="com.manantra.immichvegatv"\n[[components.interactive]]\nid="%s"\n' "${TEST_COMPONENT:-com.manantra.immichvegatv.main}" > "${@: -1}" ;;
   'virtual-device start'|'virtual-device start --no-gui') touch "$TEST_STARTED" ;;
@@ -73,6 +76,13 @@ reset; expect 1 run RUNNER_ENVIRONMENT=self-hosted; [[ ! -s "$TEST_CALLS" ]]
 reset; expect 1 run TEST_PREEXISTING=1; no_install
 reset; expect 1 run TEST_COMPONENT=com.manantra.immichvegatv.other; no_install
 reset; expect 1 run TEST_VALIDATION='ABI check failed'; no_install
+reset; expect 1 run TEST_VPT_EXIT=1; no_install
+reset; expect 1 run TEST_CONTENTS=bundle/index.hermes.bundle; no_install
+reset; expect 1 run TEST_CONTENTS=$'manifest.toml\nlib/x86_64/libTest.so'; no_install
+reset; expect 1 run TEST_VALIDATION=$'manifest validation found 0 errors\nstarting ABI validation ...'; no_install
+reset; expect 1 run TEST_VALIDATION=$'manifest validation found 0 errors\nABI validation passed!\ndlopen usage'; no_install
+reset; expect 0 run TEST_CONTENTS=$'manifest.toml\nlib/x86_64/libTest.so' TEST_VALIDATION=$'manifest validation found 0 errors\nstarting ABI validation ...\nABI validation passed!'
+
 reset; expect 2 run TEST_DEVICES=$'emulator-5554 device\nemulator-5556 device'; no_install
 reset; expect 2 run TEST_OS=android; no_install
 reset; expect 2 run TEST_ARCH=aarch64; no_install

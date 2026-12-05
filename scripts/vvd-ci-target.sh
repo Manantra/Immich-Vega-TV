@@ -26,3 +26,33 @@ ci_filtered_logs() {
   # Only synthetic CI data. Keyword filtering is not general secret detection.
   grep -Eiv 'api.?key|authorization|bearer|password|access.?token|refresh.?token|cookie|secret' | tail -n 120 || true
 }
+
+# VPT validates the manifest for every package, but only runs its native ABI
+# validator if the package contains native code. Do not equate absence of the
+# native success marker with failure on a pure JavaScript development package.
+# Native candidates must still pass the default (strict) VPT ABI check.
+ci_validate_package() {
+  local package="$1" evidence="$2"
+  timeout 45 vega exec vpt validate "$package" > "$evidence/validation" 2>&1 || {
+    echo "PACKAGE FAILURE: VPT validation failed." >&2; return 1;
+  }
+  if ! grep -Fxq 'manifest validation found 0 errors' "$evidence/validation" ||
+     grep -Eiq 'dlopen usage|ABI validation failed' "$evidence/validation"; then
+    echo "PACKAGE FAILURE: manifest or ABI validation rejected." >&2; return 1
+  fi
+  timeout 30 vega exec vpt show-contents "$package" > "$evidence/contents" || {
+    echo "PACKAGE FAILURE: cannot inspect package contents." >&2; return 1;
+  }
+  if ! grep -Fxq 'manifest.toml' "$evidence/contents"; then
+    echo "PACKAGE FAILURE: missing packaged manifest." >&2; return 1
+  fi
+  if grep -Eq '^lib/|[.]so([.]|$)|[.]a$' "$evidence/contents" ||
+     grep -Fq 'starting ABI validation' "$evidence/validation"; then
+    grep -Fxq 'ABI validation passed!' "$evidence/validation" || {
+      echo "PACKAGE FAILURE: native ABI success marker missing." >&2; return 1;
+    }
+    echo "PASS: VPT manifest and native ABI validation."
+  else
+    echo "PASS: VPT manifest validation; no packaged native libraries."
+  fi
+}

@@ -401,3 +401,45 @@ CI admission helper. No local device state changed.
 No new app source, local build, installation or test
 server startup. The revised Linux admission is unverified
 until the next hosted run. Explicit push approval needed.
+
+## Successful hosted transport-admission run 1e4ea92 (2026-12-05)
+
+Both Core API runs 47462619616 and 47462626469 passed.
+The hosted Linux x86_64 VVD run 47462619696 completed
+successfully on SDK 2.0.15159. VPT accepted the offline
+package (no bundled custom native libraries); three
+consecutive shell-readiness checks passed and the app
+remained running at all three checkpoints. The actual
+Appium offline gallery scenario passed remote Select,
+timeline pagination to the third synthetic photo, image
+readiness and previous/next position changes, favorite
+slideshow start, automatic advance, timed pause, resume,
+wrap, Back and disconnect. The hosted stop step passed.
+
+Artifact 15908467288 (722420 bytes, seven-day retention)
+contained eight 1920x1080 PNG screenshots. Downloaded
+originals, SHA256 inventory, full job log and contact
+sheet are saved locally in
+.vega-local/ci-1e4ea92-review/. All PNG headers and
+dimensions checked. Visual inspection identified
+stale captures: 03-timeline.png, 04-first-photo.png
+and 05-next-photo.png are byte-identical timeline
+screens, not three distinct UI states. Gallery captures
+also do not show thumbnails, and 07-slideshow-paused.png
+shows the running slideshow label. Only six unique
+PNG hashes. The screenshot upload is successful, not
+a passing visual comparison; the Appium state assertions
+and timing checks are independent of these captures.
+Do not use these images as final app-store screenshots.
+
+The successful run verifies the default small offline
+demo and the revised hosted VDA transport admission.
+It does not verify the extended modern cursor demo,
+new settings confirmation, bilingual setup, full-screen
+variants, custom native session transport, real-server
+TLS/credentials, renderer memory or physical TV devices.
+No local app installation or Docker changes in this step.
+Mac memory pressure remains level 2. The separate native
+dependency isolation workflow has not yet been rerun with
+the working admission. The dedicated development package
+upload workflow did not run. No publication or merge.

@@ -1038,3 +1038,32 @@ This exercises actual candidate C++ ownership and local filesystem
 operations with a synthetic transport, not Vega runtime, HTTPS,
 secure credential storage or native renderer cache eviction.
 No production code or release gate changed. Push requires approval.
+
+## Offline Vega account fixture preparation (2026-12-05)
+
+Both Core API CI runs for f85803e (47547046307 and 47547039987)
+passed. The host account replacement regression now uses a shared
+AccountReplacementFixture.h with explicit failure returns (not
+assert-dependent), bounded cooperative synthetic transport, a fresh
+private random test root, exact-byte and file-mode checks, and
+non-recursive cleanup of only the known lock names. The same source
+is callable through a dedicated offline TurboModule exposing only
+accountReplacementFixture(), with no caller-supplied keys, origin,
+paths or actual HTTP calls. A separate local-only React Native screen
+reports a fixed PASS/FAIL marker without logging tokens or file paths.
+The scoped native host suite passed; the standalone fixture also
+passed with -DNDEBUG -O2 and a 15-second process timeout on macOS.
+
+Ran python3 scripts/stage-vega-account-fixture.py: candidate/session
+source equality checks and official Kepler codegen succeeded; staged
+module .vega-local/CaresManagedAccountFixtureTransportProbe version
+0.0.24. Existing probe projects remain unchanged. The generated bridge
+exposes the fixture method only, no session API. The aarch64 VVD was
+listed as available. Native SDK compilation, consumer app build and
+installation/execution remain pending. Use a fresh diagnostic package
+identity, not the existing main or netprobe app; no real server or
+credentials and no renderer image display. A successful runtime test
+will prove only synthetic native ownership/filesystem behavior on
+VVD, not private renderer eviction, real HTTPS or physical hardware.
+No production code, gate, trust policy or live-login state changed.
+Push and new diagnostic installation require approval.

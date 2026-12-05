@@ -3,8 +3,7 @@
 #include <cassert>
 #include <chrono>
 #include <iostream>
-#include <fstream>
-#include <iterator>
+#include "AccountReplacementFixture.h"
 #include <sys/wait.h>
 
 using S=immich::candidate::ScopedImageSession;
@@ -120,54 +119,9 @@ int main(){
         assert(!s.releaseImage(old,id(1))&&exists(fresh));
         assert(s.releaseImage(token,id(1))&&!exists(fresh)&&s.close(token));
     }
-    // Two distinct account keys on the SAME native owner and private root.
-    // Reuse request IDs; the old token must not touch the new worker or files.
-    {
-        std::atomic_bool enteredOld{false},stoppedOld{false};
-        std::atomic_uint oldCalls{0},newCalls{0};
-        auto accountPerform=[&](const Request& r,const std::atomic_bool& stop)->Response{
-            assert(r.origin=="https://example.test"&&r.path=="/api"+thumbnail);
-            if(r.apiKey=="synthetic-account-a"){
-                if(++oldCalls==2){
-                    enteredOld=true;
-                    while(!stop)std::this_thread::sleep_for(std::chrono::milliseconds(1));
-                    stoppedOld=true;
-                    // Even a transport that returns a late success must not publish it.
-                }
-                return {Error::none,200,"old-account-synthetic-bytes","image/png"};
-            }
-            assert(r.apiKey=="synthetic-account-b");++newCalls;
-            return {Error::none,200,"new-account-synthetic-bytes","image/png"};
-        };
-        S s(root,accountPerform);
-        const auto old=s.open("https://example.test","/api","synthetic-account-a",Scope::gallery);
-        assert(!old.empty());
-        assert(std::string(s.start(old,id(1),thumbnail,"GET","",65536))=="none");
-        const auto oldFile=receive(s,old,1);
-        assert(std::string(s.start(old,id(2),thumbnail,"GET","",65536))=="none");
-        const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(3);
-        while(!enteredOld&&std::chrono::steady_clock::now()<deadline)
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        assert(enteredOld&&s.open("https://example.test","/api","synthetic-account-b",Scope::gallery).empty());
-        assert(s.close(old)&&stoppedOld&&!exists(oldFile));
-        const auto fresh=s.open("https://example.test","/api","synthetic-account-b",Scope::gallery);
-        assert(!fresh.empty()&&fresh!=old);
-        assert(std::string(s.start(fresh,id(1),thumbnail,"GET","",65536))=="none");
-        assert(!s.cancel(old,id(1))&&!s.close(old)&&!s.switchScope(old,Scope::viewer));
-        auto stale=s.take(old,id(1));
-        assert(std::string_view(stale.error)=="invalid_request"&&!stale.response&&!stale.file);
-        assert(std::string(s.start(old,id(2),thumbnail,"GET","",65536))=="invalid_session");
-        auto result=wait(s,fresh,1);
-        assert(std::string_view(result.error)=="none"&&result.response&&result.file);
-        const auto newFile=result.file->path;
-        assert(newFile!=oldFile&&!exists(oldFile)&&exists(newFile));
-        assert(!s.releaseImage(old,id(1))&&exists(newFile));
-        std::ifstream bytes(newFile,std::ios::binary);
-        const std::string contents((std::istreambuf_iterator<char>(bytes)),{});
-        assert(contents=="new-account-synthetic-bytes"&&oldCalls==2&&newCalls==1);
-        assert(s.close(fresh)&&!exists(newFile));
-        std::cout<<"PASS native account replacement: distinct keys, late completion, stale tokens and file cleanup\n";
-    }
+    const auto account=immich::candidate::fixture::accountReplacementFixture();
+    std::cout<<account<<"\n";
+    if(account!=immich::candidate::fixture::accountPass)return 1;
     // A cooperative process exits with a real synthetic file in one scope.
     // The next owner must recover it before admitting the other scope.
     for(const auto previous:{Scope::gallery,Scope::viewer}){

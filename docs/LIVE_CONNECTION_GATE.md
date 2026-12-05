@@ -1113,3 +1113,25 @@ approval before reinstall. Do not retry the same cleanup command.
 Investigate documented exact package removal and avoid shared prefix
 for future diagnostics. Production sources, trust and login gate
 unchanged. No push of this documentation yet.
+
+### Cleanup incident resolved (2026-12-05)
+
+With explicit user approval, verified the simulated aarch64 Vega TV
+emulator-5554 and revalidated the main restore artifact listed above.
+Installed the main package and verified its component became VISIBLE.
+The installed app set changed only by adding the main component.
+Recovery of prior app preferences and data cannot be established.
+
+The device's own help confirmed exact package operations:
+`vlcm terminate-app --pkg-id <pkg-id>` and `vpm uninstall <package-id>`.
+With both exact package IDs present, executed those operations only for
+com.manantra.immichvegatv.accountfixture through the SDK's vda shell
+explicitly bound to emulator-5554. Termination preserved the complete
+installed package set. Removal reported the exact diagnostic package.
+Verified that the post-removal package and component sets differed from
+the pre-removal sets solely by the diagnostic and its component. The
+main component remained installed and VISIBLE. Do not use the CLI
+component-to-package cleanup path for nested package IDs. Future
+probes must use verified exact package operations and pre/post package
+set comparisons; use a separate namespace where practical. No other
+device or production source changed. Login gate remains closed.

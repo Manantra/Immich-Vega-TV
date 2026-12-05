@@ -982,9 +982,37 @@ all v2/v3 versions, native Vega transport or device cache
 isolation. Next priority is the Vega renderer/private-image
 lifecycle and native authenticated transport release gate,
 not additional repetitions of the same host contract. Keep
-the public login disabled. The earlier renderer support post
-was pending moderation at last verified submission; current
-status has not been rechecked. Do not silently downgrade image
+the public login disabled. The renderer support post and the follow-up with measurements
+are now published (see update below). Do not silently downgrade image
 quality or alter certificate verification to unblock release.
 Physical-device validation, native video streaming, final
 privacy and distribution/license review remain open.
+
+
+## Renderer support follow-up and account capability regression (2026-12-05)
+
+Amazon Developer Community topic 30094, post 5, was verified
+visible in Safari. The follow-up includes renderer-only results,
+seven diagnostic conditions, anonymized measurements and the
+request for a secure channel for complete logs and guidance on
+physical test hardware access. Both public source and measurement
+archive URLs in the post were downloaded and SHA-256 matched to
+the reviewed local originals. A separate diagnostic pre-release
+also holds identical archives, not an app build:
+https://github.com/Manantra/Immich-Vega-TV/releases/tag/support-vega-renderer-2026-12-05
+https://community.amazondeveloper.com/t/vega-2-0-rn-0-83-retained-pss-grows-when-remounting-byte-identical-packaged-images-under-different-asset-names/30094/5
+No full device log was published. Await platform guidance; do
+not infer a confirmed leak or hardware access commitment.
+
+Added a host regression for two independent mocked scoped-file
+sessions with different synthetic keys but deliberately reused
+native token, request ID and file URI. Closing the first session
+invalidates its source, cancels pending and queued JS work,
+clears its timers and leases; stale release, metadata, scope
+transition and image requests cannot affect the replacement
+session. This is JS capability isolation only: the test does not
+exercise a shared native module, actual native cleanup, file
+path uniqueness, private renderer caches or physical hardware.
+All 17 scoped-file tests and all 238 TypeScript host tests passed
+on Node 24.22.1. No production code, login gate, trust policy,
+image quality or device configuration changed.

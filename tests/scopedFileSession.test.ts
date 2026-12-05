@@ -13,7 +13,7 @@ const page=Array.from({length:12},(_,i)=>'12345678-1234-4234-8234-'+String(i+2).
 const version='done:{"error":"none","status":200,"mime":"application/json","body":"eyJtYWpvciI6Mn0="}';
 const terminalError=(error:string)=>'done:'+JSON.stringify({error});
 const tickMicrotasks=async()=>{for(let i=0;i<60;i++)await Promise.resolve();};
-function fixture(initial:ImageScope='gallery'){
+function fixture(initial:ImageScope='gallery',sessionKey=key){
   let scope=initial,active='',raw='pending',limit=0,last=0,now=0,nextTimer=0,closed=false;
   let directory=0;
   const timers=new Map<number,()=>void>(),files=new Map<string,number>(),calls:string[]=[],starts:{id:string;path:string;limit:number}[]=[];
@@ -22,7 +22,7 @@ function fixture(initial:ImageScope='gallery'){
   }};
   const tick=(ms=50)=>{now+=ms;const callbacks=[...timers.values()];timers.clear();for(const f of callbacks)f();};
   const module:ScopedFileModule={
-    openSession:(...args)=>{assert.deepEqual(args,['https://example.test','/api',key,initial]);return 'token';},
+    openSession:(...args)=>{assert.deepEqual(args,['https://example.test','/api',sessionKey,initial]);return 'token';},
     startRequest:(token,id,path,method,body,maxBytes)=>{
       assert.equal(token,'token');assert.ok(!closed&&!active);assert.equal(method,'GET');assert.equal(body,'');
       const n=Number(id.slice(7));assert.ok(n>last);last=n;
@@ -63,7 +63,7 @@ function fixture(initial:ImageScope='gallery'){
     raw='file:'+JSON.stringify({status:200,mime:'image/png',byteLength:bytes,path:path(),sha256:'a'.repeat(64),...overrides});tick();
   };
   return {module,clock,files,starts,calls,timers,tick,file,complete:(terminal:string)=>{raw=terminal;tick();},
-    session:()=>createScopedFileSession(server,key,module,initial,clock)};
+    session:()=>createScopedFileSession(server,sessionKey,module,initial,clock)};
 }
 test('full page holds twelve thumbnails; thirteenth is local; metadata allowed; old generation cannot request after switch',async()=>{
   const f=fixture(),s=f.session(),g=s.source();
@@ -344,4 +344,28 @@ test('full gallery with explicit low-quality viewer keeps the same scope and req
   assert.equal(f.calls.filter(c=>c.startsWith('release ')).length,96);
   assert.equal(f.calls.filter(c=>c.startsWith('switch ')).length,12);
   assert.equal(f.calls.filter(c=>c==='close').length,1);
+});
+
+test('closed account image capabilities cannot affect a replacement session with reused request IDs',async()=>{
+  const a=fixture('gallery','synthetic-account-a'),first=a.session(),old=first.source();
+  const pendingLease=old.viewerImage(page[0],undefined,'thumbnail');a.file();const oldLease=await pendingLease;
+  const pending=assert.rejects(old.viewerImage(page[1],undefined,'thumbnail'),{message:'network'});
+  const queued=assert.rejects(old.viewerImage(page[2],undefined,'thumbnail'),{message:'network'});
+  let invalidations=0;old.subscribeInvalidation(()=>invalidations++);
+  assert.equal(first.close(),true);await Promise.all([pending,queued]);
+  assert.equal(invalidations,1);assert.equal(a.files.size,0);assert.equal(a.timers.size,0);
+  const b=fixture('gallery','synthetic-account-b'),second=b.session(),fresh=second.source();
+  const next=fresh.viewerImage(page[0],undefined,'thumbnail');b.file();const newLease=await next;
+  // Deliberately reuse synthetic token, request ID and path across independent mocks.
+  // This checks JS capability ownership, not actual native path/token uniqueness.
+  assert.equal(oldLease.uri,newLease.uri);assert.equal(a.starts[0].id,b.starts[0].id);
+  const before=[...b.calls],oldBefore=[...a.calls];
+  assert.equal(oldLease.release(),'inactive');assert.equal(first.close(),true);
+  await assert.rejects(old.viewerImage(page[0],undefined,'thumbnail'),{message:'network'});
+  await assert.rejects(first.client.version(),{message:'network'});
+  assert.throws(()=>first.source(),{message:'network'});
+  assert.equal(await first.switchScope('viewer'),false);
+  old.subscribeInvalidation(()=>invalidations++)();assert.equal(invalidations,2);
+  assert.deepEqual(b.calls,before);assert.deepEqual(a.calls,oldBefore);assert.equal(b.files.size,1);
+  assert.equal(newLease.release(),'released');assert.equal(second.close(),true);assert.equal(b.files.size,0);
 });

@@ -1,0 +1,80 @@
+name: Vega native dependency isolation
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/immich-photo-mvp
+    paths:
+      - .github/workflows/isolation-vega.yml
+permissions:
+  contents: read
+concurrency:
+  group: isolation-vega-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  vvd:
+    name: VVD ${{ matrix.variant }}
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [entry-probe, core-probe, photo-memory]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NONINTERACTIVE: 'true'
+      VEGA_SDK_VERSION: '2.0.15159'
+      VVD_HEADLESS: '1'
+      IMMICH_DISPOSABLE_CI: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check host virtualization
+        run: |
+          uname -m
+          df -h .
+          ls -l /dev/kvm
+          # Only adjust permissions on this disposable hosted runner if needed.
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+          python3 scripts/vvd-preflight.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install host prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends curl tar jq ca-certificates build-essential ffmpeg lz4 libgl1 libegl1 libxkbcommon0
+      - name: Install SDK including virtual device
+        run: |
+          curl -fsSL https://sdk-installer.vega.labcollab.net/get_vvm.sh -o "$RUNNER_TEMP/get_vvm.sh"
+          SKIP_SDK_INSTALL=true bash "$RUNNER_TEMP/get_vvm.sh"
+          export PATH="$HOME/vega/bin:$PATH"
+          unset SKIP_VVD_INSTALL
+          vega sdk install "$VEGA_SDK_VERSION" --non-interactive
+          echo "$HOME/vega/bin" >> "$GITHUB_PATH"
+      - name: Build app and resolve entry point
+        run: |
+          if [[ -f "$HOME/vega/env" ]]; then source "$HOME/vega/env"; fi
+          vega sdk use "$VEGA_SDK_VERSION"
+          IMMICH_DIAGNOSTIC_VARIANT="${{ matrix.variant }}" bash scripts/build-native.sh
+          component="$(python3 scripts/main-component.py .vega-local/ImmichVegaTV/manifest.toml)"
+          echo "APP_COMPONENT=$component" >> "$GITHUB_ENV"
+      - name: Start VVD and app
+        run: |
+          if [[ -f "$HOME/vega/env" ]]; then source "$HOME/vega/env"; fi
+          timeout 300 bash scripts/smoke-vvd.sh .vega-local/ImmichVegaTV/build/x86_64-release/immichvegatv_x86_64.vpkg "$APP_COMPONENT"
+      - name: Capture runtime diagnostics
+        if: failure()
+        run: |
+          if command -v vega >/dev/null; then
+            timeout 90 bash scripts/collect-vvd-crash.sh || true
+          fi
+      - name: Stop virtual device
+        if: always()
+        run: |
+          if command -v vega >/dev/null && [[ -n "${IMMICH_CI_DEVICE_SERIAL:-}" ]]; then
+            source scripts/vvd-ci-target.sh
+            if require_disposable_ci && require_ci_target "$IMMICH_CI_DEVICE_SERIAL"; then timeout 60 vega virtual-device stop || true; fi
+          fi

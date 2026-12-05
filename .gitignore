@@ -10,3 +10,6 @@ build/
 *.pem
 *.key
 .DS_Store
+
+# Locally generated Vega SDK project
+.vega-local/

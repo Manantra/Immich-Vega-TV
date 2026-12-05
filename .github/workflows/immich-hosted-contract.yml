@@ -1,0 +1,29 @@
+name: Isolated Immich API contract (reusable)
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  contract:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.immich_contract == 'true' && github.ref == 'refs/heads/feature/immich-photo-mvp' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      IMMICH_HOSTED_CONTRACT_APPROVED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Ensure FFmpeg is installed
+        timeout-minutes: 5
+        run: |
+          command -v ffmpeg && command -v ffprobe || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          ffmpeg -version
+          ffprobe -version
+      - name: Run disposable real-server contract
+        env:
+          IMMICH_METADATA_TOKEN: ${{ github.token }}
+        run: bash scripts/run-immich-hosted-contract.sh

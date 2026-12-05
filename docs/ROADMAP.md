@@ -1,38 +1,55 @@
 # Development roadmap
 
+Updated 2026-12-05. Completed items are scoped to the evidence
+described, not claims of production readiness.
+
 ## Milestone 0.1 — Vega proof of concept
 
-- [ ] Install the official Vega SDK and generate the React Native 0.83 helloWorld project.
-- [ ] Select an original, stable application identifier before distributing packages.
-- [ ] Build and launch on the Vega Virtual Device and a supported Fire TV device.
-- [ ] Verify remote directional focus, select, back and text input.
-- [ ] Verify HTTPS requests and authenticated thumbnail rendering.
-- [ ] Implement server URL validation and read-only Immich authentication; never log API keys.
-- [ ] Verify platform secure storage before persisting credentials.
-- [ ] Verify API compatibility against supported Immich server versions, including v3.
-- [ ] Display a small album or photo list and a full-screen photo.
-- [ ] Add automated tests for URL validation, authentication errors and request handling.
+- [x] Generate an official Vega SDK 2.0 React Native project.
+- [x] Select a development application identifier (com.manantra.immichvegatv; final distribution review remains).
+- [x] Build three development architectures and launch on the simulated TV.
+- [x] Exercise directional focus, select and back in offline UI tests.
+- [x] Implement local URL validation and read-only client policy.
+- [x] Implement automated host tests for authentication and request handling.
+- [x] Verify the actual app client against disposable Immich 3.4.2, including independent-account isolation.
+- [ ] Verify runtime compatibility with additional supported server versions (v2.7.5 and v3.2.0 schemas reviewed, not actual-server proof).
+- [ ] Verify production native HTTPS, credential input and private-image handling before enabling live login.
+- [ ] Verify a platform-backed secure storage design before any credential persistence.
+- [ ] Build and test on supported physical Fire TV hardware.
 
 ## Milestone 0.2 — Photo browsing
 
-- [ ] Album and shared album browsing.
-- [ ] Pagination, loading, empty and error states.
-- [ ] Remote focus restoration and accessible focus indicators.
-- [ ] Slideshow controls.
-- [ ] German and English localization.
+- [x] Offline album and timeline browsing, pagination, loading/empty/error states.
+- [x] Remote focus restoration and accessible focus indicators.
+- [x] Fullscreen photo viewer and configurable slideshow controls.
+- [x] German and English localization.
+- [ ] Confirm shared album and partner-sharing semantics on an actual server.
+- [ ] Integrate and verify private-image delivery/ownership on Vega without silent quality degradation.
 
 ## Milestone 0.3 — Media and comfort
 
-- [ ] Verify Vega-compatible video playback and authenticated streaming.
-- [ ] Add favorites and people browsing (read only).
+- [x] Read-only favorites, people browsing and video metadata API contract.
+- [x] Offline bundled-video playback proof of concept.
+- [ ] Verify authenticated video streaming and native player behavior on target hardware.
 - [ ] Consider phone-assisted setup without introducing a public credential relay.
+
+## Critical path to live login
+
+- [ ] Resolve or safely bound the reproduced renderer memory retention with official platform guidance or matched tests on an appropriate supported runtime.
+- [ ] Verify the integrated native HTTPS transport, cancellation, lifecycle and image ownership on Vega, including account change/disconnect and background recovery.
+- [ ] Review the final data retention, credential storage, trust policy and target version matrix.
+- [ ] Explicitly approve any live-login release-gate change only after the required evidence exists.
+
+The real-server host contract is green, not a substitute for these
+device-side gates. See [live connection evidence](LIVE_CONNECTION_GATE.md)
+and [renderer support reproduction](VEGA_RENDERER_SUPPORT.md).
 
 ## Milestone 0.9 — Appstore beta
 
 - [ ] Test real hardware, including constrained memory and network interruption.
 - [ ] Verify HTTPS, local-network access and credential handling.
-- [ ] Prepare original artwork, privacy policy and synthetic reviewer demo account.
-- [ ] Review GPL distribution obligations, third-party notices and Immich branding.
+- [ ] Prepare original artwork, final privacy policy and synthetic reviewer demo account.
+- [ ] Resolve GPL distribution obligations, third-party notices and Immich branding.
 - [ ] Verify current Amazon Appstore packaging, signing and submission requirements.
 
 ## Milestone 1.0 — Release
@@ -42,4 +59,7 @@
 
 ## Open decisions
 
-Application identifier, supported device and server version matrix, secure storage API, local HTTP policy, final display name and branding. Never commit signing keys or reviewer credentials.
+Final distribution identifier/branding review, supported device and server
+version matrix, secure storage API and local HTTP policy. Never commit signing
+keys or reviewer credentials. HTTPS verification and the live-login gate are
+not relaxed by this roadmap.

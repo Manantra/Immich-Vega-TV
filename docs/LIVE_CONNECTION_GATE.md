@@ -1,0 +1,1187 @@
+# Live connection gate: current evidence and next integration test
+
+Updated 2026-12-05. This is a development gate, not a release
+certification. LIVE_CONNECTIONS_ENABLED remains false.
+
+Current result: the disposable Immich 3.4.2 API and actual
+platform-independent app-client contract passed with two
+independent non-admin accounts, 56 photos, 14 videos, three
+persons and two private albums. See the latest evidence at the
+end of this document. The test-only Node loopback HTTP adapter
+does not establish native Vega HTTPS or image-renderer safety.
+Earlier sections below retain historical development evidence;
+later dated results supersede earlier pending test statements.
+
+## Exact Immich API contract
+
+The upstream GitHub release API returned v3.4.2, published
+2026-11-18 20:14:51 UTC, as the latest stable release at
+inspection. The first page of the official release list also
+contained v2.7.5 as the highest v2 tag on that page.
+Use these two reviewed representatives, not an assertion that
+all 2.x/3.x releases are compatible or safe to deploy.
+Source: https://api.github.com/repos/immich-app/immich/releases/latest
+
+Downloaded the tagged public OpenAPI documents over normal HTTPS.
+The three exact reviewed files (including v3.2.0 added for the cursor migration) are pinned in
+scripts/check-immich-api-contract.py. Reproduce in a new local
+directory using the official source at the reviewed tags:
+
+    curl -fsS --proto '=https' --max-time 25 https://raw.githubusercontent.com/immich-app/immich/v2.7.5/open-api/immich-openapi-specs.json -o v2.7.5.json
+    curl -fsS --proto '=https' --max-time 25 https://raw.githubusercontent.com/immich-app/immich/v3.2.0/open-api/immich-openapi-specs.json -o v3.2.0.json
+    curl -fsS --proto '=https' --max-time 25 https://raw.githubusercontent.com/immich-app/immich/v3.4.2/open-api/immich-openapi-specs.json -o v3.4.2.json
+    python3 scripts/check-immich-api-contract.py /path/to/that/directory
+
+Review a new upstream version deliberately before pinning it;
+the verifier never automatically accepts a changed digest.
+Do not commit the upstream schemas. Local report and inputs:
+.vega-local/security-gate-review. The checker verifies the seven
+reviewed operations, API key header, required query parameters,
+response schema references, selected consumed fields and enum
+values; it is not a full OpenAPI validator or runtime proof.
+Six synthetic checker regression tests passed and are registered
+in core CI, which has not yet been rerun remotely.
+
+| Existing read operation | Minimum documented permission |
+|---|---|
+| GET /server/version | No permission specified |
+| GET /albums | album.read |
+| GET /albums/{id} (v2 album path) | album.read |
+| POST /search/metadata (read-only search) | asset.read |
+| GET /people | person.read |
+| GET /people/{id}/thumbnail | person.read |
+| GET /assets/{id}/thumbnail | asset.view |
+
+The four permissions album.read, asset.read, asset.view,
+person.read are the documented union for these operations on
+both pinned releases. No full access, write, delete, administrator
+or download permission is indicated. Use a disposable regular
+test account, not the administrator, and confirm enforcement
+by actual requests. The private video stream remains disabled.
+
+Compatibility observations:
+- Both schemas still expose all seven operations and the legacy
+  nextPage field. In v3.4.2 the MetadataSearchDto fields albumIds,
+  personIds, isFavorite, visibility, type and page, and the
+  SearchAssetResponseDto.nextPage field, are deprecated since
+  v3.2.0. The newer filter and cursor are now implemented and host-tested (see the migration section below).
+  Test actual filter/pagination behavior before accepting v3.4.2;
+  plan a version-aware migration with regression coverage. Do not
+  remove the current v2-compatible behavior or silently drop a
+  visibility filter.
+- The v3.4.2 duration field is nullable integer milliseconds;
+  v2.7.5 uses a string. The current video metadata decoder
+  displays only validated strings, so numeric durations are
+  previously omitted. Both formats are now decoded and host-tested.
+  This does not enable private video.
+- Schema inspection cannot show actual authorization, sharing,
+  hidden assets, locked albums, response MIME type, pagination
+  progress, or server configuration behavior.
+
+## Fresh host regression
+
+On the Mac, the native Session policy and concurrent-shutdown
+test passed. All 209 TypeScript tests passed. The ordinary host
+HTTPS test initially failed the positive second-origin test:
+curl 8.7.1 selected by default pkg-config (system SecureTransport)
+returned tls/0/0 for the synthetic IP-address TLS host. No
+credential leakage was demonstrated. The exact cause of that
+backend-specific observation was not independently isolated.
+
+An explicit repeat of the same suite, with the already installed
+Homebrew libcurl 8.23.0/OpenSSL 4.1.0 selected, passed all 46
+checks, including 30 redirect sources, zero sink requests, no
+cookies, TLS rejection, size limits, timeout and cancellation:
+
+    PKG_CONFIG_PATH=/opt/homebrew/opt/curl/lib/pkgconfig bash scripts/test-native-https.sh
+
+No certificates, trust stores or TLS-verification flags were
+modified. This is a host test, not the exact packaged Vega
+OpenSSL 3.5.10 build and not a new on-device transport test.
+Both log files are preserved locally. Existing device evidence
+and native teardown limitations remain documented in
+native/transport/README.md. No production code, trust or
+package changed.
+
+## Disposable actual Immich deployment: preflight only
+
+Docker Desktop is now reachable (Engine 29.9.2, Compose
+v5.6.1, aarch64). The Mac has 24 GiB RAM and about 114 GiB
+free disk; the Docker VM reports 8,318,976,000 bytes of total
+memory (about 7.75 GiB) and 14 CPUs, with four running containers.
+No container names, configurations, credentials or data were
+inspected. No workloads were started/stopped, no resource
+allocation changed, no images pulled. The official Immich
+requirements specify 6 GB minimum, 8 GB recommended, and
+at least 2 GB for PostgreSQL if resource limits are configured.
+Sources:
+https://docs.immich.app/install/requirements/
+https://docs.immich.app/install/docker-compose/
+
+A separate disposable test deployment is feasible in principle,
+but available VM memory with existing workloads has not been
+established. Do not start it on this shared Docker engine
+without explicit permission and sufficient measured headroom.
+Do not alter the current containers or Docker resource settings.
+Prefer a separate Linux VM or other dedicated test environment
+if the existing engine cannot accommodate it.
+
+Before deploying:
+1. Review the current stable pinned official release, its
+   official Compose files, ARM64 images and security advisories.
+   Use an isolated Compose project/network and unique data
+   directories. Review rendered configuration before starting;
+   prevent collisions with existing container names, ports,
+   volumes and networks. Bind any host-facing test service only
+   to loopback. Do not reuse a production Immich database,
+   photo library, shared mount or password.
+2. Use synthetic media only, a disposable normal account and
+   the four read permissions above. Never print actual API
+   keys, auth headers, secrets, or upload diagnostics with keys.
+   Test missing permissions as well as positive reads.
+3. For an isolated fixture TLS endpoint, use a matching hostname
+   and temporary test CA exclusively in an explicitly separate
+   diagnostic package (the existing approved test approach).
+   Do not merge a test CA into the public bundle or turn off
+   certificate/hostname verification. An actual public-CA
+   endpoint needs a separately authorized host with a valid
+   public certificate. Do not expose a test installation to
+   the Internet simply to obtain a certificate.
+4. Use the existing official serial-bound Vega tooling and
+   only the simulated TV, not Android. A separate diagnostic
+   build with dummy/disposable credentials must not expose
+   real production login or displace the installed main app
+   without a verified rollback plan and approval.
+5. Exercise actual version, album listing/detail, album and
+   timeline pagination, favorites, people, thumbnail/preview
+   and video metadata. Confirm no mutation requests, no
+   original/fullsize download, no hidden/locked asset exposure,
+   bounded errors, wrong/revoked key, missing permission,
+   disconnect, cancellation and credential disposal. Verify
+   the actual server request history without retaining keys.
+   Test v3 first; review v2 separately rather than exposing
+   an old server version publicly.
+
+## Remaining release blockers
+
+- Actual Immich compatibility with the least-privilege key,
+  including the v3 search/cursor migration and duration format.
+- Production native DNS/worker teardown bounds; diagnostic
+  managed-worker alternatives have not been adopted.
+- Renderer retention/privacy and sustained memory behavior,
+  including physical supported Fire TV verification.
+- Trust maintenance/review, complete licensing and final
+  Appstore release checks.
+- No permanent credential storage or private video stream
+  until their own security gates are satisfied.
+
+The offline app remains usable. A positive host test or
+documented API contract cannot open the production login gate.
+
+## Version-aware metadata search migration (2026-12-04)
+
+Implemented independently of the resource-blocked Immich
+test deployment. The exact v3.2.0 OpenAPI specification was
+retrieved from the official tagged upstream source and its
+SHA-256 pinned alongside v2.7.5 and v3.4.2. The offline audit
+now verifies the nested search filters, order fields, cursor
+types, required visibility/trash/favorite response fields
+and compatible enum values at the two modern versions.
+Read-only review of the tagged v3.4.2 search service confirmed
+separate legacy/modern request handling and nextCursor
+responses. It is not necessary to know how the server encodes
+its cursors; the client treats them as opaque.
+
+The client's existing version() call still returns a supported
+major number, but records the search mode from major/minor:
+2.x and 3.0/3.1 retain numbered pages; 3.2+ uses filter,
+orderBy and nextCursor. Existing major-only synthetic fixtures
+keep legacy mode. Explicit malformed minor/patch values fail
+instead of selecting a mode. Major-only responses are still
+accepted for compatibility, not asserted to be compliant modern
+server responses. The real connection path calls version before
+browsing. No new request endpoints are needed.
+
+Modern timeline, favorites, people-photo and video searches
+explicitly request timeline visibility; modern album searches
+use the selected album ID and timeline/archive visibility.
+This intentionally excludes hidden/locked media, even inside
+an album. The legacy query behavior is unchanged. For modern
+responses, unexpected visibility/type, missing or true
+isTrashed and mismatched favorite flags fail closed rather
+than becoming displayable cards. A server-side membership
+filter still needs real-instance verification. Modern order
+is explicitly fileCreatedAt descending. Photo page size 50
+and video page size 12 remain unchanged. The people-list
+endpoint itself still uses numeric pages.
+
+Cursor handles expose only a display page number; the original
+token is held in a per-client WeakMap, bound to the exact
+query filter and size. They are neither written to disk nor
+placed in a URL. Tokens are transmitted only inside the
+existing JSON search POST. The client refuses forged,
+foreign, wrong-query or version-stale handles before sending
+a request; repeated/cyclic cursors, invalid/missing or
+oversized tokens, empty nonterminal pages and oversized
+result pages fail with a sanitized response error. The
+new cursor path caps tokens at 4096 printable ASCII characters
+and chains at 1000 pages; if the latter limit is reached with
+further results the request fails rather than silently
+claiming completeness. These are defensive implementation
+limits, not upstream limits. Previous video pages reuse
+their original handles; no cursor is reconstructed from a
+number. Legacy numeric nextPage remains supported. Modern
+failures never fall back to broader legacy filters.
+
+Video metadata accepts the legacy time string or a
+nonnegative integer millisecond duration through the
+documented 32-bit upper bound, formatted as a time string.
+Invalid/unknown values remain absent; no video streaming
+or download was enabled.
+
+222 TypeScript tests passed (13 new cursor/version,
+duration, session-adapter and failure tests); six offline
+API-contract checker regression tests passed, including
+the new modern-schema rejection test. All three pinned
+specifications passed the extended checker. The native
+C++ session policy/shutdown test passed. Native bridge
+coverage for the new query uses mocked native envelopes,
+not actual Vega HTTPS. No native dependency, trust policy,
+permissions, queue/response byte limit or release-gate
+change. The current installed bilingual setup app remains
+untouched. Mac memory pressure still reported warning
+(level 2), so no full Vega build, SDK typecheck, emulator
+installation, Docker deployment, or actual server login
+was attempted in this step. No remote CI run or push.
+Actual 3.2/3.4 server filter semantics, cursor pagination,
+and hardware/renderer/teardown stability remain open.
+
+## Modern search exercised through the extended offline demo
+
+To exercise the version-aware client before real server
+integration, the app's extended demo now uses a separate
+modernExtendedDemoFetch fixture in extendedDemo.ts. It
+advertises synthetic version 3.4.2 (including minor and
+patch) and accepts only the reviewed modern nested search
+shapes, explicit order, page sizes, fixed synthetic origin
+and demo key. The small demo still advertises major-only
+3 and uses legacy numeric pages. The original extended
+legacy fixture is retained for comparison in tests.
+
+Modern timeline and album queries retain the intentionally
+short first page (12 photos) followed by six remaining
+photos where applicable. This is a fixture choice, not
+a claim about real server page length. Modern continuations
+use a finite deterministic token specific to the exact
+synthetic scope; no arbitrary offset parsing or mutable
+cursor registry in the fixture. The client handles these
+through the same opaque-page path used by a negotiated
+modern server. Unknown scope, token, broadened visibility,
+extra filter fields or legacy search body fail rather than
+falling back to the legacy search API.
+
+The 18 original synthetic photos, 13 albums and existing
+local image bytes are unchanged. The two original synthetic
+person galleries and demo video reuse their existing fixture
+data; video metadata now exercises integer milliseconds.
+Only known read routes delegate to the existing fixture.
+The modern response supplies the visibility, favorite and
+trash fields used by the client validator. This is a small
+synthetic contract fixture, not a fully compliant mock of
+all Immich DTOs, nor evidence of server-side filter,
+authorization or pagination semantics.
+
+Five additional host tests passed (227/227 TypeScript tests
+in total): two-page timeline and media equality, all 13
+album galleries and six favorites compared to the legacy
+fixture, both people and video duration, strict modern
+filter/cursor rejection, and origin/key/mutation/abort
+rejection. All six API checker tests also passed. The
+existing offline scenarios using open-extended-demo will
+exercise the new path after the next approved installation.
+No new app screen, live request, image source, native
+policy, permission, production login or private video
+playback change. The Mac still reported warning-level
+memory pressure. No release build, SDK typecheck, app
+installation, emulator run or Docker service was started.
+Actual Vega runtime and real Immich server verification
+remain open.
+
+## SDK typecheck and gallery continuation guard
+
+The current modern-search and extended-demo source passed
+the actual installed Vega SDK TypeScript check after the
+interrupted previous tool call was confirmed not to have
+created a compiler workspace. The 29 source files and
+native wrapper were copied into a fresh local verification
+directory using the existing generated server-setup
+project's tsconfig and dependencies (SDK 2.0.15159).
+No dependency installation or package modification.
+The verified installed rollback package digest remained
+unchanged. The compiler ran with a 384 MiB V8 old-space
+limit, a 45-second deadline and critical-memory-pressure
+stop guard. This is a compiler heap limit, not a total
+process RSS guarantee. Both the unmodified modern-search
+snapshot and the final gallery change passed with exit 0.
+The final copied sources were byte-checked and hashed.
+Local evidence:
+.vega-local/modern-search-sdk-typecheck/
+.vega-local/modern-search-gallery-sdk-typecheck/
+
+The gallery merge now deduplicates identities on initial
+load and continuation, preserves order, updates metadata
+for overlapping identities and selects the first genuinely
+new photo when it exists. If a nonterminal page adds no
+new identities, reject it with the existing sanitized
+response error before changing gallery or continuation
+state. The user can retry or reopen the gallery; no automatic
+retry, skipping a page, fallback query or falsely declaring
+the library complete. A duplicate-only or empty terminal
+page is accepted. This defensive rule applies to both
+numbered and cursor-based searches; a live changing library
+may legitimately overlap and require reopening/retrying.
+
+229/229 TypeScript tests passed, including two new gallery
+merge tests; six API checker tests passed. SDK typecheck
+of the final source passed. Host pressure remained at
+warning level 2, four existing containers remained running,
+and the isolated Immich test project still had no containers.
+No full release build, new package, installation, emulator
+input, actual server test or production gate change.
+Runtime focus behavior on this edge case remains unverified.
+
+## Hosted actual-server contract preparation (2026-12-05)
+
+The user approved preparation of a disposable hosted test
+environment instead of loading the shared Mac Docker engine.
+The official release API again reported v3.4.2 (2026-11-18).
+The official Compose release asset SHA256 is
+1455e3f474687cb96ecb2eab23a0a7268ac5515b094022c66f3902ceb7f0a564.
+The reviewed public advisory metadata contains 36 entries,
+with no changes in the repeat verification. This is a pinned
+review, not a complete vulnerability scan or a guarantee of
+security. The server image index is now digest-pinned in
+addition to the original database and Valkey image indexes.
+Registry metadata confirms linux/amd64 for all three.
+No images were pulled or containers started locally.
+
+The isolated test job lives in
+.github/workflows/immich-hosted-contract.yml and is called
+only from the existing registered native-vega.yml workflow
+via its explicit boolean immich_contract dispatch input.
+Default false preserves the package-build route. Push and PR
+events cannot select the actual-server job. A new standalone
+workflow_dispatch file would require registration on the
+default branch per GitHub documentation; main is untouched.
+See https://docs.github.com/actions/how-tos/manage-workflow-runs/manually-run-a-workflow .
+The actual dispatch against the feature branch with this
+new input remains unverified. If GitHub refuses, stop rather
+than merging or changing the default branch without approval.
+Pushing the native workflow change also triggers its normal
+package build and Core API tests, not the server job.
+
+After explicit push and execution approval, the intended
+manual command is:
+
+    gh workflow run native-vega.yml --repo Manantra/Immich-Vega-TV --ref feature/immich-photo-mvp -f immich_contract=true
+
+The hosted runner requires the exact repository and branch,
+workflow_dispatch, GitHub-hosted Linux x86_64, explicit job
+opt-in, local default Docker socket, an empty Docker daemon,
+at least 7 GiB Docker RAM, 6 GiB host MemAvailable, two
+logical CPUs and 12 GiB free disk. It checks project names
+and labels, fixed loopback port availability, exact rendered
+Compose structure, mounts, images, environment and limits
+before pulling. These accidental-use guards are not an
+adversarial-runner security boundary. The 25-minute hosted job
+has bounded pulls, startup, test and project-scoped cleanup.
+A random disposable DB secret is in a private temporary
+directory, never printed. Synthetic media and keys are
+in memory only; no server logs or artifacts are uploaded.
+The server uses a local plain HTTP loopback endpoint for
+the API contract only; this deliberately does not test the
+Vega TLS path. No TLS exceptions or public trust-store
+changes in the app. No production credentials or photos.
+
+The contract script checks the exact server version, creates
+a disposable admin for account bootstrap and a separate
+non-admin user, creates five synthetic PNGs (three timeline,
+one archived, one hidden), an album and two scoped keys.
+It exercises album listing/detail, modern cursor traversal
+with exact identities/order, favorites, visibility, empty
+video/people responses, generated thumbnail and preview.
+It checks missing/wrong/revoked key, missing read scopes,
+admin, update and original-download denials; the sole
+attempted mutation with the read-only key targets a
+synthetic asset. Positive setup uses only fixture account
+session credentials. Finally it revokes the two keys and
+removes only the disposable project and its volumes.
+
+Not covered: real person thumbnail/face and video fixtures,
+locked assets, actual Vega transport/decoder behavior, v2
+server compatibility, sustained memory/privacy, physical
+hardware, final licensing or Appstore approval. The first
+real server run may expose differences from the documented
+API or image generation behavior. No runtime pass is claimed.
+
+Local checks: seven offline Python regression tests passed
+(including fixed target/redirect rejection, cursor guards,
+authorization failures, upstream drift and modified Compose
+rejections). Shell/Python/YAML syntax and actual Docker
+Compose config rendering passed; local invocation guards
+refused execution before deployment. Tests are registered
+in Core API CI. The initial local Python HTTPS trust backend
+could not verify api.github.com; the public metadata checker
+now uses platform curl with normal HTTPS verification, no
+curlrc, proxy or redirect following. Repeat metadata check
+passed on the Mac; no CA/trust changes. The workflow fails
+closed on release or advisory drift, metadata errors, or
+unexpected pagination. Mac memory pressure remains level 2.
+No server started or workflow dispatched; no app source
+or live-login gate modified. Explicit approval required
+before push and separate actual hosted execution.
+
+## First hosted real-server contract passed (2026-12-05)
+
+Manual workflow 47508635812 at 000461d93904f2052c38bd69ce2964b1b7204cff
+succeeded on the first attempt. The new dispatch input routed
+only to the reusable contract job; the native package job was
+skipped as intended. Separate normal push build 47508635709 and
+Core API runs 47508635668 (push) and 47508638751 (PR) also passed.
+
+The actual hosted job ran from 10:17:57 to 10:19:02 UTC (65s).
+Its downloaded full log records explicit PASS markers for:
+- isolated Compose configuration and unchanged upstream review;
+- actual v3.4.2 server version and disposable non-admin account;
+- five synthetic image fixtures, album and exactly scoped keys;
+- album list/detail, real cursor traversal, favorite and visibility
+  filtering, empty video and people responses;
+- generated thumbnail and preview;
+- missing permissions, wrong key, update/admin/original download
+  denials and revocation, then project-scoped cleanup.
+
+The original log is retained locally at
+.vega-local/ci-000461d-contract-review/full.log.
+Success establishes the reviewed server-side contract at this
+version, not a direct Vega connection or rendering result.
+No local container or real private server was involved.
+
+The tagged v3.4.2 person DTO and service source were checked
+because hasNextPage is optional in the OpenAPI schema.
+PeopleResponseSchema defines this optional boolean and
+PersonService.getAll explicitly returns the repository's
+hasNextPage together with people, total and hidden. There is
+no demonstrated client defect here; retain fail-closed decoding.
+
+## Actual app-client integration follow-up (prepared, not run)
+
+Extend the approved hosted fixture rather than opening live login.
+tests/immich-hosted/client-contract.ts imports the unchanged
+src/immich/client.ts directly under Node 24 (same transform-types
+mechanism as Core API CI). Its test-only adapter maps the exact
+logical HTTPS .invalid origin to the fixed isolated loopback
+HTTP endpoint using node:http. It checks read route, method,
+headers, search envelope and exact fixture key; does not follow
+redirects, use cookies, or expose original/private video routes.
+Responses are bounded to 8 MiB and abort/timeout guarded.
+This is not TLS and is not included in production src or the
+Vega package. It does not modify normalizeServer or native trust.
+The Python harness pipes ephemeral keys and fixture IDs to the
+child stdin only. It suppresses raw child stdout/stderr and
+reports only fixed known stages. Check the actual client for
+version, album metadata, exact timeline/favorites/album photos,
+empty people/video, thumbnail/preview data URIs, quality choice,
+wrong/limited/revoked key errors. The limited client negotiates
+the real server version before the search rejection. The fixture
+contains only five images, so the app's normal 50-photo page does
+not traverse a second page; the Python server contract does test
+actual cursor traversal using a size of two. Real-client
+multi-page traversal, nonempty person and video fixtures and
+Vega native transport are future independent checks.
+
+Four new transport unit tests, eight Python tests (including
+private stdin and sanitized child failure handling), all local
+236 TypeScript tests, and local direct client admission refusal
+passed. Actual hosted follow-up is not yet executed. Node 24
+setup is added to the reusable job only. No app source or gate
+changes, no local install or server startup. A new push and
+manual execution require explicit approval.
+
+## Hosted client follow-up blocked at upstream review (2026-12-05)
+
+Manual run 47509271179 at f41aaac2d7ad851c69904bb7d16fabb1aaa9d4c8
+failed before image pull or server startup. Node 24 setup and
+rendered Compose validation passed. The full log (locally
+.vega-local/ci-f41aaac-contract-review/full.log) explicitly
+reports the upstream metadata review failure, not a client
+or Immich failure. Both accompanying Core API runs
+47509270795 and 47509275195 succeeded. No client runtime
+result exists yet. The same pinned metadata review on the
+Mac still succeeds; the exact hosted HTTP/transport failure
+is unknown because the previous diagnostics suppressed it.
+
+Keep all release/digest/advisory comparisons unchanged.
+Report only fixed endpoint labels, numeric HTTP status/curl
+exit code or predefined validation errors; never print raw
+responses or curl stderr. Permit one bounded retry with a
+two-second delay only for specified transient transport
+failures, HTTP 429 or selected 5xx statuses. TLS validation
+failure, HTTP 403, redirects, malformed responses,
+pagination, release or advisory drift remain fail-closed.
+No authentication, TLS overrides or alternate unreviewed
+sources were added. Nine offline Python tests (including
+retry and rejection cases) and fresh actual upstream review
+on the Mac passed. No server, app or native transport change.
+The next hosted run requires approval; the diagnostic
+improvement does not establish that the original failure
+has been resolved.
+
+## Actual app-client integration passed (2026-12-05)
+
+Manual run 47509685235 at e97c6313edd37e159cc28282bebbc67214d7219e
+completed successfully, as did Core API runs 47509685100 and
+47509689240. The retained full log is
+.vega-local/ci-e97c631-contract-review/full.log.
+Upstream review passed without a logged retry; the previous
+metadata failure's precise cause remains unknown.
+The actual v3.4.2 server-side checks passed again, plus explicit
+PASS client active contract and PASS client revoked key markers.
+This verifies the unchanged TypeScript client's reads, image
+data URI conversion, quality selection and tested error mapping
+against the small disposable real-server fixture through the
+test-only Node loopback adapter. Scoped cleanup succeeded.
+No direct native Vega transport or device renderer was tested.
+
+## Real client pagination extension (prepared, not executed)
+
+Increase the fixture from five to 55 distinct 96x64 synthetic
+PNGs with valid consecutive UTC dates (including month rollover).
+Expected sets: 53 timeline photos, 52 favorites, one archived
+photo included in the 54-photo album, and one hidden photo
+excluded from all app searches. Check unique uploaded IDs.
+The independent Python contract traverses 12-item pages with
+the same ordering and visibility filters. The actual client
+retains its real 50-item page size: verify exact ordered IDs
+on both pages for timeline (50+3), favorites (50+2), album
+(50+4), terminal cursor, previous page handle and replay.
+Reject timeline cursor reuse across filter scopes and client
+instances. Existing small-fixture auth, image and empty video/
+people checks stay in place. No larger image rendering workload
+is introduced; the server must generate more fixture thumbnails.
+Nine Python tests (including unique PNGs and valid date rollover)
+and 236 TypeScript tests passed locally. The direct host
+execution refusal also passed. The larger real-server fixture
+has not yet been executed; server job resource/time limits remain
+unchanged. No changes to app source, native transport, private
+server or local containers. Live connection gate remains false.
+Push and manual hosted run require approval.
+
+## Larger fixture blocked by public API HTTP 403 (2026-12-05)
+
+Manual run 47510733710 at 42538a9bc1072cff96d5c5f9853ccbcd94317780
+failed after the rendered Compose check, before pulling images
+or starting Immich. Its downloaded log
+.vega-local/ci-42538a9-contract-review/full.log explicitly
+reports "release: HTTP 403". The 55-photo fixture and actual
+client pagination are still untested against the real server.
+Core API runs 47510734050 and 47510738842 both succeeded.
+The same unauthenticated upstream check succeeds on the Mac.
+The HTTP 403 alone does not establish whether the hosted
+request hit a rate limit or another access restriction.
+
+GitHub documents an independent REST API rate limit for the
+built-in short-lived GITHUB_TOKEN:
+https://docs.github.com/en/actions/reference/limits
+https://docs.github.com/en/actions/tutorials/authenticate-with-github_token
+
+Use that existing contents:read workflow token exclusively
+for the two exact public Immich metadata GET endpoints, with
+no added permissions or personal access token. The disposable
+job exposes it to the guarded launcher only; the launcher
+unsets the exported variable before spawning other processes,
+and supplies it to the review checker only. The checker
+removes the token from its environment and passes the
+Authorization header through curl stdin, not command-line
+arguments or the curl child environment. It never follows
+redirects, uses a proxy, or prints token/raw response bodies.
+The token is not forwarded to the server or client fixtures.
+The exact release, asset digest and advisory comparisons
+remain unchanged. HTTP 403 remains a hard failure, and
+authenticated failure never falls back to an unauthenticated
+request or skips review. The built-in token's ability to
+read these public endpoints in another repository is not
+yet verified on the hosted runner.
+
+Ten Python regression tests passed locally, including fixed
+endpoint admission, header injection rejection, token
+handling and the existing retry/fail-closed tests. Fresh
+unauthenticated upstream review on the Mac, shell/YAML syntax
+and non-hosted invocation refusal passed. No personal token
+was requested or used. No app, native transport, private
+server or local container changes. No workflow dispatched.
+Push and manual execution still require approval.
+
+## Hosted metadata token format correction (2026-12-05)
+
+Manual run 47511046418 at eb2f0aa57261e54b3c62c474ed77b9a9c582787d
+failed after Compose validation with "invalid metadata token
+format", before any metadata HTTP request, image pull, or
+server startup. Log retained locally:
+.vega-local/ci-eb2f0aa-contract-review/full.log.
+Core runs 47511046318 and 47511049326 succeeded.
+GitHub documents the new stateless ghs_APPID_JWT installation
+token format and warns against fixed legacy token lengths:
+https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app
+
+Treat the workflow token as opaque; validate only bounded
+ASCII Bearer header syntax (maximum 8192 bytes), including
+dots and base64url characters, rather than a legacy length
+or local token authentication. No real token was inspected,
+printed or decoded. The new format is a plausible explanation
+for the previous rejection, not an observed token shape.
+Exact HTTPS destinations, stdin-only header, scrubbed child
+environment, no redirects and fail-closed review remain
+unchanged. No additional privileges or personal tokens.
+Eleven Python regression tests passed, including synthetic
+long JWT-shaped and legacy tokens, header injection, control
+characters and excessive length rejection. Unauthenticated
+local review passed again. Hosted authentication and the
+55-photo contract remain unverified. No app source or native
+transport changes, no local server started. Push and manual
+execution require explicit approval.
+
+## 55-photo actual client contract passed (2026-12-05)
+
+Manual run 47511406249 at 10611d8c68f5ae674604862d3226f983454b894c
+succeeded, as did Core API runs 47511405630 and 47511409586.
+Full log retained at .vega-local/ci-10611d8-contract-review/full.log.
+Authenticated upstream metadata review passed without a logged
+retry. The opaque Bearer syntax correction worked on the runner.
+The actual workflow token was never inspected or disclosed.
+The precise reason for the earlier anonymous HTTP 403 remains
+unproven; the authenticated run was successful.
+
+The real v3.4.2 server and unchanged app client completed the
+55-image contract, including timeline (50+3), favorites (50+2)
+and album (50+4), previous handle, replay and rejection of
+cross-filter and foreign-client cursors. Both active and revoked
+client markers passed. Server-side scope/visibility checks,
+image generation and project-scoped cleanup passed.
+This tests metadata and selected image responses through the
+Node-only loopback adapter; no Vega TLS or renderer load result.
+
+## Real video metadata extension (prepared, not executed)
+
+Retain the successful 55-photo fixture. Add 14 original tiny
+silent H.264 MP4 fixtures (96x64 at 4fps, 1.25 to 4.5 seconds,
+single encoder thread). Only 13 are timeline-visible; the last
+is hidden. Fixed synthetic color and unique creation dates;
+generate each in its own temporary directory, independently
+check stream and container duration with FFprobe, limit file
+size to 256 KiB and bound subprocess time. No external media.
+Wait at most 90 seconds for visible fixture metadata, check
+millisecond duration, verify actual server search and client
+video pages 12+1, previous-page navigation, duration formatting
+and cross-type cursor rejection. Playback URL construction is
+checked without requesting the video; the test adapter must
+reject the playback route. No new scopes, playback support,
+native code or production connection changes.
+
+Local FFmpeg 8.1.1 cannot start because its Homebrew-linked
+libx265.216.dylib is missing (current x265 cellar 4.3). The
+attempt to generate the first synthetic clip failed before
+encoding. No global dependencies were installed, upgraded,
+relinked or repaired. Mac memory pressure remains level 2.
+Use the existing hosted Core CI FFmpeg prerequisites for
+the actual two-clip generation/FFprobe regression; the
+manual contract checks for FFmpeg and FFprobe before pulling
+images. The local encoder test is deliberately skipped.
+Local results: 236 TypeScript tests passed; 12 Python tests
+passed, one real encoder test skipped. Mock generation and
+metadata readiness tests passed; shell/YAML syntax and direct
+local client admission refusal passed. Real video fixtures,
+server metadata processing, duration equality, ordering and
+resource/time behavior remain to be verified. No hosted
+execution dispatched, no local Immich containers started.
+Push and manual execution require explicit approval.
+
+## Video contract blocked before startup by missing runner tools (2026-12-05)
+
+Manual run 47512408205 at 5f87236d389c5e65839eff6cbb3d858db38719de
+failed at the explicit FFmpeg/FFprobe prerequisite check:
+"Missing runner FFmpeg tools." No Immich images pulled, no
+server started and no real-server video assertions executed.
+Full log retained at .vega-local/ci-5f87236-contract-review/full.log.
+Core runs 47512408078 and 47512412310 succeeded, including
+the enabled real synthetic video generation/probe regression.
+The Core workflow already installs missing FFmpeg tools from
+the Ubuntu package repositories. Apply the same prerequisite
+to the disposable Ubuntu 24.04 integration workflow, before
+the guarded launcher and without its metadata token environment.
+Bound the preparation step to five minutes and require both
+version commands to succeed. Keep the launcher guard and all
+server resource, image digest and upstream security checks.
+No dependency changes on the Mac; no change to app or transport.
+Local YAML structure validation and 12 offline Python tests
+passed, with the real local encoder regression skipped because
+of the previously documented broken Homebrew dependency.
+Hosted prerequisite installation and actual video API contract
+remain to be confirmed. Push and manual run require approval.
+
+## Real video metadata and pagination passed (2026-12-05)
+
+Manual run 47512979881 at d8a80ce6947027edf3c571b25a14af9e28b656b0
+succeeded, as did Core API runs 47512978935 and 47512982284.
+Full log retained at .vega-local/ci-d8a80ce-contract-review/full.log.
+FFmpeg preparation, authenticated upstream review, the exact
+v3.4.2 server, 55 photo and 14 video fixtures, visible video
+metadata duration and 12+1 client pages, previous-page navigation,
+cross-type cursor rejection, existing photo and permission checks,
+active/revoked client markers and scoped cleanup all passed.
+No playback request or device-side video decoding was performed.
+
+## Manual person fixtures (prepared, not executed)
+
+Reviewed the pinned v3.4.2 OpenAPI and tagged person.service.ts:
+POST /people (201), POST /faces (201, empty response), and
+PUT /people/{id} featureFaceAssetId. The service supports manual
+face rectangles and queues a PersonGenerateThumbnail job;
+no automatic face recognition required. Use only synthetic
+96x64 color-pattern PNGs and a fixed in-bounds rectangle.
+Three invented named persons, A and B visible and C hidden.
+Eight manual face assignments: A on three timeline photos,
+one archived and one hidden photo; B on two timeline photos;
+C on one timeline photo. Wait for the three feature previews,
+then set feature face assets. All setup writes use only the
+disposable non-admin session, never the restricted app key.
+Retain the empty-people check before person creation. Assert
+exact visible person IDs and names (order not assumed), no
+next page, person-specific timeline filters and two generated
+person thumbnails through the unchanged actual client. Reject
+timeline cursor reuse for a person and missing person.read
+on list/thumbnail; reject a person update with the read key.
+The Node test adapter adds only exact GET /people/{uuid}/thumbnail
+(no mutation, arbitrary path or extra query). No new app scopes.
+237 TypeScript tests passed; 13 local Python tests passed,
+one real encoder test skipped due to the documented Mac FFmpeg
+failure. Pinned API shape, synthetic write/read mock checks,
+adapter allowlist and non-hosted invocation refusal passed.
+Actual person creation, visibility semantics and thumbnail
+generation with ML disabled are not yet runtime verified.
+No app/native changes, no local server or system repair.
+Push and manual hosted run require approval.
+
+## Person contract blocked by server readiness (2026-12-05)
+
+Manual run 47513848440 at 8a22f925fc9faa8972043e97dbcb0ede358daf78
+passed FFmpeg preparation, isolated Compose validation, upstream
+review and image pull. The version endpoint did not become ready
+during the existing 180-second polling window. The run failed with
+"server readiness timeout" before any fixture account or person
+creation. Both Core API runs 47513847762 and 47513851235 passed.
+Retained full log: .vega-local/ci-8a22f92-contract-review/full.log.
+No person API defect or server OOM is established by that log.
+No cleanup failure was reported.
+
+Add fixed, bounded diagnostics before scoped cleanup on failure:
+enumerate only containers with the exact admitted project and
+expected service labels, require exactly one valid container ID
+per service, recheck both labels in a formatted inspect result,
+and report only allowlisted state/health, OOM boolean and numeric
+exit code. No raw inspect, logs, environment or credentials.
+Limit each Docker query to four seconds and the diagnostic script
+to 30 seconds; diagnostic failure must not block cleanup.
+Log explicit cleanup verification success. Readiness timeout now
+includes attempt count and the last numeric HTTP status or a
+fixed transport/protocol error category. The polling window,
+container limits, security checks, scopes and startup procedure
+are unchanged. Do not retry startup blindly or increase limits.
+15 local Python tests passed, one real encoder test skipped due
+to the existing local Homebrew FFmpeg issue. Tests cover exact
+project/service scope, missing/ambiguous state, unexpected field
+rejection, readiness reporting and unchanged exact version check.
+Shell syntax and application gate checks passed. Actual hosted
+state diagnostics and person runtime assertions remain unverified.
+No app/native code, local Docker workloads or system settings
+changed. Push and manual run require approval.
+
+## Real person contract passed (2026-12-05)
+
+Manual run 47514419110 at 45703c7e39aa7fe8f19538131e52494ec3ee2982
+succeeded, as did Core API runs 47514418838 and 47514422053.
+Full log retained at .vega-local/ci-45703c7-contract-review/full.log.
+Server readiness, 55 photo and 14 video fixtures, three named
+synthetic persons and eight manual face assignments succeeded.
+Visible person listing, exclusion of the hidden person,
+timeline-filtered person photos and generated person thumbnails
+passed through the unchanged actual client. Missing person.read,
+read-key mutation rejection, active/revoked key markers and
+explicit scoped cleanup verification passed. No ML or native
+device transport was used. The previous transient readiness
+failure's cause remains unknown; failure-only container
+diagnostics were not exercised on this successful hosted run.
+
+## Independent account isolation (prepared, not executed)
+
+Add a second non-admin account with one independent synthetic
+favorite photo and private album, the same four read scopes,
+and no sharing. Verify exact second-account lists and searches,
+empty people/video views, and generated preview/thumbnail.
+Check both directions of foreign album detail and image access
+(403 or 404 only), foreign person thumbnail rejection, and
+foreign album/person filters (denial or an exact empty page).
+Execute actual client checks under the second key, including
+own album/chronik/favorites and image, denial of foreign
+image/person access, and cross-client cursor rejection.
+The independent Python HTTP assertions require 403/404 for
+direct foreign reads; the client maps those to permission/server.
+Revoke the second key and verify rejection separately before
+the original key revocation checks. The existing first-account
+exact identity assertions now run while the second account
+exists. No new app scopes or production transport changes.
+This does not test shared albums, partner sharing, native
+renderer isolation, or every possible account-access route.
+16 local Python tests passed, one real encoder test skipped
+due to the existing Mac FFmpeg dependency failure; 237
+TypeScript tests passed. Mock isolation and leak rejection
+checks, direct non-hosted invocation refusal and unchanged
+application gate passed. Actual multi-user server behavior
+is unverified. No local server or system changes. Push and
+manual hosted run require approval.
+
+## Independent account test blocked by Immich startup exit (2026-12-05)
+
+Manual run 47515521292 at 2f374701bb66ac8b07a885d6a83e3693dd934269
+failed before account or fixture setup, after image pull and 60
+readiness attempts over 180 seconds (last: transport error).
+Both Core API runs 47515520974 and 47515523785 passed.
+Full log retained at .vega-local/ci-2f37470-contract-review/full.log.
+Failure diagnostics confirmed:
+- immich-server: exited, unhealthy, oom=false, exit=1
+- database: running, healthy, oom=false, exit=0
+- redis: running, healthy, oom=false, exit=0
+Explicit scoped cleanup verification passed. This establishes
+the server exited, not its underlying reason or the absence
+of all possible resource problems. No account isolation result.
+
+The original short-form Compose dependencies wait for service
+startup, not health. A startup race remains a plausible cause.
+Use Compose long-form depends_on condition service_healthy for
+both database (existing image healthcheck) and Redis (existing
+explicit check). This is a conservative test-harness change,
+not an upstream Immich fix or a demonstrated root cause.
+Retain pinned images, no restart policy, resource limits,
+network exposure, credentials, ML-disabled config, 240-second
+Compose startup limit and 180-second API readiness window.
+Reject missing, optional, service_started or restart-enabled
+dependencies and unexpected dependency edges in validation.
+16 local Python tests passed, one real encoder test skipped
+because of the previously documented Mac FFmpeg problem.
+Actual Docker Compose config rendering with synthetic temporary
+credentials passed the strengthened validator; both required
+dependencies rendered as service_healthy. Config rendering
+did not start or modify containers. Runtime effect remains
+unverified. No app/native code or system package changes.
+Push and manual hosted run require approval.
+
+## Object-level access denial contract (2026-12-05)
+
+Manual run 47516212219 at 31264b67c31fc4c82c389338a92148974559cba6
+passed dependency health ordering, v3.4.2 server readiness,
+photo/video/people fixtures and generated thumbnails. It reached
+the foreign-object access check but failed on HTTP 400 rather
+than the expected 403/404. The server remained running; both
+dependencies were healthy, no OOM flags, scoped cleanup passed.
+Core API runs 47516211842 and 47516217432 passed.
+Log: .vega-local/ci-31264b6-contract-review/full.log.
+The startup change passed once, not proof of the previous
+failure's root cause or long-term reliability.
+
+Reviewed official tagged v3.4.2 source (server/src/utils/access.ts,
+services/album.service.ts, asset-media.service.ts, person.service.ts,
+enum.ts, middleware/global-exception.filter.ts). Direct album,
+asset-thumbnail and person-thumbnail routes require object
+access with album.read, asset.view or person.read respectively.
+requireAccess and requirePersonAccess throw BadRequestException
+with "Not found or no <permission> access". The exception filter
+removes Nest's statusCode/error fields. The prior CI log did not
+capture the response body, so its exact reason is not yet verified.
+
+Update only the direct foreign-read assertions to accept HTTP 400
+with application/json and the exact single-field permission-specific
+message, or the previously allowed 403/404. Reject any other 400,
+wrong permission, extra data, malformed/non-JSON body, success,
+401 or server error. General missing-scope, authentication,
+mutation, foreign search and revocation tests remain unchanged.
+The actual client already maps non-401/403 failures to a safe
+generic server error; no production change needed. 17 local Python
+tests passed, including wrong-message and leaked-data rejection;
+one real encoder test remains skipped due to the local FFmpeg
+problem. Actual account isolation remains unverified. No local
+container or application changes. Push and manual run require
+approval.
+
+## Foreign album filter access contract (2026-12-05)
+
+Manual run 47516849422 at be3a14d76b0656e0369a6e0542a431eb4c2990be
+passed dependency ordering, server readiness, all original fixture
+setup and first-account API checks, second-account setup and
+own-data checks, and all seven direct foreign-object read denial
+assertions. It then failed with "unexpected foreign filter response".
+The old message did not identify which filter or HTTP status.
+The server was still running, dependencies healthy and no OOM
+flags were reported; scoped cleanup verified. Both Core API
+runs 47516849337 and 47516852226 passed.
+Log: .vega-local/ci-be3a14d-contract-review/full.log.
+
+Reviewed tagged v3.4.2 server/src/services/search.service.ts:
+searchMetadataV3 uses resolveSearchScopeV3, which explicitly
+collects albumIds and calls requireAccess with AlbumRead.
+The reviewed access.ts and global-exception.filter.ts therefore
+support the exact JSON HTTP 400 album.read access denial for
+this POST search too. Person filters use the viewer search scope;
+do not generalize the album-specific HTTP 400 exception to them.
+Reuse exact permission-specific JSON error validation only for
+foreign album search, retaining existing 403/404 or empty
+terminal-page expectations. Reject leaked items, extra cursors,
+arbitrary 400 messages, wrong permission, extra error fields,
+401 and 5xx. Report fixed filter name/status on unexpected status
+and separate PASS markers for the three denial groups.
+18 local Python tests passed, one real encoder check skipped
+due to the documented Mac FFmpeg dependency failure.
+No app/native changes. The previous failure's actual status and
+body were not logged, and this fix's hosted effect and overall
+multi-user client/revocation result remain unverified.
+No local container or system changes. Push and manual run
+require approval.
+
+
+## Independent account isolation passed (2026-12-05)
+
+Manual run 47538759446 at 868d4c2521c2519917dec20a9d67a8b1a2b44f1b
+passed. Core API runs 47538758990 and 47538763124 also passed.
+Full log retained at .vega-local/ci-868d4c2-contract-review/full.log.
+The isolated server reported exact version 3.4.2. First account:
+55 photos, 14 videos, three named synthetic persons and one
+album. Second account: one favorite photo and one independent
+private album. The two normal accounts have the same four
+read scopes and no sharing. Both own-data checks, all seven
+direct foreign-read assertions, album and person search denial
+or empty terminal-page assertions, actual client account
+isolation, second-key revocation and original active/revoked
+client markers passed. Missing scope, wrong key, write/admin
+rejection and scoped cleanup verification passed. No raw
+response bodies or credentials were logged. Individual exact
+denial status codes are not established by the PASS markers.
+Three subsequent hosted starts with healthy dependencies have
+now succeeded; this is not proof of the earlier exit cause.
+
+This concludes the current v3.4.2 independent-account API test
+milestone. It does not certify shared albums, partner sharing,
+all v2/v3 versions, native Vega transport or device cache
+isolation. Next priority is the Vega renderer/private-image
+lifecycle and native authenticated transport release gate,
+not additional repetitions of the same host contract. Keep
+the public login disabled. The renderer support post and the follow-up with measurements
+are now published (see update below). Do not silently downgrade image
+quality or alter certificate verification to unblock release.
+Physical-device validation, native video streaming, final
+privacy and distribution/license review remain open.
+
+
+## Renderer support follow-up and account capability regression (2026-12-05)
+
+Amazon Developer Community topic 30094, post 5, was verified
+visible in Safari. The follow-up includes renderer-only results,
+seven diagnostic conditions, anonymized measurements and the
+request for a secure channel for complete logs and guidance on
+physical test hardware access. Both public source and measurement
+archive URLs in the post were downloaded and SHA-256 matched to
+the reviewed local originals. A separate diagnostic pre-release
+also holds identical archives, not an app build:
+https://github.com/Manantra/Immich-Vega-TV/releases/tag/support-vega-renderer-2026-12-05
+https://community.amazondeveloper.com/t/vega-2-0-rn-0-83-retained-pss-grows-when-remounting-byte-identical-packaged-images-under-different-asset-names/30094/5
+No full device log was published. Await platform guidance; do
+not infer a confirmed leak or hardware access commitment.
+
+Added a host regression for two independent mocked scoped-file
+sessions with different synthetic keys but deliberately reused
+native token, request ID and file URI. Closing the first session
+invalidates its source, cancels pending and queued JS work,
+clears its timers and leases; stale release, metadata, scope
+transition and image requests cannot affect the replacement
+session. This is JS capability isolation only: the test does not
+exercise a shared native module, actual native cleanup, file
+path uniqueness, private renderer caches or physical hardware.
+All 17 scoped-file tests and all 238 TypeScript host tests passed
+on Node 24.22.1. No production code, login gate, trust policy,
+image quality or device configuration changed.
+
+## Native scoped account replacement regression (2026-12-05)
+
+Both Core API CI runs for ab61b9d (47546485423 and 47546478844)
+completed successfully. Added a C++ host regression to the existing
+scoped-image-session suite using the same actual candidate native
+owner and private filesystem root with two distinct synthetic keys.
+With an old image file retained and another request in flight,
+opening the replacement is rejected until close cancels and joins
+the old worker and removes its file. The old transport deliberately
+returns success after cancellation. Reopening generates a different
+token and admits a reused request ID. Old-token start, take, cancel,
+close, scope switch and release operations cannot affect the new
+session. New path differs from old; file bytes match only the new
+synthetic account. Closing removes the new file. The complete scoped
+native host suite passed locally on macOS, including existing lease,
+budget, crash recovery and cleanup-failure checks. Log:
+.vega-local/native-account-replacement-regression.log.
+This exercises actual candidate C++ ownership and local filesystem
+operations with a synthetic transport, not Vega runtime, HTTPS,
+secure credential storage or native renderer cache eviction.
+No production code or release gate changed. Push requires approval.
+
+## Offline Vega account fixture preparation (2026-12-05)
+
+Both Core API CI runs for f85803e (47547046307 and 47547039987)
+passed. The host account replacement regression now uses a shared
+AccountReplacementFixture.h with explicit failure returns (not
+assert-dependent), bounded cooperative synthetic transport, a fresh
+private random test root, exact-byte and file-mode checks, and
+non-recursive cleanup of only the known lock names. The same source
+is callable through a dedicated offline TurboModule exposing only
+accountReplacementFixture(), with no caller-supplied keys, origin,
+paths or actual HTTP calls. A separate local-only React Native screen
+reports a fixed PASS/FAIL marker without logging tokens or file paths.
+The scoped native host suite passed; the standalone fixture also
+passed with -DNDEBUG -O2 and a 15-second process timeout on macOS.
+
+Ran python3 scripts/stage-vega-account-fixture.py: candidate/session
+source equality checks and official Kepler codegen succeeded; staged
+module .vega-local/CaresManagedAccountFixtureTransportProbe version
+0.0.24. Existing probe projects remain unchanged. The generated bridge
+exposes the fixture method only, no session API. The aarch64 VVD was
+listed as available. Native SDK compilation, consumer app build and
+installation/execution remain pending. Use a fresh diagnostic package
+identity, not the existing main or netprobe app; no real server or
+credentials and no renderer image display. A successful runtime test
+will prove only synthetic native ownership/filesystem behavior on
+VVD, not private renderer eviction, real HTTPS or physical hardware.
+No production code, gate, trust policy or live-login state changed.
+Push and new diagnostic installation require approval.
+
+## Offline account fixture on VVD passed; cleanup incident (2026-12-05)
+
+Commit 7c1be5b pushed and both Core API runs (47549825033,
+47549822061) passed. Initial native build failed: c-ares generated
+CMakeSystem.cmake identified Darwin despite Linux input; OpenSSL
+make reported missing .d.tmp. Preserved failed diagnostic build and
+user presets. Fresh official aarch64 Release build, with
+CMAKE_BUILD_PARALLEL_LEVEL=1 and explicit architecture CMake flags,
+completed OpenSSL, c-ares, curl and module link/package. New c-ares
+CMakeSystem.cmake identified Linux and cross-compiling TRUE. Exact
+root cause of earlier inconsistent state remains unknown.
+
+Fresh SDK consumer com.manantra.immichvegatv.accountfixture used
+local module tarball 0.0.24, removed explicit network manager want,
+passed TypeScript and ARM64 release build. Official VPT validate:
+zero manifest errors and ABI passed, default icon info only.
+Unpacked identity and component verified, one expected native
+library, no certificate/key fixtures. VPKG SHA-256:
+31faf4b99c75801f57dd503b76b5a80b4da23ed20f734b06eface6b044dfe96b.
+Verified simulated ARM64 Vega TV emulator-5554, main app installed,
+diagnostic identity absent before install. Installed and launched
+only the diagnostic; visible PID 445735, scoped log recorded START
+and exact PASS distinct keys; old worker joined; stale tokens refused;
+private files removed. Same process remained visible. No fixture server
+or port forwarding started. Log .vega-local/account-fixture-device.log.
+This verifies the offline synthetic C++ ownership/filesystem fixture
+on VVD, not real HTTPS, real image decoding, renderer cache eviction,
+physical hardware or production login.
+
+CLEANUP INCIDENT: SDK device terminate-app and uninstall-app with
+full component com.manantra.immichvegatv.accountfixture.main resolved
+instead to package com.manantra.immichvegatv, as shown by command output.
+Post-check failed: the main app was absent and the diagnostic remained.
+No further device modifications attempted. Possible loss of local main
+app preferences/data; cannot establish whether they were removed.
+Candidate main restore artifact .vega-local/ImmichVegaTV/build/
+aarch64-release/immichvegatv_aarch64.vpkg SHA-256
+9e568745700ab302aaa01bbe0e83df2ccaf74c7782523565ab4669a5c1e810c3
+passed existing verified_main_restore.verify_restore (ABI, identity,
+transport library and CA digest). It is not proof of the exact prior
+installed binary or restoration of preferences. Obtain explicit
+approval before reinstall. Do not retry the same cleanup command.
+Investigate documented exact package removal and avoid shared prefix
+for future diagnostics. Production sources, trust and login gate
+unchanged. No push of this documentation yet.
+
+### Cleanup incident resolved (2026-12-05)
+
+With explicit user approval, verified the simulated aarch64 Vega TV
+emulator-5554 and revalidated the main restore artifact listed above.
+Installed the main package and verified its component became VISIBLE.
+The installed app set changed only by adding the main component.
+Recovery of prior app preferences and data cannot be established.
+
+The device's own help confirmed exact package operations:
+`vlcm terminate-app --pkg-id <pkg-id>` and `vpm uninstall <package-id>`.
+With both exact package IDs present, executed those operations only for
+com.manantra.immichvegatv.accountfixture through the SDK's vda shell
+explicitly bound to emulator-5554. Termination preserved the complete
+installed package set. Removal reported the exact diagnostic package.
+Verified that the post-removal package and component sets differed from
+the pre-removal sets solely by the diagnostic and its component. The
+main component remained installed and VISIBLE. Do not use the CLI
+component-to-package cleanup path for nested package IDs. Future
+probes must use verified exact package operations and pre/post package
+set comparisons; use a separate namespace where practical. No other
+device or production source changed. Login gate remains closed.
+
+## Platform-backed credential storage investigation (2026-12-05)
+
+Both Core API CI runs for 2cb84b1 passed. Amazon documents
+AsyncStorage as unencrypted; current production source uses it only
+through the allowlisted UI preference store. Login is still disabled.
+No API key or server URL persistence is introduced. Added a host
+regression for extra account fields and whole-object serialization
+hooks, including an untrusted preference record with synthetic secrets.
+This verifies preference serialization, not absence of credentials from
+all process memory, logs or storage paths. Loading ignores extra fields;
+it does not erase a preexisting contaminated record until overwritten.
+
+Official Vega Native 2.0 references document IKeystoreModule,
+IKeystore, IKeystoreSymmetricKeyBuilder, and IKeplerSecurityModule:
+- https://developer.amazon.com/docs/vega-native/2.0/api-reference
+- https://developer.amazon.com/docs/vega-native-api/2.0/interfaces.IKeystoreModule.com_amazon_kepler_keystore
+- https://developer.amazon.com/docs/vega-native-api/2.0/interfaces.IKeystore.com_amazon_kepler_keystore
+- https://developer.amazon.com/docs/vega-native-api/2.0/interfaces.IKeplerSecurityModule.com_amazon_kepler_security
+- https://developer.amazon.com/docs/vega-api/2.0/react-native-async-storage
+- https://developer.amazon.com/docs/vega/2.0/vvd-limitations
+
+SDK 2.0.15159 contains KeplerCryptoInterface-1.0.43987.0 and
+keystore.idl and security.idl in the generated ARM64 sysroot (follow
+symlinks). IDL includes private keystore selection by security
+principal, TEE/software security levels and GCM block mode. Public
+interface presence is not proof of third-party authorization, a public
+component ID, runtime availability or persistent non-exportable keys.
+The VVD limitations page warns that retail access rules may differ.
+No private keyvault service, privileged access or guessed component
+identifier was used. No SDK or device changes were made.
+
+Candidate only, pending confirmation: use the app's own current
+security context, a documented private keystore and an app-specific
+non-exportable encryption key, if supported. Encrypt the credential
+record with authenticated encryption and unique nonces, bind it to
+canonical origin/account and record version, and store only ciphertext
+in app-private persistent storage. Do not silently downgrade security
+level, persist the encryption key next to ciphertext, derive it from a
+public device identifier, or fall back to plaintext. Verify key policy,
+service discovery/manifest, algorithm availability, restart persistence,
+tamper rejection, logout/deletion, cross-app isolation, and physical
+hardware before admitting real secrets. Never clear all keystore keys.
+If unsupported, retain session-only authentication as a separate
+future UX option; this does not relax other live connection gates.
+
+Open question for Amazon: supported component ID and manifest/privilege
+requirements for third-party access to private keystore, supported
+persistent AEAD key lifecycle and VVD/retail security guarantees.
+Request guidance before implementing a native probe. No forum post sent.

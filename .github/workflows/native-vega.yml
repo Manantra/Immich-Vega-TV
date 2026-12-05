@@ -1,0 +1,76 @@
+name: Experimental native Vega build
+on:
+  workflow_dispatch:
+    inputs:
+      immich_contract:
+        description: Run isolated real Immich API contract instead of package build
+        type: boolean
+        default: false
+  push:
+    branches:
+      - feature/immich-photo-mvp
+    paths:
+      - .github/workflows/native-vega.yml
+      - scripts/verify-packages.sh
+      - scripts/typecheck-native.sh
+permissions:
+  contents: read
+concurrency:
+  group: native-vega-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.immich_contract == true && 'contract' || 'packages' }}
+  cancel-in-progress: true
+jobs:
+  native:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.immich_contract != true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      NONINTERACTIVE: 'true'
+      SKIP_VVD_INSTALL: 'true'
+      VEGA_SDK_VERSION: '2.0.15159'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install host prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends curl tar jq ca-certificates build-essential ffmpeg
+      - name: Install pinned Vega SDK
+        run: |
+          curl -fsSL https://sdk-installer.vega.labcollab.net/get_vvm.sh -o "$RUNNER_TEMP/get_vvm.sh"
+          SKIP_SDK_INSTALL=true bash "$RUNNER_TEMP/get_vvm.sh"
+          export PATH="$HOME/vega/bin:$PATH"
+          vega sdk list-remote
+          vega sdk install "$VEGA_SDK_VERSION" --non-interactive
+          vega sdk list-installed
+          echo "$HOME/vega/bin" >> "$GITHUB_PATH"
+      - name: Generate and compile native application
+        run: |
+          if [[ -f "$HOME/vega/env" ]]; then source "$HOME/vega/env"; fi
+          vega sdk use "$VEGA_SDK_VERSION"
+          vega --version
+          bash scripts/build-native.sh
+      - name: Required TypeScript check (SDK declarations)
+        id: sdk_types
+        run: bash scripts/typecheck-native.sh .vega-local/ImmichVegaTV
+      - name: Report SDK typecheck outcome
+        if: always() && steps.sdk_types.outcome != 'skipped'
+        run: echo 'SDK TypeScript check - ${{ steps.sdk_types.outcome }}' >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify actual VPKG contents
+        run: |
+          if [[ -f "$HOME/vega/env" ]]; then source "$HOME/vega/env"; fi
+          bash scripts/verify-packages.sh .vega-local/ImmichVegaTV
+      - name: Upload development packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: immich-vega-development-${{ github.sha }}
+          path: .vega-local/ImmichVegaTV/build/*-release/*.vpkg
+          if-no-files-found: error
+          retention-days: 7
+          include-hidden-files: true
+  immich-contract:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.immich_contract == true && github.ref == 'refs/heads/feature/immich-photo-mvp' }}
+    uses: ./.github/workflows/immich-hosted-contract.yml

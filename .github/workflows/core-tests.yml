@@ -20,6 +20,8 @@ jobs:
       - run: python3 tests/test_package_identity.py
       - run: python3 tests/test_transport_sources.py
       - run: python3 tests/test_immich_api_contract.py
+      - run: bash -n scripts/run-immich-hosted-contract.sh
+      - run: PYTHONDONTWRITEBYTECODE=1 python3 tests/test_hosted_immich_contract.py
       - run: python3 tests/test_public_ca.py
       - run: python3 tests/test_transport_license_evidence.py
       - run: python3 tests/test_vega_bundle_inventory.py

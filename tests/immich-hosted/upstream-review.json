@@ -1,0 +1,402 @@
+{
+  "advisories": [
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "< 2.4.1"
+        }
+      ],
+      "id": "GHSA-237r-x578-h5mv",
+      "published": "2026-01-29T14:18:37Z",
+      "updated": "2026-01-29T14:18:37Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "< 2.7.3"
+        }
+      ],
+      "id": "GHSA-24fq-72x8-v7hm",
+      "published": "2026-04-13T17:08:59Z",
+      "updated": "2026-04-13T17:08:59Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "< v1.132.0"
+        }
+      ],
+      "id": "GHSA-3832-6r8h-9cfm",
+      "published": "2025-07-11T13:29:54Z",
+      "updated": "2026-10-27T00:00:49Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<= 3.0.3"
+        }
+      ],
+      "id": "GHSA-3mh5-gqfm-phgj",
+      "published": "2026-10-19T12:53:19Z",
+      "updated": "2026-10-19T12:53:19Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<= v3.3.6"
+        }
+      ],
+      "id": "GHSA-6jjx-fxr3-8vf2",
+      "published": "2026-11-10T18:45:06Z",
+      "updated": "2026-11-10T18:45:06Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<= 3.0.3"
+        }
+      ],
+      "id": "GHSA-72rm-x7xr-v679",
+      "published": "2026-10-19T12:53:57Z",
+      "updated": "2026-10-30T19:49:15Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "< v2.5.2"
+        }
+      ],
+      "id": "GHSA-78x4-6x83-jx75",
+      "published": "2026-04-02T19:45:30Z",
+      "updated": "2026-04-08T14:59:10Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<= v3.3.6"
+        }
+      ],
+      "id": "GHSA-7j23-rprg-3g5q",
+      "published": "2026-11-10T18:45:04Z",
+      "updated": "2026-11-10T18:45:04Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "> main@4ffa26c9"
+        }
+      ],
+      "id": "GHSA-8244-8vpr-vp9c",
+      "published": "2026-06-01T17:46:22Z",
+      "updated": "2026-06-10T17:21:27Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<= v3.3.6"
+        }
+      ],
+      "id": "GHSA-8xfw-gq8x-8mrr",
+      "published": "2026-11-10T18:45:27Z",
+      "updated": "2026-11-10T18:45:27Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<= v3.3.6"
+        }
+      ],
+      "id": "GHSA-9g87-8gwq-4xqp",
+      "published": "2026-11-10T18:45:05Z",
+      "updated": "2026-11-10T18:45:05Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "2.6.x"
+        }
+      ],
+      "id": "GHSA-9qx4-67jm-cc66",
+      "published": "2026-04-08T14:55:23Z",
+      "updated": "2026-04-08T14:55:23Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<= v3.3.6"
+        }
+      ],
+      "id": "GHSA-c9h4-ccvj-j2h2",
+      "published": "2026-11-10T18:44:59Z",
+      "updated": "2026-11-10T18:44:59Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<= 3.0.0"
+        }
+      ],
+      "id": "GHSA-c9mf-h82r-8p4j",
+      "published": "2026-10-19T14:16:09Z",
+      "updated": "2026-10-19T14:16:09Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<=3.1.0"
+        }
+      ],
+      "id": "GHSA-g4w3-c888-cr93",
+      "published": "2026-10-19T14:15:08Z",
+      "updated": "2026-10-30T19:52:10Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": ">= 3.0.0, <= 3.0.3"
+        }
+      ],
+      "id": "GHSA-g82p-27g4-864h",
+      "published": "2026-10-13T15:26:42Z",
+      "updated": "2026-10-13T15:26:43Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<= v3.3.6"
+        }
+      ],
+      "id": "GHSA-gjj9-fvfp-jw63",
+      "published": "2026-11-10T18:45:04Z",
+      "updated": "2026-11-10T18:45:05Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<= v3.1.0"
+        }
+      ],
+      "id": "GHSA-h5w4-vjv4-9r5q",
+      "published": "2026-08-23T17:52:57Z",
+      "updated": "2026-08-23T17:53:24Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<=latest"
+        }
+      ],
+      "id": "GHSA-hfvf-5c8x-8rc4",
+      "published": "2026-07-06T09:50:45Z",
+      "updated": "2026-07-06T09:50:45Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<= 1.129.0"
+        }
+      ],
+      "id": "GHSA-hq46-gw2v-q86p",
+      "published": "2026-07-06T09:50:44Z",
+      "updated": "2026-07-06T09:50:44Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<= v2.7.5 (current release)"
+        }
+      ],
+      "id": "GHSA-hv27-723h-qfjq",
+      "published": "2026-10-19T12:30:12Z",
+      "updated": "2026-10-30T19:50:30Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<=2.1.0"
+        }
+      ],
+      "id": "GHSA-hvq7-hq9r-8gjr",
+      "published": "2026-07-06T09:50:44Z",
+      "updated": "2026-07-06T09:50:45Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<= v3.3.6"
+        }
+      ],
+      "id": "GHSA-j722-3hvf-c9vr",
+      "published": "2026-11-10T18:45:30Z",
+      "updated": "2026-11-10T19:27:18Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<= v3.3.6"
+        }
+      ],
+      "id": "GHSA-jrj8-j4f9-9v85",
+      "published": "2026-11-10T18:45:32Z",
+      "updated": "2026-11-10T18:45:32Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": ">2.6.2"
+        }
+      ],
+      "id": "GHSA-jrp5-g662-hq92",
+      "published": "2026-07-06T09:50:43Z",
+      "updated": "2026-07-06T09:50:43Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<= v3.3.6"
+        }
+      ],
+      "id": "GHSA-p632-vh57-j6x4",
+      "published": "2026-11-10T18:45:03Z",
+      "updated": "2026-11-10T18:45:03Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "v3.2.2"
+        }
+      ],
+      "id": "GHSA-q89f-h332-8q2h",
+      "published": "2026-09-28T16:58:52Z",
+      "updated": "2026-10-05T23:06:44Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<= v3.3.6"
+        }
+      ],
+      "id": "GHSA-qcp2-7vph-gq64",
+      "published": "2026-11-10T18:44:58Z",
+      "updated": "2026-11-10T18:44:58Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<= 2.7.5, and current main e2de8c7c536cac5a673a3aa60cc998815b62d247 after PR #28706"
+        }
+      ],
+      "id": "GHSA-qp2h-w794-2vhf",
+      "published": "2026-07-06T09:50:45Z",
+      "updated": "2026-07-06T09:50:45Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<= v3.3.6"
+        }
+      ],
+      "id": "GHSA-rq4j-mp2m-85qp",
+      "published": "2026-11-10T18:45:29Z",
+      "updated": "2026-11-10T18:45:29Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<= v3.3.6"
+        }
+      ],
+      "id": "GHSA-v7v2-63g5-gwf7",
+      "published": "2026-11-10T18:45:02Z",
+      "updated": "2026-11-10T18:45:02Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<= v3.3.6"
+        }
+      ],
+      "id": "GHSA-v94m-9pp2-pm59",
+      "published": "2026-11-10T18:45:31Z",
+      "updated": "2026-11-10T18:45:31Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<= v3.3.6"
+        }
+      ],
+      "id": "GHSA-wjrq-m9hw-r4vq",
+      "published": "2026-11-10T18:45:25Z",
+      "updated": "2026-11-10T18:45:25Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<= v3.3.6"
+        }
+      ],
+      "id": "GHSA-wp5v-5wj6-j2fh",
+      "published": "2026-11-10T18:45:26Z",
+      "updated": "2026-11-10T18:45:26Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<= v3.3.6"
+        }
+      ],
+      "id": "GHSA-wwfq-95jq-3m3c",
+      "published": "2026-11-10T18:45:28Z",
+      "updated": "2026-11-10T18:45:28Z"
+    },
+    {
+      "affected": [
+        {
+          "patched": null,
+          "range": "<= v3.3.6"
+        }
+      ],
+      "id": "GHSA-xm8q-2hq2-gpxg",
+      "published": "2026-11-10T18:45:01Z",
+      "updated": "2026-11-10T18:45:01Z"
+    }
+  ],
+  "compose_sha256": "1455e3f474687cb96ecb2eab23a0a7268ac5515b094022c66f3902ceb7f0a564",
+  "tag": "v3.4.2"
+}

@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Actual v3.4.2 API contract; synthetic disposable localhost server only."""
+import http.client
+import json
+import os
+import secrets
+import struct
+import sys
+import time
+import uuid
+import zlib
+
+HOST, PORT = "127.0.0.1", 18283
+PERMISSIONS = ["album.read", "asset.read", "asset.view", "person.read"]
+MAX_BODY = 8 * 1024 * 1024
+
+
+class ContractError(Exception):
+    pass
+
+
+def require(condition, label):
+    if not condition:
+        raise ContractError(label)
+
+
+def request(method, path, *, token=None, key=None, data=None, multipart=None):
+    # No URL input, proxy environment, cookies, redirect following or output
+    # of headers, credentials, response bodies, or server error messages.
+    require(path.startswith("/") and not path.startswith("//") and
+            "\r" not in path and "\n" not in path, "invalid route")
+    require(not (token and key), "ambiguous authentication")
+    headers = {"Accept": "application/json, image/*"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    if key:
+        headers["x-api-key"] = key
+    body = None
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+        body = json.dumps(data).encode()
+    if multipart:
+        require(data is None, "ambiguous body")
+        body, headers["Content-Type"] = multipart
+    connection = http.client.HTTPConnection(HOST, PORT, timeout=15)
+    try:
+        connection.request(method, "/api" + path, body=body, headers=headers)
+        response = connection.getresponse()
+        payload = response.read(MAX_BODY + 1)
+        require(len(payload) <= MAX_BODY, "response exceeded size limit")
+        require(not 300 <= response.status < 400, "unexpected HTTP redirect")
+        return response.status, response.getheader("Content-Type", ""), payload
+    finally:
+        connection.close()
+
+
+def json_call(method, path, *, expected=200, **kwargs):
+    status, _, body = request(method, path, **kwargs)
+    require(status == expected, "unexpected HTTP status " + str(status))
+    return json.loads(body)
+
+
+def denied(method, path, *, statuses=(401, 403), **kwargs):
+    status, _, _ = request(method, path, **kwargs)
+    require(status in statuses, "expected authorization rejection; got " + str(status))
+
+
+def valid_id(value):
+    require(isinstance(value, str) and str(uuid.UUID(value)) == value, "invalid fixture ID")
+    return value
+
+
+def png(seed):
+    # Distinct original synthetic 96x64 RGB images, no external file inputs.
+    w, h = 96, 64
+    pixels = b"".join(b"\0" + bytes((x * 3 + y * 5 + seed * 31 + c * 71) % 256
+                       for x in range(w) for c in range(3)) for y in range(h))
+    def chunk(name, data):
+        return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w,h,8,2,0,0,0)) + chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b"")
+
+
+def fixture_upload(seed, visibility="timeline", favorite=False):
+    boundary = "immichfixture" + secrets.token_hex(16)
+    date = f"2025-01-{seed:02d}T12:00:00.000Z"
+    fields = {"fileCreatedAt": date, "fileModifiedAt": date,
+              "visibility": visibility, "isFavorite": str(favorite).lower()}
+    parts = []
+    for name,value in fields.items():
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
+    parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="assetData"; filename="synthetic-{seed}.png"\r\nContent-Type: image/png\r\n\r\n'.encode() + png(seed) + b"\r\n")
+    parts.append(f"--{boundary}--\r\n".encode())
+    return b"".join(parts), "multipart/form-data; boundary=" + boundary
+
+
+def ready():
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline:
+        try:
+            status, _, body = request("GET", "/server/version")
+        except (OSError, http.client.HTTPException):
+            time.sleep(3)
+            continue
+        if status != 200:
+            time.sleep(3)
+            continue
+        version = json.loads(body)
+        require(tuple(version.get(k) for k in ("major","minor","patch")) == (3,4,2),
+                "server version mismatch")
+        return
+    raise ContractError("server readiness timeout")
+
+
+def login(email, password, admin):
+    result = json_call("POST", "/auth/login", expected=201, data={"email":email,"password":password})
+    require(result["isAdmin"] is admin and isinstance(result["accessToken"], str) and result["accessToken"], "unexpected login identity")
+    return result["accessToken"]
+
+
+def create_key(token, permissions):
+    result = json_call("POST", "/api-keys", expected=201, token=token,
+                       data={"name":"Synthetic contract key","permissions":permissions})
+    require(set(result["permissions"]) == set(permissions), "API key scopes differ")
+    require(isinstance(result["secret"], str) and result["secret"], "missing key secret")
+    return valid_id(result["id"]), result["secret"]
+
+
+def search(key, filters, expected_ids, *, media_type="IMAGE", size=2):
+    # Same modern filter/order fields as the app; smaller page size forces a
+    # real cursor traversal with just a handful of generated photos.
+    body = {"filter":{"type":{"eq":media_type}, **filters},
+            "orderBy":{"field":"fileCreatedAt","direction":"desc"}, "size":size}
+    seen, cursors = [], set()
+    for _ in range(10):
+        page = json_call("POST", "/search/metadata", key=key, data=body)["assets"]
+        items = page["items"]
+        require(isinstance(items,list) and len(items)<=size,"unexpected page size")
+        for item in items:
+            require(item["type"]==media_type and item["isTrashed"] is False, "invalid asset type or trash state")
+            visibility = filters["visibility"]
+            require(item["visibility"] in visibility.get("in",[visibility.get("eq")]), "unexpected asset visibility")
+            if "isFavorite" in filters:
+                require(item["isFavorite"] is True,"unexpected favorite state")
+            asset = valid_id(item["id"])
+            require(asset not in seen,"duplicate cursor asset")
+            seen.append(asset)
+        cursor = page["nextCursor"]
+        if cursor is None:
+            require(seen == expected_ids,"unexpected search identities or order")
+            if len(expected_ids)>size:
+                require(bool(cursors),"missing cursor traversal")
+            return
+        require(isinstance(cursor,str) and 0<len(cursor)<=4096 and
+                all(33<=ord(c)<=126 for c in cursor) and cursor not in cursors and items,
+                "invalid or repeated cursor")
+        cursors.add(cursor)
+        body["cursor"] = cursor
+    raise ContractError("cursor traversal limit")
+
+
+def image_ready(key, asset, size):
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
+        status, content_type, body = request("GET", f"/assets/{asset}/thumbnail?size={size}", key=key)
+        if status == 200:
+            require(content_type.startswith("image/") and
+                    (body.startswith(b"\xff\xd8\xff") or body.startswith(b"\x89PNG\r\n\x1a\n") or
+                     (body.startswith(b"RIFF") and body[8:12]==b"WEBP")), "unexpected image response")
+            return
+        require(status in (404, 500, 503), "unexpected image status " + str(status))
+        time.sleep(2)
+    raise ContractError("generated image readiness timeout")
+
+
+def run():
+    ready()
+    print("PASS exact server version 3.4.2",flush=True)
+    admin_password, user_password = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+    json_call("POST", "/auth/admin-sign-up", expected=201,
+              data={"name":"Fixture administrator","email":"admin@example.invalid","password":admin_password})
+    admin = login("admin@example.invalid", admin_password, True)
+    user = json_call("POST", "/admin/users", expected=201, token=admin,
+              data={"name":"Fixture viewer","email":"viewer@example.invalid","password":user_password,
+                    "isAdmin":False,"notify":False,"shouldChangePassword":False})
+    require(user["isAdmin"] is False,"fixture viewer unexpectedly admin")
+    token = login("viewer@example.invalid", user_password, False)
+    print("PASS disposable non-admin account",flush=True)
+    photos = []
+    for seed, visibility, favorite in [(1,"timeline",True),(2,"timeline",False),(3,"timeline",True),
+                                       (4,"archive",False),(5,"hidden",False)]:
+        result = json_call("POST","/assets",expected=201,token=token,
+                           multipart=fixture_upload(seed,visibility,favorite))
+        photos.append(valid_id(result["id"]))
+    # Album includes archived asset; hidden asset must never appear in app-shaped search.
+    album = json_call("POST","/albums",expected=201,token=token,
+                      data={"albumName":"Synthetic album","assetIds":photos[:4]})
+    album_id = valid_id(album["id"])
+    key_id, key = create_key(token,PERMISSIONS)
+    limited_id, limited = create_key(token,["album.read"])
+    require(key!=limited,"key collision")
+    print("PASS synthetic fixtures and exact scoped keys",flush=True)
+    albums = json_call("GET","/albums",key=key)
+    require(len(albums)==1 and albums[0]["id"]==album_id,"unexpected albums")
+    detail = json_call("GET","/albums/"+album_id,key=key)
+    require(detail["id"]==album_id and detail["assetCount"]==4,"unexpected album detail")
+    timeline = {"visibility":{"eq":"timeline"}}
+    search(key,timeline,list(reversed(photos[:3])))
+    search(key,{**timeline,"isFavorite":{"eq":True}},[photos[2],photos[0]])
+    search(key,{"visibility":{"in":["timeline","archive"]},"albumIds":{"any":[album_id]}},
+           list(reversed(photos[:4])))
+    search(key,timeline,[],media_type="VIDEO",size=12)
+    people = json_call("GET","/people",key=key)
+    require(isinstance(people["people"],list) and people["people"]==[],"unexpected people fixture")
+    print("PASS album, timeline cursor, favorite, visibility, empty video and people reads",flush=True)
+    image_ready(key,photos[0],"thumbnail")
+    image_ready(key,photos[0],"preview")
+    print("PASS generated thumbnail and preview",flush=True)
+    denied("GET","/albums")
+    denied("GET","/albums",key=secrets.token_urlsafe(32))
+    denied("POST","/search/metadata",key=limited,
+           data={"filter":{"type":{"eq":"IMAGE"},**timeline},"size":2})
+    denied("GET",f"/assets/{photos[0]}/thumbnail?size=thumbnail",key=limited)
+    denied("GET","/people",key=limited)
+    denied("GET","/admin/users",key=key)
+    denied("GET",f"/assets/{photos[0]}/original",key=key)
+    # Attempt only a harmless change to a known synthetic asset, expected denied.
+    denied("PUT","/assets/"+photos[0],key=key,data={"isFavorite":False})
+    for target in (key_id,limited_id):
+        status,_,_=request("DELETE","/api-keys/"+target,token=token)
+        require(status==204,"key revocation failed")
+    denied("GET","/albums",key=key)
+    denied("GET","/albums",key=limited)
+    print("PASS missing permissions, wrong key, write/admin rejection and revocation",flush=True)
+
+
+def admitted():
+    return (os.environ.get("GITHUB_ACTIONS")=="true" and
+            os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted" and
+            os.environ.get("GITHUB_EVENT_NAME")=="workflow_dispatch" and
+            os.environ.get("GITHUB_REPOSITORY")=="Manantra/Immich-Vega-TV" and
+            os.environ.get("GITHUB_REF")=="refs/heads/feature/immich-photo-mvp" and
+            os.environ.get("IMMICH_HOSTED_CONTRACT_APPROVED")=="1")
+
+
+if __name__=="__main__":
+    if not admitted():
+        sys.exit("Refusing non-disposable contract execution.")
+    try:
+        run()
+    except ContractError as error:
+        sys.exit("FAIL: "+str(error))
+    except Exception as error:
+        # Never include arbitrary server responses or exception repr/tracebacks.
+        sys.exit("FAIL unexpected contract error: "+type(error).__name__)

@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+import contextlib
+import copy
+import http.client
+import json
+import os
+from pathlib import Path
+import struct
+import tempfile
+import sys
+import unittest
+from unittest.mock import patch, Mock
+import uuid
+import zlib
+
+ROOT=Path(__file__).resolve().parent
+sys.path.insert(0,str(ROOT/"immich-hosted"))
+import contract as c
+import review_upstream as upstream
+import validate_config as cfg
+
+
+class ContractTests(unittest.TestCase):
+    def test_synthetic_png_and_multipart(self):
+        images=[c.png(n) for n in range(1,6)]
+        self.assertEqual(len(set(images)),5)
+        for image in images:
+            self.assertEqual(image[:8],b"\x89PNG\r\n\x1a\n")
+            self.assertEqual(struct.unpack(">II",image[16:24]),(96,64))
+            size=struct.unpack(">I",image[33:37])[0]
+            self.assertEqual(image[37:41],b"IDAT")
+            self.assertEqual(len(zlib.decompress(image[41:41+size])),64*(1+96*3))
+        body,kind=c.fixture_upload(1,"archive",True)
+        self.assertIn(b'name="visibility"\r\n\r\narchive',body)
+        self.assertIn(b'name="isFavorite"\r\n\r\ntrue',body)
+        self.assertIn(images[0],body)
+        self.assertTrue(body.endswith(("--"+kind.split("boundary=")[1]+"--\r\n").encode()))
+
+    def test_fixed_http_target_and_no_redirect(self):
+        connection=Mock()
+        response=connection.getresponse.return_value
+        response.read.return_value=b'{}'
+        response.getheader.return_value="application/json"
+        response.status=302
+        with patch.object(http.client,"HTTPConnection",return_value=connection) as opener:
+            with self.assertRaises(c.ContractError):
+                c.request("GET","/albums",key="dummy")
+            opener.assert_called_once_with("127.0.0.1",18283,timeout=15)
+            self.assertEqual(connection.request.call_args.args,("GET","/api/albums"))
+            self.assertEqual(connection.request.call_args.kwargs["headers"]["x-api-key"],"dummy")
+            self.assertEqual(connection.request.call_count,1)
+            connection.close.assert_called_once()
+            with self.assertRaises(c.ContractError): c.request("GET","//foreign.invalid")
+            with self.assertRaises(c.ContractError): c.request("GET","/albums",token="a",key="b")
+        self.assertEqual(connection.request.call_count,1)
+
+    def test_auth_failure_and_secret_free_error(self):
+        with patch.object(c,"request",return_value=(403,"application/json",b"do-not-log")):
+            c.denied("GET","/albums")
+            with self.assertRaisesRegex(c.ContractError,"unexpected HTTP status 403"):
+                c.json_call("GET","/albums")
+        with patch.object(c,"request",return_value=(200,"application/json",b"do-not-log")):
+            with self.assertRaisesRegex(c.ContractError,"expected authorization rejection"):
+                c.denied("GET","/albums")
+
+    def test_cursor_order_and_fail_closed(self):
+        ids=[str(uuid.uuid4()) for _ in range(3)]
+        def item(i):return {"id":ids[i],"visibility":"timeline","type":"IMAGE","isTrashed":False}
+        def page(items,cursor):return {"assets":{"items":items,"nextCursor":cursor}}
+        valid=[page([item(0),item(1)],"abc"),page([item(2)],None)]
+        observed=[]
+        def answer(method,path,**kwargs):
+            observed.append(copy.deepcopy(kwargs["data"]))
+            return valid[len(observed)-1]
+        filters={"visibility":{"eq":"timeline"}}
+        with patch.object(c,"json_call",side_effect=answer):
+            c.search("dummy",filters,ids)
+        self.assertNotIn("cursor",observed[0])
+        self.assertEqual(observed[1]["cursor"],"abc")
+        self.assertEqual(observed[1]["orderBy"],{"field":"fileCreatedAt","direction":"desc"})
+        bad=copy.deepcopy(valid)
+        bad[1]["assets"]["items"][0]["visibility"]="hidden"
+        for pages in (bad,[valid[0],page([item(0)],None)], [valid[0],page([item(2)],"abc")]):
+            with patch.object(c,"json_call",side_effect=pages):
+                with self.assertRaises(c.ContractError):
+                    c.search("dummy",filters,ids)
+
+    def test_guard_requires_hosted_dispatch(self):
+        env={"GITHUB_ACTIONS":"true","RUNNER_ENVIRONMENT":"github-hosted",
+             "GITHUB_EVENT_NAME":"workflow_dispatch","GITHUB_REPOSITORY":"Manantra/Immich-Vega-TV",
+             "GITHUB_REF":"refs/heads/feature/immich-photo-mvp","IMMICH_HOSTED_CONTRACT_APPROVED":"1"}
+        with patch.dict(os.environ,env,clear=True):self.assertTrue(c.admitted())
+        for field in env:
+            with patch.dict(os.environ,{k:v for k,v in env.items() if k!=field},clear=True):
+                self.assertFalse(c.admitted())
+
+    def test_rendered_configuration_rejects_exposure_and_mounts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory=Path(tmp)
+            (directory/"immich.json").write_text('{"machineLearning":{"enabled":false}}')
+            (directory/".env").write_text("DB_PASSWORD=synthetic-test-only\n")
+            project="immich-contract-unit"
+            conf={"name":project,"networks":{"default":{"name":project+"_default"}},
+                  "volumes":{n:{"name":project+"_"+n} for n in ("fixture-library","fixture-postgres")},
+                  "services":{}}
+            for name,image in cfg.IMAGES.items():
+                ram=268435456 if name=="redis" else 2147483648
+                conf["services"][name]={"image":image,"platform":"linux/amd64","restart":"no",
+                    "mem_limit":ram,"memswap_limit":ram,
+                    "cpus":{"immich-server":2,"redis":.5,"database":1.5}[name],
+                    "networks":{"default":None}}
+            server=conf["services"]["immich-server"]
+            server["ports"]=[{"host_ip":"127.0.0.1","published":"18283","target":2283,"protocol":"tcp"}]
+            server["environment"]={"IMMICH_CONFIG_FILE":"/config/immich.json",
+                 "DB_PASSWORD":"synthetic-test-only","DB_USERNAME":"fixture","DB_DATABASE_NAME":"fixture",
+                 "DB_HOSTNAME":"database","REDIS_HOSTNAME":"redis","IMMICH_VERSION":"v3.4.2"}
+            server["volumes"]=[{"type":"volume","source":"fixture-library","target":"/data"},
+                {"type":"bind","source":str(directory/"immich.json"),"target":"/config/immich.json","read_only":True}]
+            db=conf["services"]["database"]
+            db["volumes"]=[{"type":"volume","source":"fixture-postgres","target":"/var/lib/postgresql/data"}]
+            db["environment"]={"POSTGRES_PASSWORD":"synthetic-test-only","POSTGRES_USER":"fixture","POSTGRES_DB":"fixture"}
+            cfg.validate(conf,project,tmp)
+            def reject(change):
+                bad=copy.deepcopy(conf)
+                change(bad)
+                with self.assertRaises((AssertionError,KeyError,ValueError)):
+                    cfg.validate(bad,project,tmp)
+            reject(lambda x:x["services"]["immich-server"]["ports"][0].update(host_ip="0.0.0.0"))
+            reject(lambda x:x["services"]["immich-server"]["volumes"][1].update(source="/"))
+            reject(lambda x:x["services"]["immich-server"].update(privileged=True))
+            reject(lambda x:x["services"]["database"].update(image="postgres:latest"))
+            reject(lambda x:x["services"]["database"].update(cpus=8))
+            reject(lambda x:x["volumes"]["fixture-library"].update(external=True))
+            reject(lambda x:x["volumes"]["fixture-library"].update(name="other-project"))
+            reject(lambda x:x["services"]["immich-server"]["environment"].update(DB_HOSTNAME="foreign"))
+            reject(lambda x:x["services"]["database"]["environment"].update(POSTGRES_PASSWORD="foreign"))
+            reject(lambda x:x["services"].update(unexpected={}))
+            reject(lambda x:x["networks"]["default"].update(external=True))
+
+    def test_upstream_review_drift(self):
+        review={"tag":"v3.4.2","compose_sha256":"a"*64,"advisories":[]}
+        release={"tag_name":"v3.4.2","draft":False,"prerelease":False,
+                 "assets":[{"name":"docker-compose.yml","digest":"sha256:"+"a"*64}]}
+        upstream.check(review,release,[])
+        changed=copy.deepcopy(release)
+        changed["tag_name"]="v3.4.3"
+        with self.assertRaises(ValueError):upstream.check(review,changed,[])
+        changed=copy.deepcopy(release)
+        changed["assets"][0]["digest"]="sha256:"+"b"*64
+        with self.assertRaises(ValueError):upstream.check(review,changed,[])
+        with self.assertRaises(ValueError):
+            upstream.check(review,release,[{"ghsa_id":"synthetic","published_at":None,"updated_at":None,"vulnerabilities":[]}])
+
+if __name__=="__main__":
+    unittest.main()

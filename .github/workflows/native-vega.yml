@@ -1,6 +1,11 @@
 name: Experimental native Vega build
 on:
   workflow_dispatch:
+    inputs:
+      immich_contract:
+        description: Run isolated real Immich API contract instead of package build
+        type: boolean
+        default: false
   push:
     branches:
       - feature/immich-photo-mvp
@@ -11,10 +16,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: native-vega-${{ github.ref }}
+  group: native-vega-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.immich_contract == true && 'contract' || 'packages' }}
   cancel-in-progress: true
 jobs:
   native:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.immich_contract != true }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -65,3 +71,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           include-hidden-files: true
+  immich-contract:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.immich_contract == true && github.ref == 'refs/heads/feature/immich-photo-mvp' }}
+    uses: ./.github/workflows/immich-hosted-contract.yml

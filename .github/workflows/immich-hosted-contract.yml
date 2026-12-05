@@ -1,0 +1,18 @@
+name: Isolated Immich API contract (reusable)
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  contract:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.immich_contract == 'true' && github.ref == 'refs/heads/feature/immich-photo-mvp' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      IMMICH_HOSTED_CONTRACT_APPROVED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run disposable real-server contract
+        run: bash scripts/run-immich-hosted-contract.sh

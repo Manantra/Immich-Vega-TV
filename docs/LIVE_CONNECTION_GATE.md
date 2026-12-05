@@ -340,3 +340,94 @@ and the isolated Immich test project still had no containers.
 No full release build, new package, installation, emulator
 input, actual server test or production gate change.
 Runtime focus behavior on this edge case remains unverified.
+
+## Hosted actual-server contract preparation (2026-12-05)
+
+The user approved preparation of a disposable hosted test
+environment instead of loading the shared Mac Docker engine.
+The official release API again reported v3.4.2 (2026-11-18).
+The official Compose release asset SHA256 is
+1455e3f474687cb96ecb2eab23a0a7268ac5515b094022c66f3902ceb7f0a564.
+The reviewed public advisory metadata contains 36 entries,
+with no changes in the repeat verification. This is a pinned
+review, not a complete vulnerability scan or a guarantee of
+security. The server image index is now digest-pinned in
+addition to the original database and Valkey image indexes.
+Registry metadata confirms linux/amd64 for all three.
+No images were pulled or containers started locally.
+
+The isolated test job lives in
+.github/workflows/immich-hosted-contract.yml and is called
+only from the existing registered native-vega.yml workflow
+via its explicit boolean immich_contract dispatch input.
+Default false preserves the package-build route. Push and PR
+events cannot select the actual-server job. A new standalone
+workflow_dispatch file would require registration on the
+default branch per GitHub documentation; main is untouched.
+See https://docs.github.com/actions/how-tos/manage-workflow-runs/manually-run-a-workflow .
+The actual dispatch against the feature branch with this
+new input remains unverified. If GitHub refuses, stop rather
+than merging or changing the default branch without approval.
+Pushing the native workflow change also triggers its normal
+package build and Core API tests, not the server job.
+
+After explicit push and execution approval, the intended
+manual command is:
+
+    gh workflow run native-vega.yml --repo Manantra/Immich-Vega-TV --ref feature/immich-photo-mvp -f immich_contract=true
+
+The hosted runner requires the exact repository and branch,
+workflow_dispatch, GitHub-hosted Linux x86_64, explicit job
+opt-in, local default Docker socket, an empty Docker daemon,
+at least 7 GiB Docker RAM, 6 GiB host MemAvailable, two
+logical CPUs and 12 GiB free disk. It checks project names
+and labels, fixed loopback port availability, exact rendered
+Compose structure, mounts, images, environment and limits
+before pulling. These accidental-use guards are not an
+adversarial-runner security boundary. The 25-minute hosted job
+has bounded pulls, startup, test and project-scoped cleanup.
+A random disposable DB secret is in a private temporary
+directory, never printed. Synthetic media and keys are
+in memory only; no server logs or artifacts are uploaded.
+The server uses a local plain HTTP loopback endpoint for
+the API contract only; this deliberately does not test the
+Vega TLS path. No TLS exceptions or public trust-store
+changes in the app. No production credentials or photos.
+
+The contract script checks the exact server version, creates
+a disposable admin for account bootstrap and a separate
+non-admin user, creates five synthetic PNGs (three timeline,
+one archived, one hidden), an album and two scoped keys.
+It exercises album listing/detail, modern cursor traversal
+with exact identities/order, favorites, visibility, empty
+video/people responses, generated thumbnail and preview.
+It checks missing/wrong/revoked key, missing read scopes,
+admin, update and original-download denials; the sole
+attempted mutation with the read-only key targets a
+synthetic asset. Positive setup uses only fixture account
+session credentials. Finally it revokes the two keys and
+removes only the disposable project and its volumes.
+
+Not covered: real person thumbnail/face and video fixtures,
+locked assets, actual Vega transport/decoder behavior, v2
+server compatibility, sustained memory/privacy, physical
+hardware, final licensing or Appstore approval. The first
+real server run may expose differences from the documented
+API or image generation behavior. No runtime pass is claimed.
+
+Local checks: seven offline Python regression tests passed
+(including fixed target/redirect rejection, cursor guards,
+authorization failures, upstream drift and modified Compose
+rejections). Shell/Python/YAML syntax and actual Docker
+Compose config rendering passed; local invocation guards
+refused execution before deployment. Tests are registered
+in Core API CI. The initial local Python HTTPS trust backend
+could not verify api.github.com; the public metadata checker
+now uses platform curl with normal HTTPS verification, no
+curlrc, proxy or redirect following. Repeat metadata check
+passed on the Mac; no CA/trust changes. The workflow fails
+closed on release or advisory drift, metadata errors, or
+unexpected pagination. Mac memory pressure remains level 2.
+No server started or workflow dispatched; no app source
+or live-login gate modified. Explicit approval required
+before push and separate actual hosted execution.

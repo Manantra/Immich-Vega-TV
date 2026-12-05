@@ -1067,3 +1067,49 @@ will prove only synthetic native ownership/filesystem behavior on
 VVD, not private renderer eviction, real HTTPS or physical hardware.
 No production code, gate, trust policy or live-login state changed.
 Push and new diagnostic installation require approval.
+
+## Offline account fixture on VVD passed; cleanup incident (2026-12-05)
+
+Commit 7c1be5b pushed and both Core API runs (47549825033,
+47549822061) passed. Initial native build failed: c-ares generated
+CMakeSystem.cmake identified Darwin despite Linux input; OpenSSL
+make reported missing .d.tmp. Preserved failed diagnostic build and
+user presets. Fresh official aarch64 Release build, with
+CMAKE_BUILD_PARALLEL_LEVEL=1 and explicit architecture CMake flags,
+completed OpenSSL, c-ares, curl and module link/package. New c-ares
+CMakeSystem.cmake identified Linux and cross-compiling TRUE. Exact
+root cause of earlier inconsistent state remains unknown.
+
+Fresh SDK consumer com.manantra.immichvegatv.accountfixture used
+local module tarball 0.0.24, removed explicit network manager want,
+passed TypeScript and ARM64 release build. Official VPT validate:
+zero manifest errors and ABI passed, default icon info only.
+Unpacked identity and component verified, one expected native
+library, no certificate/key fixtures. VPKG SHA-256:
+31faf4b99c75801f57dd503b76b5a80b4da23ed20f734b06eface6b044dfe96b.
+Verified simulated ARM64 Vega TV emulator-5554, main app installed,
+diagnostic identity absent before install. Installed and launched
+only the diagnostic; visible PID 445735, scoped log recorded START
+and exact PASS distinct keys; old worker joined; stale tokens refused;
+private files removed. Same process remained visible. No fixture server
+or port forwarding started. Log .vega-local/account-fixture-device.log.
+This verifies the offline synthetic C++ ownership/filesystem fixture
+on VVD, not real HTTPS, real image decoding, renderer cache eviction,
+physical hardware or production login.
+
+CLEANUP INCIDENT: SDK device terminate-app and uninstall-app with
+full component com.manantra.immichvegatv.accountfixture.main resolved
+instead to package com.manantra.immichvegatv, as shown by command output.
+Post-check failed: the main app was absent and the diagnostic remained.
+No further device modifications attempted. Possible loss of local main
+app preferences/data; cannot establish whether they were removed.
+Candidate main restore artifact .vega-local/ImmichVegaTV/build/
+aarch64-release/immichvegatv_aarch64.vpkg SHA-256
+9e568745700ab302aaa01bbe0e83df2ccaf74c7782523565ab4669a5c1e810c3
+passed existing verified_main_restore.verify_restore (ABI, identity,
+transport library and CA digest). It is not proof of the exact prior
+installed binary or restoration of preferences. Obtain explicit
+approval before reinstall. Do not retry the same cleanup command.
+Investigate documented exact package removal and avoid shared prefix
+for future diagnostics. Production sources, trust and login gate
+unchanged. No push of this documentation yet.

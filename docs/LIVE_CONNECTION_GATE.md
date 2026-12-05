@@ -431,3 +431,69 @@ unexpected pagination. Mac memory pressure remains level 2.
 No server started or workflow dispatched; no app source
 or live-login gate modified. Explicit approval required
 before push and separate actual hosted execution.
+
+## First hosted real-server contract passed (2026-12-05)
+
+Manual workflow 47508635812 at 000461d93904f2052c38bd69ce2964b1b7204cff
+succeeded on the first attempt. The new dispatch input routed
+only to the reusable contract job; the native package job was
+skipped as intended. Separate normal push build 47508635709 and
+Core API runs 47508635668 (push) and 47508638751 (PR) also passed.
+
+The actual hosted job ran from 10:17:57 to 10:19:02 UTC (65s).
+Its downloaded full log records explicit PASS markers for:
+- isolated Compose configuration and unchanged upstream review;
+- actual v3.4.2 server version and disposable non-admin account;
+- five synthetic image fixtures, album and exactly scoped keys;
+- album list/detail, real cursor traversal, favorite and visibility
+  filtering, empty video and people responses;
+- generated thumbnail and preview;
+- missing permissions, wrong key, update/admin/original download
+  denials and revocation, then project-scoped cleanup.
+
+The original log is retained locally at
+.vega-local/ci-000461d-contract-review/full.log.
+Success establishes the reviewed server-side contract at this
+version, not a direct Vega connection or rendering result.
+No local container or real private server was involved.
+
+The tagged v3.4.2 person DTO and service source were checked
+because hasNextPage is optional in the OpenAPI schema.
+PeopleResponseSchema defines this optional boolean and
+PersonService.getAll explicitly returns the repository's
+hasNextPage together with people, total and hidden. There is
+no demonstrated client defect here; retain fail-closed decoding.
+
+## Actual app-client integration follow-up (prepared, not run)
+
+Extend the approved hosted fixture rather than opening live login.
+tests/immich-hosted/client-contract.ts imports the unchanged
+src/immich/client.ts directly under Node 24 (same transform-types
+mechanism as Core API CI). Its test-only adapter maps the exact
+logical HTTPS .invalid origin to the fixed isolated loopback
+HTTP endpoint using node:http. It checks read route, method,
+headers, search envelope and exact fixture key; does not follow
+redirects, use cookies, or expose original/private video routes.
+Responses are bounded to 8 MiB and abort/timeout guarded.
+This is not TLS and is not included in production src or the
+Vega package. It does not modify normalizeServer or native trust.
+The Python harness pipes ephemeral keys and fixture IDs to the
+child stdin only. It suppresses raw child stdout/stderr and
+reports only fixed known stages. Check the actual client for
+version, album metadata, exact timeline/favorites/album photos,
+empty people/video, thumbnail/preview data URIs, quality choice,
+wrong/limited/revoked key errors. The limited client negotiates
+the real server version before the search rejection. The fixture
+contains only five images, so the app's normal 50-photo page does
+not traverse a second page; the Python server contract does test
+actual cursor traversal using a size of two. Real-client
+multi-page traversal, nonempty person and video fixtures and
+Vega native transport are future independent checks.
+
+Four new transport unit tests, eight Python tests (including
+private stdin and sanitized child failure handling), all local
+236 TypeScript tests, and local direct client admission refusal
+passed. Actual hosted follow-up is not yet executed. Node 24
+setup is added to the reusable job only. No app source or gate
+changes, no local install or server startup. A new push and
+manual execution require explicit approval.

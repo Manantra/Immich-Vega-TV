@@ -6,6 +6,8 @@ import json
 import os
 import secrets
 import struct
+import subprocess
+from pathlib import Path
 import sys
 import time
 import uuid
@@ -173,6 +175,26 @@ def image_ready(key, asset, size):
     raise ContractError("generated image readiness timeout")
 
 
+def client_contract(key, limited, wrong, album, photos, phase):
+    # Credentials travel only through a private stdin pipe, never argv,
+    # environment, files or raw child output. Report only fixed stage names.
+    result = subprocess.run(
+        ["node", "--experimental-transform-types",
+         str(Path(__file__).with_name("client-contract.ts"))],
+        input=json.dumps({"key":key,"limited":limited,"wrong":wrong,
+                          "album":album,"photos":photos,"phase":phase}),
+        capture_output=True,text=True,timeout=90,check=False)
+    marker = "PASS client " + ("active contract" if phase == "active" else "revoked key")
+    if result.returncode != 0 or result.stdout.strip() != marker:
+        stages = ("admission","fixture-input","version","albums","timeline",
+                  "favorites","album-photos","people-video","images",
+                  "permission-errors","revoked")
+        stage = next((name for name in stages
+                      if "FAIL client stage "+name in result.stderr.splitlines()),"unknown")
+        raise ContractError("app client integration failed at "+stage)
+    print(marker,flush=True)
+
+
 def run():
     ready()
     print("PASS exact server version 3.4.2",flush=True)
@@ -216,6 +238,8 @@ def run():
     image_ready(key,photos[0],"thumbnail")
     image_ready(key,photos[0],"preview")
     print("PASS generated thumbnail and preview",flush=True)
+    wrong = secrets.token_urlsafe(32)
+    client_contract(key, limited, wrong, album_id, photos, "active")
     denied("GET","/albums")
     denied("GET","/albums",key=secrets.token_urlsafe(32))
     denied("POST","/search/metadata",key=limited,
@@ -231,6 +255,7 @@ def run():
         require(status==204,"key revocation failed")
     denied("GET","/albums",key=key)
     denied("GET","/albums",key=limited)
+    client_contract(key, limited, wrong, album_id, photos, "revoked")
     print("PASS missing permissions, wrong key, write/admin rejection and revocation",flush=True)
 
 

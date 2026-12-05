@@ -138,6 +138,25 @@ class ContractTests(unittest.TestCase):
             reject(lambda x:x["services"].update(unexpected={}))
             reject(lambda x:x["networks"]["default"].update(external=True))
 
+    def test_client_subprocess_uses_private_stdin_and_fixed_output(self):
+        import subprocess
+        key="dummy-secret-not-in-arguments"
+        photos=[str(uuid.uuid4()) for _ in range(5)]
+        album=str(uuid.uuid4())
+        with patch.object(c.subprocess,"run",return_value=subprocess.CompletedProcess(
+                [],0,"PASS client active contract\n","not-for-output")) as child:
+            c.client_contract(key,"limited","wrong",album,photos,"active")
+            args, kwargs=child.call_args
+            self.assertNotIn(key," ".join(args[0]))
+            self.assertEqual(json.loads(kwargs["input"])["key"],key)
+            self.assertTrue(kwargs["capture_output"])
+            self.assertNotIn("env",kwargs)
+        with patch.object(c.subprocess,"run",return_value=subprocess.CompletedProcess(
+                [],1,key,"FAIL client stage images\n"+key)):
+            with self.assertRaisesRegex(c.ContractError,"app client integration failed at images") as error:
+                c.client_contract(key,"limited","wrong",album,photos,"active")
+            self.assertNotIn(key,str(error.exception))
+
     def test_upstream_review_drift(self):
         review={"tag":"v3.4.2","compose_sha256":"a"*64,"advisories":[]}
         release={"tag_name":"v3.4.2","draft":False,"prerelease":False,

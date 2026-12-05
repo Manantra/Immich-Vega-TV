@@ -1016,3 +1016,25 @@ path uniqueness, private renderer caches or physical hardware.
 All 17 scoped-file tests and all 238 TypeScript host tests passed
 on Node 24.22.1. No production code, login gate, trust policy,
 image quality or device configuration changed.
+
+## Native scoped account replacement regression (2026-12-05)
+
+Both Core API CI runs for ab61b9d (47546485423 and 47546478844)
+completed successfully. Added a C++ host regression to the existing
+scoped-image-session suite using the same actual candidate native
+owner and private filesystem root with two distinct synthetic keys.
+With an old image file retained and another request in flight,
+opening the replacement is rejected until close cancels and joins
+the old worker and removes its file. The old transport deliberately
+returns success after cancellation. Reopening generates a different
+token and admits a reused request ID. Old-token start, take, cancel,
+close, scope switch and release operations cannot affect the new
+session. New path differs from old; file bytes match only the new
+synthetic account. Closing removes the new file. The complete scoped
+native host suite passed locally on macOS, including existing lease,
+budget, crash recovery and cleanup-failure checks. Log:
+.vega-local/native-account-replacement-regression.log.
+This exercises actual candidate C++ ownership and local filesystem
+operations with a synthetic transport, not Vega runtime, HTTPS,
+secure credential storage or native renderer cache eviction.
+No production code or release gate changed. Push requires approval.

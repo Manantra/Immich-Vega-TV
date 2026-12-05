@@ -158,20 +158,25 @@ def video_metadata_ready(key, videos):
 
 def ready():
     deadline = time.monotonic() + 180
+    attempts = 0
+    last = "no response"
     while time.monotonic() < deadline:
+        attempts += 1
         try:
             status, _, body = request("GET", "/server/version")
-        except (OSError, http.client.HTTPException):
-            time.sleep(3)
-            continue
-        if status != 200:
-            time.sleep(3)
-            continue
-        version = json.loads(body)
-        require(tuple(version.get(k) for k in ("major","minor","patch")) == (3,4,2),
-                "server version mismatch")
-        return
-    raise ContractError("server readiness timeout")
+        except OSError:
+            last = "transport error"
+        except http.client.HTTPException:
+            last = "HTTP protocol error"
+        else:
+            if status == 200:
+                version = json.loads(body)
+                require(tuple(version.get(k) for k in ("major","minor","patch")) == (3,4,2),
+                        "server version mismatch")
+                return
+            last = "HTTP "+str(status)
+        time.sleep(3)
+    raise ContractError(f"server readiness timeout (attempts={attempts}, last={last})")
 
 
 def login(email, password, admin):

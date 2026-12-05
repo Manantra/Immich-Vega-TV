@@ -19,6 +19,7 @@ sys.path.insert(0,str(ROOT/"immich-hosted"))
 import contract as c
 import review_upstream as upstream
 import validate_config as cfg
+import startup_diagnostics as diag
 
 
 class ContractTests(unittest.TestCase):
@@ -113,6 +114,33 @@ class ContractTests(unittest.TestCase):
         with patch.object(c,"json_call",return_value={**page,"hasNextPage":True}):
             with self.assertRaisesRegex(c.ContractError,"unexpected people page"):
                 c.check_people("read-key",people,photos)
+
+    def test_scoped_startup_state_diagnostics(self):
+        project="immich-contract-123-1"
+        row={"project":project,"service":"immich-server","status":"exited","oom":True,"exit":137,"health":"none"}
+        with patch.object(diag,"command",side_effect=["a"*12,json.dumps(row),"","b"*12+"\n"+"c"*12]) as call:
+            self.assertEqual(diag.snapshot(project),[
+                "immich-server: state=exited health=none oom=true exit=137",
+                "database: absent","redis: state unavailable"])
+            self.assertEqual(call.call_args_list[0].args,("ps","-aq","--filter","label=com.docker.compose.project="+project,
+                "--filter","label=com.docker.compose.service=immich-server"))
+            self.assertEqual(call.call_args_list[1].args,("inspect","--format",diag.FORMAT,"a"*12))
+        for bad in ({**row,"project":"foreign"},{**row,"status":"private-data"},{**row,"oom":"true"},{**row,"exit":-1}):
+            with patch.object(diag,"command",side_effect=["a"*12,json.dumps(bad),"",""]):
+                self.assertEqual(diag.snapshot(project)[0],"immich-server: state unavailable")
+        with patch.object(diag,"command") as call:
+            with self.assertRaises(ValueError):diag.snapshot("existing-project")
+            call.assert_not_called()
+
+    def test_readiness_diagnostics_stay_bounded_and_secret_free(self):
+        with patch.object(c.time,"monotonic",side_effect=[0,0,3,181]), patch.object(c.time,"sleep"), patch.object(c,"request",side_effect=[OSError("private"),(503,"",b"private")]):
+            with self.assertRaisesRegex(c.ContractError,r"attempts=2, last=HTTP 503") as err:
+                c.ready()
+            self.assertNotIn("private",str(err.exception))
+        with patch.object(c.time,"monotonic",side_effect=[0,0]), patch.object(c,"request",return_value=(200,"",b'{"major":3,"minor":4,"patch":2}')):
+            c.ready()
+        with patch.object(c.time,"monotonic",side_effect=[0,0]), patch.object(c,"request",return_value=(200,"",b'{"major":3,"minor":4,"patch":3}')):
+            with self.assertRaisesRegex(c.ContractError,"server version mismatch"):c.ready()
 
     def test_fixed_http_target_and_no_redirect(self):
         connection=Mock()

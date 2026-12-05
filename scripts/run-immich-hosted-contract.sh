@@ -43,6 +43,10 @@ cleanup() {
   local result=$?
   trap - EXIT
   if [[ "$started" == 1 ]]; then
+    if [[ "$result" != 0 ]]; then
+      echo 'Scoped container state before cleanup:'
+      timeout 30 python3 "$root/tests/immich-hosted/startup_diagnostics.py" "$project" || echo 'Scoped diagnostics unavailable.'
+    fi
     if ! timeout 90 "${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1; then
       echo 'Scoped cleanup failed; disposable runner teardown required.' >&2; result=1
     fi
@@ -52,6 +56,8 @@ cleanup() {
        ! networks="$(docker network ls -q --filter "label=com.docker.compose.project=$project")" ||
        [[ -n "$containers$volumes$networks" ]]; then
       echo 'Scoped cleanup verification failed.' >&2; result=1
+    else
+      echo 'PASS scoped cleanup verification.'
     fi
   fi
   rm -rf -- "$scratch"

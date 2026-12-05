@@ -761,3 +761,37 @@ Actual person creation, visibility semantics and thumbnail
 generation with ML disabled are not yet runtime verified.
 No app/native changes, no local server or system repair.
 Push and manual hosted run require approval.
+
+## Person contract blocked by server readiness (2026-12-05)
+
+Manual run 47513848440 at 8a22f925fc9faa8972043e97dbcb0ede358daf78
+passed FFmpeg preparation, isolated Compose validation, upstream
+review and image pull. The version endpoint did not become ready
+during the existing 180-second polling window. The run failed with
+"server readiness timeout" before any fixture account or person
+creation. Both Core API runs 47513847762 and 47513851235 passed.
+Retained full log: .vega-local/ci-8a22f92-contract-review/full.log.
+No person API defect or server OOM is established by that log.
+No cleanup failure was reported.
+
+Add fixed, bounded diagnostics before scoped cleanup on failure:
+enumerate only containers with the exact admitted project and
+expected service labels, require exactly one valid container ID
+per service, recheck both labels in a formatted inspect result,
+and report only allowlisted state/health, OOM boolean and numeric
+exit code. No raw inspect, logs, environment or credentials.
+Limit each Docker query to four seconds and the diagnostic script
+to 30 seconds; diagnostic failure must not block cleanup.
+Log explicit cleanup verification success. Readiness timeout now
+includes attempt count and the last numeric HTTP status or a
+fixed transport/protocol error category. The polling window,
+container limits, security checks, scopes and startup procedure
+are unchanged. Do not retry startup blindly or increase limits.
+15 local Python tests passed, one real encoder test skipped due
+to the existing local Homebrew FFmpeg issue. Tests cover exact
+project/service scope, missing/ambiguous state, unexpected field
+rejection, readiness reporting and unchanged exact version check.
+Shell syntax and application gate checks passed. Actual hosted
+state diagnostics and person runtime assertions remain unverified.
+No app/native code, local Docker workloads or system settings
+changed. Push and manual run require approval.

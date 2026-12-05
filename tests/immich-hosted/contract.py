@@ -281,20 +281,64 @@ def check_people(key, people, photos):
         image_route_ready(key,"/people/"+person+"/thumbnail")
 
 
-def client_contract(key, limited, wrong, album, photos, phase, videos=None, people=None):
+def isolated_account(admin, key, album, photos, people):
+    # Independent non-admin account, no partner sharing or shared albums.
+    password=secrets.token_urlsafe(32)
+    user=json_call("POST","/admin/users",expected=201,token=admin,
+                   data={"name":"Second fixture viewer","email":"second@example.invalid",
+                         "password":password,"isAdmin":False,"notify":False,"shouldChangePassword":False})
+    require(user["isAdmin"] is False,"second fixture account unexpectedly admin")
+    token=login("second@example.invalid",password,False)
+    photo=valid_id(json_call("POST","/assets",expected=201,token=token,
+                            multipart=fixture_upload(56,favorite=True))["id"])
+    own_album=valid_id(json_call("POST","/albums",expected=201,token=token,
+                                 data={"albumName":"Second synthetic album","assetIds":[photo]})["id"])
+    require(photo not in photos and own_album!=album,"second fixture identity collision")
+    key_id, second=create_key(token,PERMISSIONS)
+    require(second!=key,"second fixture key collision")
+    image_ready(second,photo,"thumbnail")
+    image_ready(second,photo,"preview")
+    albums=json_call("GET","/albums",key=second)
+    require([a["id"] for a in albums]==[own_album],"second account album isolation failed")
+    timeline={"visibility":{"eq":"timeline"}}
+    search(second,timeline,[photo])
+    search(second,{**timeline,"isFavorite":{"eq":True}},[photo])
+    search(second,timeline,[],media_type="VIDEO",size=12)
+    result=json_call("GET","/people?withHidden=false&size=12&page=1",key=second)
+    require(result["people"]==[] and result["hasNextPage"] is False,"second account people isolation failed")
+    for secret, foreign_album, foreign_photo in ((second,album,photos[0]),(key,own_album,photo)):
+        denied("GET","/albums/"+foreign_album,key=secret,statuses=(403,404))
+        for size in ("thumbnail","preview"):
+            denied("GET",f"/assets/{foreign_photo}/thumbnail?size={size}",key=secret,statuses=(403,404))
+    denied("GET","/people/"+people[0]+"/thumbnail",key=second,statuses=(403,404))
+    # No account-A data may appear in the second client's foreign-person search.
+    # Foreign filters may either be explicitly denied or return an empty page.
+    for field,target in (("albumIds",album),("personIds",people[0])):
+        status,_,body=request("POST","/search/metadata",key=second,
+            data={"filter":{"type":{"eq":"IMAGE"},**timeline,field:{"any":[target]}},
+                  "size":50,"orderBy":{"field":"fileCreatedAt","direction":"desc"}})
+        if status==200:
+            assets=json.loads(body)["assets"]
+            require(assets["items"]==[] and assets["nextCursor"] is None,"foreign filter leaked assets")
+        else:
+            require(status in (403,404),"unexpected foreign filter response")
+    return token,key_id,{"key":second,"album":own_album,"photo":photo}
+
+
+def client_contract(key, limited, wrong, album, photos, phase, videos=None, people=None, second=None):
     # Credentials travel only through a private stdin pipe, never argv,
     # environment, files or raw child output. Report only fixed stage names.
     result = subprocess.run(
         ["node", "--experimental-transform-types",
          str(Path(__file__).with_name("client-contract.ts"))],
         input=json.dumps({"key":key,"limited":limited,"wrong":wrong,
-                          "album":album,"photos":photos,"phase":phase,"videos":videos or [],"people":people or []}),
+                          "album":album,"photos":photos,"phase":phase,"videos":videos or [],"people":people or [],"second":second}),
         capture_output=True,text=True,timeout=90,check=False)
     marker = "PASS client " + ("active contract" if phase == "active" else "revoked key")
     if result.returncode != 0 or result.stdout.strip() != marker:
         stages = ("admission","fixture-input","version","albums","timeline",
                   "favorites","album-photos","people-video","person-photos","person-images","video-pages","images",
-                  "permission-errors","revoked")
+                  "permission-errors","account-isolation","revoked")
         stage = next((name for name in stages
                       if "FAIL client stage "+name in result.stderr.splitlines()),"unknown")
         raise ContractError("app client integration failed at "+stage)
@@ -362,7 +406,12 @@ def run():
     image_ready(key,photos[0],"preview")
     print("PASS generated thumbnail and preview",flush=True)
     wrong = secrets.token_urlsafe(32)
-    client_contract(key, limited, wrong, album_id, photos, "active", videos, people)
+    second_token,second_key_id,second=isolated_account(admin,key,album_id,photos,people)
+    print("PASS independent account API isolation",flush=True)
+    client_contract(key, limited, wrong, album_id, photos, "active", videos, people, second)
+    status,_,_=request("DELETE","/api-keys/"+second_key_id,token=second_token)
+    require(status==204,"second key revocation failed")
+    denied("GET","/albums",key=second["key"])
     denied("GET","/albums")
     denied("GET","/albums",key=secrets.token_urlsafe(32))
     denied("POST","/search/metadata",key=limited,

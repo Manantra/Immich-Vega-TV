@@ -115,6 +115,26 @@ class ContractTests(unittest.TestCase):
             with self.assertRaisesRegex(c.ContractError,"unexpected people page"):
                 c.check_people("read-key",people,photos)
 
+    def test_independent_account_fixture_and_foreign_filters(self):
+        photo, album, other_photo, other_album, person, key_id = [str(uuid.uuid4()) for _ in range(6)]
+        results=[{"isAdmin":False},{"id":other_photo},{"id":other_album},
+                 [{"id":other_album}],{"people":[],"hasNextPage":False}]
+        empty=json.dumps({"assets":{"items":[],"nextCursor":None}}).encode()
+        with patch.object(c,"json_call",side_effect=results), patch.object(c,"login",return_value="second-session"), patch.object(c,"create_key",return_value=(key_id,"second-key")), patch.object(c,"image_ready") as ready, patch.object(c,"search") as search, patch.object(c,"denied") as denied, patch.object(c,"request",side_effect=[(200,"application/json",empty),(403,"",b"ignored")]):
+            token,created,fixture=c.isolated_account("admin","first-key",album,[photo],[person])
+            self.assertEqual((token,created,fixture),("second-session",key_id,{"key":"second-key","album":other_album,"photo":other_photo}))
+            self.assertEqual(ready.call_count,2)
+            self.assertEqual(search.call_count,3)
+            self.assertEqual(denied.call_count,7)
+            for call in denied.call_args_list:
+                self.assertEqual(call.kwargs["statuses"],(403,404))
+            self.assertIn(("GET","/people/"+person+"/thumbnail"),[call.args for call in denied.call_args_list])
+            self.assertEqual(denied.call_args_list[-1].kwargs["key"],"second-key")
+        leaked=json.dumps({"assets":{"items":[{"id":photo}],"nextCursor":None}}).encode()
+        with patch.object(c,"json_call",side_effect=results), patch.object(c,"login",return_value="second-session"), patch.object(c,"create_key",return_value=(key_id,"second-key")), patch.object(c,"image_ready"), patch.object(c,"search"), patch.object(c,"denied"), patch.object(c,"request",return_value=(200,"application/json",leaked)):
+            with self.assertRaisesRegex(c.ContractError,"foreign filter leaked assets"):
+                c.isolated_account("admin","first-key",album,[photo],[person])
+
     def test_scoped_startup_state_diagnostics(self):
         project="immich-contract-123-1"
         row={"project":project,"service":"immich-server","status":"exited","oom":True,"exit":137,"health":"none"}

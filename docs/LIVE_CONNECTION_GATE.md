@@ -795,3 +795,47 @@ Shell syntax and application gate checks passed. Actual hosted
 state diagnostics and person runtime assertions remain unverified.
 No app/native code, local Docker workloads or system settings
 changed. Push and manual run require approval.
+
+## Real person contract passed (2026-12-05)
+
+Manual run 47514419110 at 45703c7e39aa7fe8f19538131e52494ec3ee2982
+succeeded, as did Core API runs 47514418838 and 47514422053.
+Full log retained at .vega-local/ci-45703c7-contract-review/full.log.
+Server readiness, 55 photo and 14 video fixtures, three named
+synthetic persons and eight manual face assignments succeeded.
+Visible person listing, exclusion of the hidden person,
+timeline-filtered person photos and generated person thumbnails
+passed through the unchanged actual client. Missing person.read,
+read-key mutation rejection, active/revoked key markers and
+explicit scoped cleanup verification passed. No ML or native
+device transport was used. The previous transient readiness
+failure's cause remains unknown; failure-only container
+diagnostics were not exercised on this successful hosted run.
+
+## Independent account isolation (prepared, not executed)
+
+Add a second non-admin account with one independent synthetic
+favorite photo and private album, the same four read scopes,
+and no sharing. Verify exact second-account lists and searches,
+empty people/video views, and generated preview/thumbnail.
+Check both directions of foreign album detail and image access
+(403 or 404 only), foreign person thumbnail rejection, and
+foreign album/person filters (denial or an exact empty page).
+Execute actual client checks under the second key, including
+own album/chronik/favorites and image, denial of foreign
+image/person access, and cross-client cursor rejection.
+The independent Python HTTP assertions require 403/404 for
+direct foreign reads; the client maps those to permission/server.
+Revoke the second key and verify rejection separately before
+the original key revocation checks. The existing first-account
+exact identity assertions now run while the second account
+exists. No new app scopes or production transport changes.
+This does not test shared albums, partner sharing, native
+renderer isolation, or every possible account-access route.
+16 local Python tests passed, one real encoder test skipped
+due to the existing Mac FFmpeg dependency failure; 237
+TypeScript tests passed. Mock isolation and leak rejection
+checks, direct non-hosted invocation refusal and unchanged
+application gate passed. Actual multi-user server behavior
+is unverified. No local server or system changes. Push and
+manual hosted run require approval.

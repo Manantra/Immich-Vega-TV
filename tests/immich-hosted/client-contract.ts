@@ -40,7 +40,7 @@ async function run(){
   stage='fixture-input';
   const input=readFileSync(0,'utf8');
   require(input.length<8192);
-  const {key,limited,wrong,album,photos,phase,videos,people}=JSON.parse(input);
+  const {key,limited,wrong,album,photos,phase,videos,people,second}=JSON.parse(input);
   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
   require([key,limited,wrong].every(v=>typeof v==='string'&&/^[\x21-\x7e]{1,512}$/.test(v)));
   require(uuid.test(album)&&Array.isArray(photos)&&photos.length===55&&photos.every(v=>uuid.test(v))&&new Set(photos).size===55);
@@ -124,6 +124,34 @@ async function run(){
   await errorKind(()=>limitedClient.people(),'permission');
   await errorKind(()=>limitedClient.personThumbnail(people[0]),'permission');
   await errorKind(()=>clientFor(wrong).albums(),'auth');
+  stage='account-isolation';
+  require(second&&typeof second.key==='string'&&/^[\x21-\x7e]{1,512}$/.test(second.key)&&
+    second.key!==key&&second.key!==limited&&second.key!==wrong&&uuid.test(second.album)&&
+    second.album!==album&&uuid.test(second.photo)&&!photos.includes(second.photo)&&
+    !videos.some(v=>v[0]===second.photo));
+  const other=clientFor(second.key);
+  require(await other.version()===3);
+  const ownAlbums=await other.albums();ids(ownAlbums,[second.album]);require(ownAlbums[0].assetCount===1);
+  for(const favorite of [false,true]){
+    const page=await other.libraryPhotos(favorite);
+    ids(page.photos,[second.photo]);require(page.nextPage===null);
+  }
+  const ownPage=await other.albumPhotos(second.album,3);
+  ids(ownPage.photos,[second.photo]);require(ownPage.nextPage===null);
+  const otherPeople=await other.people();
+  require(otherPeople.people.length===0&&otherPeople.nextPage===null);
+  const otherVideos=await other.libraryVideos();
+  require(otherVideos.videos.length===0&&otherVideos.nextPage===null);
+  image(await other.preview(second.photo));
+  async function deniedImage(action:()=>Promise<unknown>){
+    let rejected=false;
+    try{await action();}catch(e){rejected=e instanceof ImmichError&&(e.kind==='permission'||e.kind==='server');}
+    require(rejected);
+  }
+  await deniedImage(()=>other.preview(photos[0]));
+  await deniedImage(()=>other.personThumbnail(people[0]));
+  await deniedImage(()=>client.preview(second.photo));
+  await errorKind(()=>other.libraryPhotos(false,timelineCursor),'config');
   console.log('PASS client active contract');
 }
 run().catch(()=>{console.error('FAIL client stage '+stage);process.exitCode=1;});

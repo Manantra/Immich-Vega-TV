@@ -603,3 +603,53 @@ failed before startup on the now corrected hosted target
 admission. It tests dependency isolation, not the custom
 native session security boundary. Manual dispatch and
 push of this documentation remain subject to approval.
+
+## Successful hosted dependency isolation 88c59c3 (2026-12-05)
+
+Approved isolation-vega dispatch 47473069223 at
+88c59c31fe2535b36cf38970bc0dfcb7f0413ffc succeeded
+for entry-probe, core-probe and photo-memory on separate
+disposable Linux x86_64 VVDs (SDK 2.0.15159).
+For each variant the actual build, VPT manifest validation
+(no packaged custom native libraries), three consecutive
+shell-readiness checks and all three app-process liveness
+checkpoints passed. All three stop steps succeeded.
+The full log is retained locally at
+.vega-local/ci-88c59c3-isolation-review/full.log.
+No crash-collection step was needed.
+
+This resolves the previously blocked startup isolation
+checks; the photo-memory variant is a startup/liveness
+check, not a memory benchmark or proof of renderer
+retention bounds. No custom native session runtime,
+private server connection or physical-device validation
+is implied.
+
+The Mac preflight is still blocked: memory pressure level
+2, 32% reported free memory, about 112 GiB disk available.
+Six unrelated running containers (count only) and zero
+containers in the isolated Immich test project were
+observed. No existing workload was inspected, stopped,
+reconfigured or otherwise modified; no images pulled or
+test deployment started. The prior conditional local
+test-server authorization is not satisfied.
+
+All existing hosted offline/compile/isolation gates now
+have successful evidence. Further repetitions alone
+cannot establish real-server compatibility. A possible
+next independent stage is an explicitly authorized
+disposable GitHub-hosted Linux integration job with
+the reviewed official Immich release and synthetic
+fixtures only. It must be designed separately: recheck
+release/advisories and image digests, bind service to
+loopback, isolate its project and test account, keep
+keys out of logs/artifacts, test least-privilege reads
+and failures and clean up only that project. It should
+not enable the app's live gate or expose the server
+publicly. This would test the actual API contract first;
+the Vega-native TLS/transport integration, renderer
+privacy/memory and physical-device tests remain separate
+gates. No new hosted Immich workflow has been created or
+dispatched. User approval is needed for hosted server
+execution rather than the previously conditional Mac
+deployment.

@@ -558,3 +558,48 @@ retrieval. This is not a publication or live-login
 approval. A manual workflow dispatch requires approval.
 Local Mac memory pressure remains level 2; no local
 build, app installation or Docker change was made.
+
+## Successful development-package build d8d10b3 (2026-12-05)
+
+The explicitly approved native-vega workflow dispatch
+47472330019 at d8d10b3c5d7b999186770e28f3f0a9176ee743de
+completed successfully using Vega SDK 2.0.15159.
+Compilation, SDK-declaration TypeScript check, actual
+VPT package inspection (manifest identity, entry point,
+bundled MP4 equality and H.264 stream) and artifact
+upload passed for all three architectures.
+
+Artifact 15912187262 (2000372 bytes, seven-day retention)
+has reported archive digest
+sha256:ce959170a910b55fb56e53f4fb4a754b145e96c33270fa45bcbf2c120c7c8b8c.
+The three VPKGs were downloaded, checked for expected
+names and exact file count, and independently hashed
+against the workflow log. All three SHA256 values match:
+
+- aarch64 (666462 bytes):
+  49eb521675d2e10c749ab1a33ae972ee03ec9eb0fe1497e3e1928b7ad788c6b4
+- armv7 (666494 bytes):
+  33230f7cf026d2bfa4b304c0b19d06dfb260731a706a996e7b3391af6647f4a5
+- x86_64 (666498 bytes):
+  50234f38c0db0c140923a367926fcade9be5a70e9488f55f01d35d44fabedea8
+
+Local originals, SHA256SUMS.txt and full workflow log:
+.vega-local/ci-d8d10b3-native-review/.
+The archive digest is reported by GitHub, not independently
+recomputed on the downloaded ZIP. These are generated
+offline development packages, not the separately staged
+custom native-session package and not approved release
+artifacts. The successful prior hosted UI suite covers
+the same application source (only documentation changed
+between 0c34520 and d8d10b3); it did not run these exact
+downloaded packages. No new installation, physical-device
+test, real server connection or publication was performed.
+The live-login gate remains closed. Mac memory pressure
+is still level 2; no local build or Docker changes.
+
+The next independent hosted verification is the existing
+three-variant isolation workflow, whose previous attempt
+failed before startup on the now corrected hosted target
+admission. It tests dependency isolation, not the custom
+native session security boundary. Manual dispatch and
+push of this documentation remain subject to approval.

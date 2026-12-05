@@ -16,9 +16,13 @@ case "$*" in
     if [[ -f "$TEST_STARTED" || "${TEST_PREEXISTING:-0}" == 1 ]]; then
       printf '%s\n' "${TEST_DEVICES:-emulator-5554 device}"
     fi ;;
-  'exec vda -s emulator-5554 get-serialno') echo "${TEST_SERIAL:-emulator-5554}" ;;
+  'exec vda -s emulator-5554 get-serialno')
+    if [[ "${TEST_SERIAL_ERROR:-0}" == 1 ]]; then exit 1; fi
+    echo "${TEST_SERIAL:-emulator-5554}" ;;
   'device info --device emulator-5554')
-    printf '{"simulated":%s,"profile":"tv","os":"%s","architecture":"%s","deviceName":"emulator-5554"}\n' "${TEST_SIMULATED:-true}" "${TEST_OS:-vega}" "${TEST_ARCH:-x86_64}" ;;
+    if [[ "${TEST_INFO_ERROR:-0}" == 1 ]]; then exit 1; fi
+    if [[ "${TEST_INVALID_JSON:-0}" == 1 ]]; then echo "not json"; exit 0; fi
+    printf '{"simulated":%s,"profile":"%s","os":"%s","architecture":"%s","deviceName":"%s","hostname":"private-fixture-host"}\n' "${TEST_SIMULATED:-true}" "${TEST_PROFILE:-tv}" "${TEST_OS:-vega}" "${TEST_ARCH:-x86_64}" "${TEST_DEVICE_NAME:-emulator-5554}" ;;
   'exec vpt validate '*)
     printf '%s\n' "${TEST_VALIDATION:-manifest validation found 0 errors}"
     if [[ "${TEST_VPT_EXIT:-0}" != 0 ]]; then exit 1; fi ;;
@@ -27,7 +31,9 @@ case "$*" in
   'exec vpt dump '*)
     printf '[package]\nid="com.manantra.immichvegatv"\n[[components.interactive]]\nid="%s"\n' "${TEST_COMPONENT:-com.manantra.immichvegatv.main}" > "${@: -1}" ;;
   'virtual-device start'|'virtual-device start --no-gui') touch "$TEST_STARTED" ;;
-  'exec vda -s emulator-5554 shell echo IMMICH_VVD_READY') echo IMMICH_VVD_READY ;;
+  'exec vda -s emulator-5554 shell echo IMMICH_VVD_READY')
+    if [[ "${TEST_SHELL_ERROR:-0}" == 1 ]]; then exit 1; fi
+    echo IMMICH_VVD_READY ;;
   'device install-app '*)
     [[ "${*: -2}" == '--device emulator-5554' ]]
     if [[ "${TEST_TRANSPORT:-0}" == 1 ]]; then echo 'Incomplete: error: closed' >&2; exit 254; fi ;;
@@ -57,7 +63,7 @@ expect() {
   local code=0
   "$@" > "$scratch/result" 2>&1 || code=$?
   if [[ "$code" != "$expected" ]]; then cat "$scratch/result"; echo "Expected $expected, got $code" >&2; exit 1; fi
-  if grep -Fq 'secret-fixture' "$scratch/result"; then echo 'Sensitive log leaked' >&2; exit 1; fi
+  if grep -Eq 'secret-fixture|private-fixture-host' "$scratch/result"; then echo 'Sensitive log leaked' >&2; exit 1; fi
 }
 no_install() { if grep -Eq '^device (install-app|launch-app)' "$TEST_CALLS"; then echo 'Unexpected device mutation' >&2; exit 1; fi; }
 reset; expect 0 run
@@ -85,6 +91,21 @@ reset; expect 0 run TEST_CONTENTS=$'manifest.toml\nlib/x86_64/libTest.so' TEST_V
 
 reset; expect 2 run TEST_DEVICES=$'emulator-5554 device\nemulator-5556 device'; no_install
 reset; expect 2 run TEST_OS=android; no_install
+grep -Fq 'identity checks failed: os.' "$scratch/result"
+reset; expect 2 run TEST_PROFILE=phone; no_install
+grep -Fq 'identity checks failed: profile.' "$scratch/result"
+reset; expect 2 run TEST_DEVICE_NAME=wrong; no_install
+grep -Fq 'identity checks failed: deviceName.' "$scratch/result"
+reset; expect 2 run TEST_INFO_ERROR=1; no_install
+grep -Fq 'device info query failed.' "$scratch/result"
+reset; expect 2 run TEST_INVALID_JSON=1; no_install
+grep -Fq 'device info is not valid JSON.' "$scratch/result"
+reset; expect 2 run TEST_SERIAL_ERROR=1; no_install
+grep -Fq 'serial query failed.' "$scratch/result"
+reset; expect 2 run TEST_SHELL_ERROR=1; no_install
+grep -Fq 'verified device shell did not respond.' "$scratch/result"
+reset; expect 0 run TEST_DEVICES=$'emulator-5554 device\r'
+
 reset; expect 2 run TEST_ARCH=aarch64; no_install
 reset; expect 2 run TEST_SIMULATED=false; no_install
 reset; expect 2 run TEST_SERIAL=wrong; no_install

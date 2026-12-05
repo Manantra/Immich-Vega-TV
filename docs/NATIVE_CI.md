@@ -256,3 +256,47 @@ local only until separately approved for push; the
 existing remote results are unchanged. No emulator
 operation, new build, Docker startup, transport/trust
 change or production login was performed.
+
+## Hosted retry da03e4a (2026-12-05)
+
+Both Core API runs 47456775854 and 47456780119 passed.
+Hosted smoke run 47456775838 passed the corrected VPT
+manifest/package gate with no bundled native libraries,
+extracted the expected manifest, started the headless
+virtual device and reported "Virtual device ready."
+The subsequent stricter VDA admission loop exhausted
+its attempts (exit 2). No package installation, app
+launch or Appium test was reached. This is a target
+admission/transport failure, not a demonstrated app
+crash. The previous successful hosted run 47005225251
+reported a Vega x86_64 TV and VDA emulator-5554, but
+that older evidence cannot identify the current failing
+condition.
+
+The shared admission helper now reports distinct bounded
+reasons for enumeration, ambiguous/offline device sets,
+serial query/mismatch, device-info query/invalid JSON,
+and failed simulated/profile/os/architecture/deviceName
+checks. It reports failed field names, not raw device
+information or host identifiers. VDA listing CRLF is
+normalized. Each readiness attempt reports its outcome;
+the first fully admitted device identity is locked even
+if its shell is not yet ready. Any later admitted serial
+change aborts. Three consecutive successful shell checks
+are still required. Identity conditions are not weakened.
+
+The fake-CLI smoke regression passed, including added
+query failure, invalid JSON, wrong profile/name, CRLF
+and shell-readiness cases; sensitive fixture hostname
+and credential text are excluded. Shell syntax checks
+passed. The actual hosted failure cause remains unknown
+until the instrumented runner is executed on GitHub.
+No new app code, installation, emulator mutation, server
+startup, or remote workflow dispatch was performed.
+The local VDA enumeration additionally showed a third
+attached serial (emulator-5558), not part of the prior
+admitted two-device set. No operation was directed at
+this additional device; local mutation remains blocked
+until the device set is independently verified. Host
+memory pressure remained level 2. Local commit only
+pending explicit push approval.

@@ -30,14 +30,23 @@ fi
 ready=0
 serial=""
 for attempt in {1..12}; do
-  if candidate="$(ci_vvd_serial)" &&
-     [[ -z "$serial" || "$candidate" == "$serial" ]] &&
-     timeout 10 vega exec vda -s "$candidate" shell echo IMMICH_VVD_READY | tr -d '\r' | grep -Fxq IMMICH_VVD_READY; then
-    serial="$candidate"
-    ready=$((ready+1))
-    [[ "$ready" -lt 3 ]] || break
-  else
+  echo "VVD readiness attempt $attempt/12."
+  if ! candidate="$(ci_vvd_serial)"; then
     ready=0
+  elif [[ -n "$serial" && "$candidate" != "$serial" ]]; then
+    echo "INFRASTRUCTURE FAILURE: verified device changed during readiness." >&2
+    exit 2
+  else
+    # Lock the first fully verified identity, even if its shell is not yet ready.
+    serial="$candidate"
+    if timeout 10 vega exec vda -s "$serial" shell echo IMMICH_VVD_READY | tr -d '\r' | grep -Fxq IMMICH_VVD_READY; then
+      ready=$((ready+1))
+      echo "VVD shell readiness: $ready/3."
+      [[ "$ready" -lt 3 ]] || break
+    else
+      echo "VVD readiness: verified device shell did not respond." >&2
+      ready=0
+    fi
   fi
   sleep 5
 done

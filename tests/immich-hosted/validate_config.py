@@ -28,6 +28,15 @@ def validate(config, project, scratch):
         for field in ("privileged","network_mode","pid","ipc","devices","cap_add","container_name","build","volumes_from","extra_hosts","security_opt","deploy","post_start","pre_stop","configs","secrets"):
             assert not service.get(field)
         assert set(service.get("networks", {})) == {"default"}
+        dependencies = service.get("depends_on", {})
+        if name == "immich-server":
+            assert set(dependencies) == {"redis", "database"}
+            for dependency in dependencies.values():
+                assert dependency["condition"] == "service_healthy"
+                assert dependency.get("required", True) is True
+                assert dependency.get("restart", False) is False
+        else:
+            assert not dependencies
         ports = service.get("ports", [])
         if name == "immich-server":
             assert len(ports) == 1

@@ -236,6 +236,8 @@ class ContractTests(unittest.TestCase):
                     "cpus":{"immich-server":2,"redis":.5,"database":1.5}[name],
                     "networks":{"default":None}}
             server=conf["services"]["immich-server"]
+            server["depends_on"]={name:{"condition":"service_healthy","required":True}
+                                  for name in ("redis","database")}
             server["ports"]=[{"host_ip":"127.0.0.1","published":"18283","target":2283,"protocol":"tcp"}]
             server["environment"]={"IMMICH_CONFIG_FILE":"/config/immich.json",
                  "DB_PASSWORD":"synthetic-test-only","DB_USERNAME":"fixture","DB_DATABASE_NAME":"fixture",
@@ -262,6 +264,11 @@ class ContractTests(unittest.TestCase):
             reject(lambda x:x["services"]["database"]["environment"].update(POSTGRES_PASSWORD="foreign"))
             reject(lambda x:x["services"].update(unexpected={}))
             reject(lambda x:x["networks"]["default"].update(external=True))
+            reject(lambda x:x["services"]["immich-server"]["depends_on"]["database"].update(condition="service_started"))
+            reject(lambda x:x["services"]["immich-server"]["depends_on"]["redis"].update(required=False))
+            reject(lambda x:x["services"]["immich-server"]["depends_on"]["redis"].update(restart=True))
+            reject(lambda x:x["services"]["immich-server"]["depends_on"].pop("database"))
+            reject(lambda x:x["services"]["database"].update(depends_on={"redis":{"condition":"service_healthy"}}))
 
     def test_client_subprocess_uses_private_stdin_and_fixed_output(self):
         import subprocess

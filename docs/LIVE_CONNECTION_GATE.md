@@ -839,3 +839,38 @@ checks, direct non-hosted invocation refusal and unchanged
 application gate passed. Actual multi-user server behavior
 is unverified. No local server or system changes. Push and
 manual hosted run require approval.
+
+## Independent account test blocked by Immich startup exit (2026-12-05)
+
+Manual run 47515521292 at 2f374701bb66ac8b07a885d6a83e3693dd934269
+failed before account or fixture setup, after image pull and 60
+readiness attempts over 180 seconds (last: transport error).
+Both Core API runs 47515520974 and 47515523785 passed.
+Full log retained at .vega-local/ci-2f37470-contract-review/full.log.
+Failure diagnostics confirmed:
+- immich-server: exited, unhealthy, oom=false, exit=1
+- database: running, healthy, oom=false, exit=0
+- redis: running, healthy, oom=false, exit=0
+Explicit scoped cleanup verification passed. This establishes
+the server exited, not its underlying reason or the absence
+of all possible resource problems. No account isolation result.
+
+The original short-form Compose dependencies wait for service
+startup, not health. A startup race remains a plausible cause.
+Use Compose long-form depends_on condition service_healthy for
+both database (existing image healthcheck) and Redis (existing
+explicit check). This is a conservative test-harness change,
+not an upstream Immich fix or a demonstrated root cause.
+Retain pinned images, no restart policy, resource limits,
+network exposure, credentials, ML-disabled config, 240-second
+Compose startup limit and 180-second API readiness window.
+Reject missing, optional, service_started or restart-enabled
+dependencies and unexpected dependency edges in validation.
+16 local Python tests passed, one real encoder test skipped
+because of the previously documented Mac FFmpeg problem.
+Actual Docker Compose config rendering with synthetic temporary
+credentials passed the strengthened validator; both required
+dependencies rendered as service_healthy. Config rendering
+did not start or modify containers. Runtime effect remains
+unverified. No app/native code or system package changes.
+Push and manual hosted run require approval.

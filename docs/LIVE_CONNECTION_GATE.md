@@ -611,3 +611,32 @@ and non-hosted invocation refusal passed. No personal token
 was requested or used. No app, native transport, private
 server or local container changes. No workflow dispatched.
 Push and manual execution still require approval.
+
+## Hosted metadata token format correction (2026-12-05)
+
+Manual run 47511046418 at eb2f0aa57261e54b3c62c474ed77b9a9c582787d
+failed after Compose validation with "invalid metadata token
+format", before any metadata HTTP request, image pull, or
+server startup. Log retained locally:
+.vega-local/ci-eb2f0aa-contract-review/full.log.
+Core runs 47511046318 and 47511049326 succeeded.
+GitHub documents the new stateless ghs_APPID_JWT installation
+token format and warns against fixed legacy token lengths:
+https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app
+
+Treat the workflow token as opaque; validate only bounded
+ASCII Bearer header syntax (maximum 8192 bytes), including
+dots and base64url characters, rather than a legacy length
+or local token authentication. No real token was inspected,
+printed or decoded. The new format is a plausible explanation
+for the previous rejection, not an observed token shape.
+Exact HTTPS destinations, stdin-only header, scrubbed child
+environment, no redirects and fail-closed review remain
+unchanged. No additional privileges or personal tokens.
+Eleven Python regression tests passed, including synthetic
+long JWT-shaped and legacy tokens, header injection, control
+characters and excessive length rejection. Unauthenticated
+local review passed again. Hosted authentication and the
+55-photo contract remain unverified. No app source or native
+transport changes, no local server started. Push and manual
+execution require explicit approval.

@@ -26,7 +26,12 @@ def fetch(path, token=None):
     options = []
     header_input = None
     if token is not None:
-        if not isinstance(token,str) or not re.fullmatch(r"[A-Za-z0-9_]{20,512}",token):
+        # Treat GitHub installation tokens as opaque credentials. New
+        # ghs_APPID_JWT tokens contain dots and can exceed 512 bytes.
+        # Validate only bounded Bearer header syntax, not JWT claims or
+        # a legacy token length. The remote API validates authenticity.
+        if (not isinstance(token,str) or not 1<=len(token)<=8192 or
+                not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*",token)):
             raise ReviewError("invalid metadata token format")
         options = ["--header","@-"]
         header_input = ("Authorization: Bearer "+token+"\n").encode()

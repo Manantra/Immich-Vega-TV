@@ -206,6 +206,24 @@ class ContractTests(unittest.TestCase):
             self.assertIsNone(child.call_args.kwargs["input"])
             self.assertNotIn("@-",child.call_args.args[0])
 
+    def test_opaque_metadata_token_accepts_new_long_jwt_format(self):
+        import subprocess
+        response=subprocess.CompletedProcess([],0,b"{}\n200\n",b"ignored")
+        # Invented strings only; neither a real token nor a signed JWT.
+        modern="ghs_12345_"+"a"*64+"."+"b_-9"*400+"."+"c"*96
+        legacy="ghs_"+"x"*36
+        with patch.object(upstream.subprocess,"run",return_value=response) as child:
+            for token in (legacy,modern,"abc~+/=="):
+                self.assertEqual(upstream.fetch("/releases/latest",token),{})
+                args,kwargs=child.call_args
+                self.assertNotIn(token," ".join(args[0]))
+                self.assertEqual(kwargs["input"],("Authorization: Bearer "+token+"\n").encode())
+            self.assertEqual(child.call_count,3)
+            for invalid in ("","x"*8193,"a b","a\rInjected: yes","a\nb","a\tb","a\x00b","aé","a=b","a:b"):
+                with self.assertRaisesRegex(upstream.ReviewError,"invalid metadata token format"):
+                    upstream.fetch("/releases/latest",invalid)
+            self.assertEqual(child.call_count,3)
+
     def test_upstream_review_drift(self):
         review={"tag":"v3.4.2","compose_sha256":"a"*64,"advisories":[]}
         release={"tag_name":"v3.4.2","draft":False,"prerelease":False,

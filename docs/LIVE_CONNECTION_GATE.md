@@ -874,3 +874,40 @@ dependencies rendered as service_healthy. Config rendering
 did not start or modify containers. Runtime effect remains
 unverified. No app/native code or system package changes.
 Push and manual hosted run require approval.
+
+## Object-level access denial contract (2026-12-05)
+
+Manual run 47516212219 at 31264b67c31fc4c82c389338a92148974559cba6
+passed dependency health ordering, v3.4.2 server readiness,
+photo/video/people fixtures and generated thumbnails. It reached
+the foreign-object access check but failed on HTTP 400 rather
+than the expected 403/404. The server remained running; both
+dependencies were healthy, no OOM flags, scoped cleanup passed.
+Core API runs 47516211842 and 47516217432 passed.
+Log: .vega-local/ci-31264b6-contract-review/full.log.
+The startup change passed once, not proof of the previous
+failure's root cause or long-term reliability.
+
+Reviewed official tagged v3.4.2 source (server/src/utils/access.ts,
+services/album.service.ts, asset-media.service.ts, person.service.ts,
+enum.ts, middleware/global-exception.filter.ts). Direct album,
+asset-thumbnail and person-thumbnail routes require object
+access with album.read, asset.view or person.read respectively.
+requireAccess and requirePersonAccess throw BadRequestException
+with "Not found or no <permission> access". The exception filter
+removes Nest's statusCode/error fields. The prior CI log did not
+capture the response body, so its exact reason is not yet verified.
+
+Update only the direct foreign-read assertions to accept HTTP 400
+with application/json and the exact single-field permission-specific
+message, or the previously allowed 403/404. Reject any other 400,
+wrong permission, extra data, malformed/non-JSON body, success,
+401 or server error. General missing-scope, authentication,
+mutation, foreign search and revocation tests remain unchanged.
+The actual client already maps non-401/403 failures to a safe
+generic server error; no production change needed. 17 local Python
+tests passed, including wrong-message and leaked-data rejection;
+one real encoder test remains skipped due to the local FFmpeg
+problem. Actual account isolation remains unverified. No local
+container or application changes. Push and manual run require
+approval.

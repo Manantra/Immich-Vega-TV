@@ -281,6 +281,25 @@ def check_people(key, people, photos):
         image_route_ready(key,"/people/"+person+"/thumbnail")
 
 
+def foreign_read_denied(path, key, permission):
+    # v3.4.2 requireAccess/requirePersonAccess intentionally throw
+    # BadRequestException for missing object-level access; the global
+    # exception filter removes Nest's statusCode/error fields.
+    require(permission in ("album.read","asset.view","person.read"),"invalid foreign read permission")
+    status,mime,body=request("GET",path,key=key)
+    if status==400:
+        require(mime.split(";",1)[0].strip().lower()=="application/json",
+                "foreign "+permission+" rejection was not JSON")
+        try:
+            error=json.loads(body)
+        except (ValueError,UnicodeError):
+            raise ContractError("invalid foreign "+permission+" rejection") from None
+        require(error=={"message":"Not found or no "+permission+" access"},
+                "unexpected foreign "+permission+" HTTP 400 response")
+    else:
+        require(status in (403,404),"expected foreign "+permission+" rejection; got "+str(status))
+
+
 def isolated_account(admin, key, album, photos, people):
     # Independent non-admin account, no partner sharing or shared albums.
     password=secrets.token_urlsafe(32)
@@ -307,10 +326,10 @@ def isolated_account(admin, key, album, photos, people):
     result=json_call("GET","/people?withHidden=false&size=12&page=1",key=second)
     require(result["people"]==[] and result["hasNextPage"] is False,"second account people isolation failed")
     for secret, foreign_album, foreign_photo in ((second,album,photos[0]),(key,own_album,photo)):
-        denied("GET","/albums/"+foreign_album,key=secret,statuses=(403,404))
+        foreign_read_denied("/albums/"+foreign_album,secret,"album.read")
         for size in ("thumbnail","preview"):
-            denied("GET",f"/assets/{foreign_photo}/thumbnail?size={size}",key=secret,statuses=(403,404))
-    denied("GET","/people/"+people[0]+"/thumbnail",key=second,statuses=(403,404))
+            foreign_read_denied(f"/assets/{foreign_photo}/thumbnail?size={size}",secret,"asset.view")
+    foreign_read_denied("/people/"+people[0]+"/thumbnail",second,"person.read")
     # No account-A data may appear in the second client's foreign-person search.
     # Foreign filters may either be explicitly denied or return an empty page.
     for field,target in (("albumIds",album),("personIds",people[0])):

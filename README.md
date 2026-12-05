@@ -2,7 +2,7 @@
 
 An independent, open-source, remote-friendly Immich client for Amazon Fire TV devices running Vega OS.
 
-**Status:** Native build, SDK TypeScript check and package integrity passed on Vega SDK 2.0.15159 ([verified development packages](https://github.com/Manantra/Immich-Vega-TV/actions/runs/46996689101)). The corrected full app passed three process-liveness checks on the Vega Virtual Device ([device run](https://github.com/Manantra/Immich-Vega-TV/actions/runs/46994982868)). The aarch64 build has also been inspected on an M4 Mac: the library, two timeline thumbnails and first photo preview were verified visually. The compact gallery now passes the ID-based offline UI scenario ([CI run](https://github.com/Manantra/Immich-Vega-TV/actions/runs/47005225251)), and a local M4 build confirmed all three synthetic thumbnails and playback of the bundled silent 20-second test video. Full focus navigation, pause/seek/audio, physical Fire TV hardware and secure live-server transport remain unverified. No Appstore release is available.
+**Status (2026-12-05):** Offline TV prototype with albums, timeline, favorites, people, video metadata, fullscreen photos, slideshow settings and German/English localization. Six automated offline remote-UI scenarios passed on the Vega Virtual Device ([UI test](https://github.com/Manantra/Immich-Vega-TV/actions/runs/47466623924)). Official SDK 2.0.15159 development packages for aarch64, armv7 and x86_64 passed build/package validation ([build](https://github.com/Manantra/Immich-Vega-TV/actions/runs/47472330019)). The platform-independent app client passed the isolated real Immich 3.4.2 API contract with synthetic photo/video/person fixtures and independent-account access checks ([API test](https://github.com/Manantra/Immich-Vega-TV/actions/runs/47538759446)). These are development results, not a release certification. Real server login is disabled: native HTTPS integration, private-image lifecycle/memory behavior, authenticated video playback, physical Fire TV tests and distribution review are still open. No Appstore release is available.
 
 ## Goals
 
@@ -22,6 +22,8 @@ The intended foundation is Amazon's official Vega SDK 2.0 helloWorld template (R
 - [Development roadmap](docs/ROADMAP.md)
 - [Vega setup and test checklist](docs/VEGA_SETUP.md)
 - [Native CI and virtual-device launch checks](docs/NATIVE_CI.md)
+- [Live connection safety gate and real-server test evidence](docs/LIVE_CONNECTION_GATE.md)
+- [Vega renderer investigation and support reproduction](docs/VEGA_RENDERER_SUPPORT.md)
 - [Privacy notice (draft)](docs/PRIVACY.md)
 - [Release licensing preparation (draft)](docs/RELEASE_LICENSES.md)
 

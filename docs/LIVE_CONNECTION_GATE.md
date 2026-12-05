@@ -1,7 +1,16 @@
 # Live connection gate: current evidence and next integration test
 
-Reviewed 2026-12-04. This is a development gate, not a release
+Updated 2026-12-05. This is a development gate, not a release
 certification. LIVE_CONNECTIONS_ENABLED remains false.
+
+Current result: the disposable Immich 3.4.2 API and actual
+platform-independent app-client contract passed with two
+independent non-admin accounts, 56 photos, 14 videos, three
+persons and two private albums. See the latest evidence at the
+end of this document. The test-only Node loopback HTTP adapter
+does not establish native Vega HTTPS or image-renderer safety.
+Earlier sections below retain historical development evidence;
+later dated results supersede earlier pending test statements.
 
 ## Exact Immich API contract
 
@@ -945,3 +954,37 @@ body were not logged, and this fix's hosted effect and overall
 multi-user client/revocation result remain unverified.
 No local container or system changes. Push and manual run
 require approval.
+
+
+## Independent account isolation passed (2026-12-05)
+
+Manual run 47538759446 at 868d4c2521c2519917dec20a9d67a8b1a2b44f1b
+passed. Core API runs 47538758990 and 47538763124 also passed.
+Full log retained at .vega-local/ci-868d4c2-contract-review/full.log.
+The isolated server reported exact version 3.4.2. First account:
+55 photos, 14 videos, three named synthetic persons and one
+album. Second account: one favorite photo and one independent
+private album. The two normal accounts have the same four
+read scopes and no sharing. Both own-data checks, all seven
+direct foreign-read assertions, album and person search denial
+or empty terminal-page assertions, actual client account
+isolation, second-key revocation and original active/revoked
+client markers passed. Missing scope, wrong key, write/admin
+rejection and scoped cleanup verification passed. No raw
+response bodies or credentials were logged. Individual exact
+denial status codes are not established by the PASS markers.
+Three subsequent hosted starts with healthy dependencies have
+now succeeded; this is not proof of the earlier exit cause.
+
+This concludes the current v3.4.2 independent-account API test
+milestone. It does not certify shared albums, partner sharing,
+all v2/v3 versions, native Vega transport or device cache
+isolation. Next priority is the Vega renderer/private-image
+lifecycle and native authenticated transport release gate,
+not additional repetitions of the same host contract. Keep
+the public login disabled. The earlier renderer support post
+was pending moderation at last verified submission; current
+status has not been rechecked. Do not silently downgrade image
+quality or alter certificate verification to unblock release.
+Physical-device validation, native video streaming, final
+privacy and distribution/license review remain open.

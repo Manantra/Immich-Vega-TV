@@ -56,3 +56,19 @@ test('reset admission requires an explicit pending confirmation, ready preferenc
   for(const pending of [false,true])for(const foreground of [false,true])for(const ready of [false,true])
     assert.equal(mayResetPreferences(pending,foreground,ready),pending&&foreground&&ready);
 });
+
+test('untrusted extra account fields and serialization hooks never reach preference storage',async()=>{
+  const writes:{key:string;value:string}[]=[];
+  const store=createPreferenceStore({
+    getItem:async()=>JSON.stringify({...DEFAULT_PREFERENCES,apiKey:'synthetic-key',server:'https://example.test',account:{token:'synthetic-token'}}),
+    setItem:async(key,value)=>{writes.push({key,value});},removeItem:async()=>{},
+  });
+  const loaded=await store.load();assert.deepEqual(loaded,DEFAULT_PREFERENCES);
+  const input={...loaded,language:'de' as const,
+    get apiKey():string{throw Error('must not inspect credential');},
+    get account():never{throw Error('must not inspect account');},
+    toJSON(){throw Error('must not serialize entire input');},
+    server:'https://example.test',imageUri:'file:///tmp/synthetic',token:'synthetic-token'};
+  await store.save(input);
+  assert.deepEqual(writes,[{key:PREFERENCES_KEY,value:JSON.stringify({...DEFAULT_PREFERENCES,language:'de'})}]);
+});

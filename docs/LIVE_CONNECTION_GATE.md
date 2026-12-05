@@ -1135,3 +1135,53 @@ component-to-package cleanup path for nested package IDs. Future
 probes must use verified exact package operations and pre/post package
 set comparisons; use a separate namespace where practical. No other
 device or production source changed. Login gate remains closed.
+
+## Platform-backed credential storage investigation (2026-12-05)
+
+Both Core API CI runs for 2cb84b1 passed. Amazon documents
+AsyncStorage as unencrypted; current production source uses it only
+through the allowlisted UI preference store. Login is still disabled.
+No API key or server URL persistence is introduced. Added a host
+regression for extra account fields and whole-object serialization
+hooks, including an untrusted preference record with synthetic secrets.
+This verifies preference serialization, not absence of credentials from
+all process memory, logs or storage paths. Loading ignores extra fields;
+it does not erase a preexisting contaminated record until overwritten.
+
+Official Vega Native 2.0 references document IKeystoreModule,
+IKeystore, IKeystoreSymmetricKeyBuilder, and IKeplerSecurityModule:
+- https://developer.amazon.com/docs/vega-native/2.0/api-reference
+- https://developer.amazon.com/docs/vega-native-api/2.0/interfaces.IKeystoreModule.com_amazon_kepler_keystore
+- https://developer.amazon.com/docs/vega-native-api/2.0/interfaces.IKeystore.com_amazon_kepler_keystore
+- https://developer.amazon.com/docs/vega-native-api/2.0/interfaces.IKeplerSecurityModule.com_amazon_kepler_security
+- https://developer.amazon.com/docs/vega-api/2.0/react-native-async-storage
+- https://developer.amazon.com/docs/vega/2.0/vvd-limitations
+
+SDK 2.0.15159 contains KeplerCryptoInterface-1.0.43987.0 and
+keystore.idl and security.idl in the generated ARM64 sysroot (follow
+symlinks). IDL includes private keystore selection by security
+principal, TEE/software security levels and GCM block mode. Public
+interface presence is not proof of third-party authorization, a public
+component ID, runtime availability or persistent non-exportable keys.
+The VVD limitations page warns that retail access rules may differ.
+No private keyvault service, privileged access or guessed component
+identifier was used. No SDK or device changes were made.
+
+Candidate only, pending confirmation: use the app's own current
+security context, a documented private keystore and an app-specific
+non-exportable encryption key, if supported. Encrypt the credential
+record with authenticated encryption and unique nonces, bind it to
+canonical origin/account and record version, and store only ciphertext
+in app-private persistent storage. Do not silently downgrade security
+level, persist the encryption key next to ciphertext, derive it from a
+public device identifier, or fall back to plaintext. Verify key policy,
+service discovery/manifest, algorithm availability, restart persistence,
+tamper rejection, logout/deletion, cross-app isolation, and physical
+hardware before admitting real secrets. Never clear all keystore keys.
+If unsupported, retain session-only authentication as a separate
+future UX option; this does not relax other live connection gates.
+
+Open question for Amazon: supported component ID and manifest/privilege
+requirements for third-party access to private keystore, supported
+persistent AEAD key lifecycle and VVD/retail security guarantees.
+Request guidance before implementing a native probe. No forum post sent.

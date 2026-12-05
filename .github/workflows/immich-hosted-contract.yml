@@ -18,4 +18,6 @@ jobs:
         with:
           node-version: '24'
       - name: Run disposable real-server contract
+        env:
+          IMMICH_METADATA_TOKEN: ${{ github.token }}
         run: bash scripts/run-immich-hosted-contract.sh

@@ -566,3 +566,48 @@ has not yet been executed; server job resource/time limits remain
 unchanged. No changes to app source, native transport, private
 server or local containers. Live connection gate remains false.
 Push and manual hosted run require approval.
+
+## Larger fixture blocked by public API HTTP 403 (2026-12-05)
+
+Manual run 47510733710 at 42538a9bc1072cff96d5c5f9853ccbcd94317780
+failed after the rendered Compose check, before pulling images
+or starting Immich. Its downloaded log
+.vega-local/ci-42538a9-contract-review/full.log explicitly
+reports "release: HTTP 403". The 55-photo fixture and actual
+client pagination are still untested against the real server.
+Core API runs 47510734050 and 47510738842 both succeeded.
+The same unauthenticated upstream check succeeds on the Mac.
+The HTTP 403 alone does not establish whether the hosted
+request hit a rate limit or another access restriction.
+
+GitHub documents an independent REST API rate limit for the
+built-in short-lived GITHUB_TOKEN:
+https://docs.github.com/en/actions/reference/limits
+https://docs.github.com/en/actions/tutorials/authenticate-with-github_token
+
+Use that existing contents:read workflow token exclusively
+for the two exact public Immich metadata GET endpoints, with
+no added permissions or personal access token. The disposable
+job exposes it to the guarded launcher only; the launcher
+unsets the exported variable before spawning other processes,
+and supplies it to the review checker only. The checker
+removes the token from its environment and passes the
+Authorization header through curl stdin, not command-line
+arguments or the curl child environment. It never follows
+redirects, uses a proxy, or prints token/raw response bodies.
+The token is not forwarded to the server or client fixtures.
+The exact release, asset digest and advisory comparisons
+remain unchanged. HTTP 403 remains a hard failure, and
+authenticated failure never falls back to an unauthenticated
+request or skips review. The built-in token's ability to
+read these public endpoints in another repository is not
+yet verified on the hosted runner.
+
+Ten Python regression tests passed locally, including fixed
+endpoint admission, header injection rejection, token
+handling and the existing retry/fail-closed tests. Fresh
+unauthenticated upstream review on the Mac, shell/YAML syntax
+and non-hosted invocation refusal passed. No personal token
+was requested or used. No app, native transport, private
+server or local container changes. No workflow dispatched.
+Push and manual execution still require approval.

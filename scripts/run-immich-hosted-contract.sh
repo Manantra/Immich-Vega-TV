@@ -12,6 +12,10 @@ set -euo pipefail
     echo 'Refusing: requires explicitly approved disposable hosted workflow.' >&2; exit 1;
 }
 [[ "$(uname -s):$(uname -m)" == Linux:x86_64 ]] || exit 1
+# Keep the short-lived workflow token out of every other child process.
+metadata_token="${IMMICH_METADATA_TOKEN:-}"
+unset IMMICH_METADATA_TOKEN
+[[ -n "$metadata_token" ]] || { echo 'Missing hosted metadata token.' >&2; exit 1; }
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 grep -Fxq 'const LIVE_CONNECTIONS_ENABLED = false;' "$root/src/ImmichApp.tsx"
 # The entire daemon must be empty; never touch an existing workload.
@@ -78,7 +82,8 @@ for name in "${project}_fixture-library" "${project}_fixture-postgres"; do
 done
 if grep -Fxq "${project}_default" <<< "$network_names"; then exit 1; fi
 # Fail closed on upstream review drift, before downloading or running images.
-timeout 60 python3 "$root/tests/immich-hosted/review_upstream.py"
+IMMICH_METADATA_TOKEN="$metadata_token" timeout 60 python3 "$root/tests/immich-hosted/review_upstream.py"
+unset metadata_token
 echo 'Pulling pinned official test images.'
 timeout 420 "${compose[@]}" pull --quiet
 existing="$(docker ps -aq)"

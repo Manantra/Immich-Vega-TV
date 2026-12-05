@@ -1,5 +1,7 @@
 """Require a new deliberate review if upstream release/advisory metadata changes."""
 import json
+import os
+import re
 import sys
 import subprocess
 import time
@@ -17,20 +19,29 @@ class ReviewError(ValueError):
     """Fixed, non-sensitive diagnostic."""
 
 
-def fetch(path):
+def fetch(path, token=None):
     if path not in ENDPOINTS:
         raise ReviewError("unapproved metadata endpoint")
     label = ENDPOINTS[path]
+    options = []
+    header_input = None
+    if token is not None:
+        if not isinstance(token,str) or not re.fullmatch(r"[A-Za-z0-9_]{20,512}",token):
+            raise ReviewError("invalid metadata token format")
+        options = ["--header","@-"]
+        header_input = ("Authorization: Bearer "+token+"\n").encode()
+    child_env = {k:v for k,v in os.environ.items()
+                 if k not in ("IMMICH_METADATA_TOKEN","GITHUB_TOKEN","GH_TOKEN")}
     for attempt in range(1, 3):
-        # No auth, curlrc, proxy, redirects or trust exceptions.
+        # Optional scoped auth only via stdin; no curlrc, proxy, redirects or trust exceptions.
         # Inspect the status even for HTTP errors; never print response bodies.
         result = subprocess.run(
             ["curl", "-q", "--silent", "--proto", "=https",
              "--noproxy", "*", "--connect-timeout", "5", "--max-time", "10",
              "--max-filesize", str(MAX_BYTES), "--header", "Accept: application/vnd.github+json",
              "--user-agent", "Immich-Vega-disposable-contract",
-             "--write-out", "\n%{http_code}\n%header{link}", BASE + path],
-            capture_output=True, timeout=12, check=False,
+             "--write-out", "\n%{http_code}\n%header{link}", *options, BASE + path],
+            input=header_input, env=child_env, capture_output=True, timeout=12, check=False,
         )
         retry = False
         if result.returncode:
@@ -84,7 +95,13 @@ def check(review, release, rows):
 if __name__=="__main__":
     try:
         review=json.loads(Path(__file__).with_name("upstream-review.json").read_text())
-        check(review,fetch("/releases/latest"),fetch("/security-advisories?per_page=100"))
+        token=os.environ.pop("IMMICH_METADATA_TOKEN",None)
+        if os.environ.get("GITHUB_ACTIONS")=="true":
+            if not token:
+                raise ReviewError("hosted metadata token missing")
+        elif token is not None:
+            raise ReviewError("metadata token only allowed in hosted workflow")
+        check(review,fetch("/releases/latest",token),fetch("/security-advisories?per_page=100",token))
     except ReviewError as exc:
         sys.exit("Upstream verification failed: "+str(exc)+"; manual review required.")
     except Exception as exc:

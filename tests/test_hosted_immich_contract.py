@@ -182,6 +182,30 @@ class ContractTests(unittest.TestCase):
                 upstream.fetch(endpoint)
             self.assertEqual(child.call_count,2)
 
+    def test_metadata_token_is_confined_to_fixed_https_endpoints(self):
+        import subprocess
+        token="ghs_synthetic_token_for_testing_only"
+        response=subprocess.CompletedProcess([],0,b"{}\n200\n",b"ignored")
+        with patch.dict(os.environ,{"IMMICH_METADATA_TOKEN":token,"GH_TOKEN":"other-secret"}), patch.object(upstream.subprocess,"run",return_value=response) as child:
+            for endpoint in upstream.ENDPOINTS:
+                self.assertEqual(upstream.fetch(endpoint,token),{})
+                args,kwargs=child.call_args
+                self.assertEqual(args[0][-1],upstream.BASE+endpoint)
+                self.assertNotIn(token," ".join(args[0]))
+                self.assertEqual(kwargs["input"],("Authorization: Bearer "+token+"\n").encode())
+                self.assertNotIn("IMMICH_METADATA_TOKEN",kwargs["env"])
+                self.assertNotIn("GH_TOKEN",kwargs["env"])
+                self.assertNotIn("--location",args[0])
+            self.assertEqual(child.call_count,2)
+            for endpoint in ("/other","https://foreign.invalid"):
+                with self.assertRaises(upstream.ReviewError):upstream.fetch(endpoint,token)
+            with self.assertRaises(upstream.ReviewError):upstream.fetch("/releases/latest",token+"\nInjected: true")
+            self.assertEqual(child.call_count,2)
+        with patch.object(upstream.subprocess,"run",return_value=response) as child:
+            upstream.fetch("/releases/latest")
+            self.assertIsNone(child.call_args.kwargs["input"])
+            self.assertNotIn("@-",child.call_args.args[0])
+
     def test_upstream_review_drift(self):
         review={"tag":"v3.4.2","compose_sha256":"a"*64,"advisories":[]}
         release={"tag_name":"v3.4.2","draft":False,"prerelease":False,

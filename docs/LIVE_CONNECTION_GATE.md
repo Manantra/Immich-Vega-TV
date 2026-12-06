@@ -1292,3 +1292,42 @@ an app-owned transport/MSE alternative with bounded memory. No private
 video URL or API key passed to a native player, no emulator changes,
 no actual server launched, no live-login or private streaming gate
 changed. Host tests only; real encoder test remains a CI check.
+
+
+## Actual video-range contract and next native probe admission (2026-12-06)
+
+Hosted run 47645105905 at 074ae22 passed, including explicit
+PASS bounded video ranges and authorization checks, client active
+and revoked checks, and scoped cleanup verification. Job
+146068120305 logs confirm the test executed rather than skipped.
+Both Core API runs (47645055528 and 47645051256) passed. This
+establishes the bounded authenticated range contract for the
+synthetic MP4 on actual Immich 3.4.2, not TLS or Vega playback.
+https://github.com/Manantra/Immich-Vega-TV/actions/runs/47645105905
+
+Refined the React Native API review: the public Vega 2.0 reference
+also documents W3CMediaTurboModuleInterface.setSrcWithCustomHeaders.
+Installed react-native-w3cmedia 2.3.5 declares it in the turbo module
+interface and MediaPlayer.d.ts. The public package index exports
+VideoPlayer and W3CMediaTurboModule. This supersedes any implication
+that custom headers are absent from the entire RN package.
+https://developer.amazon.com/docs/vega-api/2.0/interfaces.W3CMediaTurboModuleInterface.amazon-devices_react-native-w3cmedia
+https://developer.amazon.com/docs/vega-native-api/2.0/interfaces.IHtmlMediaElement5.com_amazon_kepler_w3cmedia
+A fresh SDK typecheck of the public VideoPlayer method passed; this is compile-time evidence only.
+
+Before native integration, confirm the supported public player ownership
+and lifecycle path (no private native handle). Use a separate diagnostic
+package outside the production package prefix and exact package-ID cleanup.
+Proposed synthetic fixture: short generated H.264 MP4, two HTTPS origins
+with valid trusted certificates, per-run synthetic header value, no real
+server credentials. Record only origin category, request path category,
+range class, credential match/presence boolean, and bounded counters.
+Predefine expected rejection of plaintext HTTP, invalid/expired/mismatched
+certificates, same-origin and cross-origin redirects, and any request
+with an old header after session replacement or teardown. No public
+listener/credential relay, no CA changes to production, no bypass flags.
+Inspect actual seek/retry behavior, native resource release, cache/metrics
+and bounded memory; a successful range fetch alone does not establish
+these guarantees. Fail closed if the API cannot enforce the policy.
+Physical device and native HTTPS/player tests remain open. No server,
+player or emulator changes were made in this step. No live gate change.

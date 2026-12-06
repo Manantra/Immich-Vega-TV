@@ -1,0 +1,82 @@
+name: Standalone Vega video header diagnostic (build only)
+on:
+  workflow_dispatch:
+    inputs:
+      approve_build:
+        description: Explicitly approve disposable host tests and x86_64 package build only
+        type: boolean
+        default: false
+  push:
+    branches:
+      - diagnostic/vega-video-headers
+    paths:
+      - .github/diagnostic-video-build.request
+permissions:
+  contents: read
+concurrency:
+  group: video-header-diagnostic-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  host:
+    if: ${{ github.repository == 'Manantra/Immich-Vega-TV' && github.ref == 'refs/heads/diagnostic/vega-video-headers' && (github.event_name == 'push' || inputs.approve_build == true) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Confirm explicit push admission
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          request=.github/diagnostic-video-build.request
+          test "$(git diff --name-only HEAD^ HEAD)" = "$request"
+          test "$(cat "$request")" = "build-only $(git rev-parse HEAD^)"
+      - name: Test synthetic host HTTPS and observation gate
+        run: |
+          timeout 60 python3 tests/test_vega_video_header_fixture.py
+          python3 tests/test_video_header_build_admission.py
+          bash -n scripts/build-video-header-diagnostic.sh
+  package:
+    needs: host
+    if: ${{ github.repository == 'Manantra/Immich-Vega-TV' && github.ref == 'refs/heads/diagnostic/vega-video-headers' && (github.event_name == 'push' || inputs.approve_build == true) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      NONINTERACTIVE: 'true'
+      SKIP_VVD_INSTALL: 'true'
+      VEGA_SDK_VERSION: '2.0.15159'
+      VIDEO_HEADER_BUILD_APPROVED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install host prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends curl tar jq ca-certificates build-essential
+      - name: Install pinned Vega SDK without virtual device
+        run: |
+          curl -fsSL https://sdk-installer.vega.labcollab.net/get_vvm.sh -o "$RUNNER_TEMP/get_vvm.sh"
+          SKIP_SDK_INSTALL=true bash "$RUNNER_TEMP/get_vvm.sh"
+          export PATH="$HOME/vega/bin:$PATH"
+          vega sdk install "$VEGA_SDK_VERSION" --non-interactive
+          echo "$HOME/vega/bin" >> "$GITHUB_PATH"
+      - name: Typecheck and build standalone package
+        run: |
+          if [[ -f "$HOME/vega/env" ]]; then source "$HOME/vega/env"; fi
+          vega sdk use "$VEGA_SDK_VERSION"
+          bash scripts/build-video-header-diagnostic.sh
+      - name: Upload diagnostic-only package
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-header-diagnostic-build-only-${{ github.sha }}
+          path: .vega-local/ImmichVideoHeaderFixture/build/x86_64-release/*.vpkg
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7

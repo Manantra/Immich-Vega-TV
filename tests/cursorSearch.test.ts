@@ -153,3 +153,22 @@ test('a version refresh invalidates an in-flight modern search result',async()=>
   finish(Response.json(page([photo],'old')));
   await assert.rejects(pending,{message:'response'});
 });
+
+test('provisional live admission accepts only the reviewed full version tuple',async()=>{
+  const {c,calls}=fixture(()=>page([photo],null));
+  assert.equal(await c.versionForLiveConnection(),3);
+  assert.equal((await c.libraryPhotos()).photos[0].id,id);
+  assert.deepEqual(calls,[{filter:{type:{eq:'IMAGE'},visibility:{eq:'timeline'}},orderBy,size:50}]);
+  for(const version of [{major:2,minor:7,patch:5},{major:3,minor:2,patch:0},
+    {major:3,minor:3,patch:6},{major:3,minor:4,patch:0},{major:3,minor:4,patch:1},
+    {major:3,minor:4,patch:3},{major:3,minor:5,patch:0},{major:4,minor:0,patch:0},
+    {major:3},{major:3,minor:4},{major:3,minor:4,patch:'2'},
+    {major:'3',minor:4,patch:2},{major:3,minor:4,patch:null}]){
+    const {c:other,calls:requests}=fixture(()=>page([],null),version);
+    await assert.rejects(async()=>{
+      await other.versionForLiveConnection();
+      await other.libraryPhotos();
+    },{message:'serverVersion'});
+    assert.deepEqual(requests,[]);
+  }
+});

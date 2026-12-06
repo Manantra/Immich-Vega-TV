@@ -346,7 +346,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     connections.replace(handle);
     let established = false;
     try {
-      const major = await connection.client.version();
+      const major = await (demo ? connection.client.version() : connection.client.versionForLiveConnection());
       if (!active() || !connections.owns(handle)) return;
       const items = await connection.client.albums();
       if (!active() || !connections.owns(handle)) return;

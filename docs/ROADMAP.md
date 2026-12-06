@@ -1,6 +1,6 @@
 # Development roadmap
 
-Updated 2026-12-05. Completed items are scoped to the evidence
+Updated 2026-12-06. Completed items are scoped to the evidence
 described, not claims of production readiness.
 
 ## Milestone 0.1 — Vega proof of concept
@@ -12,7 +12,8 @@ described, not claims of production readiness.
 - [x] Implement local URL validation and read-only client policy.
 - [x] Implement automated host tests for authentication and request handling.
 - [x] Verify the actual app client against disposable Immich 3.4.2, including independent-account isolation.
-- [ ] Verify runtime compatibility with additional supported server versions (v2.7.5 and v3.2.0 schemas reviewed, not actual-server proof).
+- [x] Add provisional exact reported-version admission for the future live setup (3.4.2 only; live gate remains closed).
+- [ ] Review and approve the final supported-version policy. Defer real-server runs of v2.7.5 and v3.2.0, both covered by November security advisories; retain offline protocol compatibility tests.
 - [ ] Verify production native HTTPS, credential input and private-image handling before enabling live login.
 - [ ] Verify a platform-backed secure storage design before any credential persistence.
 - [ ] Build and test on supported physical Fire TV hardware.

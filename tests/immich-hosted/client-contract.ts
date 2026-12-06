@@ -58,7 +58,7 @@ async function run(){
   }
   require(phase==='active');
   stage='version';
-  const major=await client.version();require(major===3);
+  const major=await client.versionForLiveConnection();require(major===3);
   stage='albums';
   const albums=await client.albums();ids(albums,[album]);require(albums[0].assetCount===54);
   stage='timeline';
@@ -69,7 +69,7 @@ async function run(){
   stage='album-photos';
   await twoPages(client,p=>client.albumPhotos(album,major,p),photos.slice(0,54).reverse());
   await errorKind(()=>client.albumPhotos(album,major,timelineCursor),'config');
-  const foreign=clientFor(key);require(await foreign.version()===3);
+  const foreign=clientFor(key);require(await foreign.versionForLiveConnection()===3);
   await errorKind(()=>foreign.libraryPhotos(false,timelineCursor),'config');
   stage='people-video';
   const peoplePage=await client.people();
@@ -118,7 +118,7 @@ async function run(){
   const economy=await client.viewerImage(photos[0],undefined,'thumbnail');
   image(economy.uri);require(economy.quality==='thumbnail');
   stage='permission-errors';
-  const limitedClient=clientFor(limited);require(await limitedClient.version()===3);
+  const limitedClient=clientFor(limited);require(await limitedClient.versionForLiveConnection()===3);
   await errorKind(()=>limitedClient.libraryPhotos(),'permission');
   await errorKind(()=>clientFor(limited).preview(photos[0]),'permission');
   await errorKind(()=>limitedClient.people(),'permission');
@@ -130,7 +130,7 @@ async function run(){
     second.album!==album&&uuid.test(second.photo)&&!photos.includes(second.photo)&&
     !videos.some(v=>v[0]===second.photo));
   const other=clientFor(second.key);
-  require(await other.version()===3);
+  require(await other.versionForLiveConnection()===3);
   const ownAlbums=await other.albums();ids(ownAlbums,[second.album]);require(ownAlbums[0].assetCount===1);
   for(const favorite of [false,true]){
     const page=await other.libraryPhotos(favorite);

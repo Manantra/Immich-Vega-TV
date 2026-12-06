@@ -49,7 +49,7 @@ export function readUrl(input: string) {
 }
 
 export class ImmichError extends Error {
-  constructor(public readonly kind: 'config' | 'auth' | 'permission' | 'network' | 'server' | 'response' | 'unsupported') {
+  constructor(public readonly kind: 'config' | 'auth' | 'permission' | 'network' | 'server' | 'response' | 'unsupported' | 'serverVersion') {
     super(kind);
     this.name = 'ImmichError';
   }
@@ -178,8 +178,19 @@ export class ImmichClient {
     return this.request(path, r => r.json(), body);
   }
 
-  async version(): Promise<number> {
+  version(): Promise<number> {
+    return this.negotiateVersion(false);
+  }
+  // Provisional live admission: only the exact reported version reviewed on a
+  // disposable real server. This is separate from protocol compatibility.
+  // Review upstream security advisories again before opening the release gate.
+  versionForLiveConnection(): Promise<number> {
+    return this.negotiateVersion(true);
+  }
+  private async negotiateVersion(reviewedOnly: boolean): Promise<number> {
     const v = record(await this.json('/server/version'));
+    if (reviewedOnly && (v.major !== 3 || v.minor !== 4 || v.patch !== 2))
+      throw new ImmichError('serverVersion');
     if (v.major !== 2 && v.major !== 3) throw new ImmichError('unsupported');
     // Major-only responses are retained for existing synthetic/legacy clients.
     // Malformed explicit minor/patch values never select a mode.

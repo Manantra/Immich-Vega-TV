@@ -48,7 +48,8 @@ const en = {
   network: 'Could not connect securely to the server.',
   serverError: 'The server returned an error.',
   response: 'The server returned an unexpected response.',
-  unsupported: 'This prototype targets Immich 2.x and 3.x.',
+  unsupported: 'This operation is not supported.',
+  serverVersion: 'This prototype currently admits only Immich 3.4.2 for live connections. Other versions require security and compatibility review.',
   unknown: 'Unexpected error.',
 };
 const de: Record<keyof typeof en, string> = {
@@ -99,7 +100,8 @@ const de: Record<keyof typeof en, string> = {
   network: 'Keine sichere Serververbindung möglich.',
   serverError: 'Der Server meldet einen Fehler.',
   response: 'Unerwartete Antwort des Servers.',
-  unsupported: 'Dieser Prototyp unterstützt Immich 2.x und 3.x.',
+  unsupported: 'Diese Funktion wird nicht unterstützt.',
+  serverVersion: 'Dieser Prototyp lässt derzeit nur Immich 3.4.2 für echte Verbindungen zu. Andere Versionen müssen auf Sicherheit und Kompatibilität geprüft werden.',
   unknown: 'Unerwarteter Fehler.',
 };
 export const strings = {en, de};

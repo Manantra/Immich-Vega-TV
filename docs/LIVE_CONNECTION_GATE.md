@@ -1185,3 +1185,55 @@ Open question for Amazon: supported component ID and manifest/privilege
 requirements for third-party access to private keystore, supported
 persistent AEAD key lifecycle and VVD/retail security guarantees.
 Request guidance before implementing a native probe. No forum post sent.
+
+## Provisional live server-version admission (2026-12-06)
+
+Both Core API CI runs for 871da73 passed (47580505744,
+47580500448). The approved separate public Keystore Q&A was posted:
+https://community.amazondeveloper.com/t/vega-os-2-0-supported-persistent-private-keystore-for-third-party-app-credentials/30099
+No keystore implementation is assumed pending official guidance.
+
+Refreshed public upstream release and advisory metadata using the
+GitHub API. Latest stable release returned v3.4.2 (2026-11-18).
+November 10 advisories GHSA-qcp2-7vph-gq64, GHSA-v7v2-63g5-gwf7
+and GHSA-7j23-rprg-3g5q all list affected versions <= v3.3.6
+and patched version v3.4.0. They concern read-scoped key write
+behavior, partner locked-folder metadata exposure, and OAuth account
+linking/takeover respectively. See:
+https://github.com/immich-app/immich/security/advisories
+https://github.com/immich-app/immich/security/advisories/GHSA-qcp2-7vph-gq64
+https://github.com/immich-app/immich/security/advisories/GHSA-v7v2-63g5-gwf7
+https://github.com/immich-app/immich/security/advisories/GHSA-7j23-rprg-3g5q
+These upstream issues are not proof of an exploit in our app. This
+review is not a comprehensive vulnerability assessment.
+
+Do not treat old schema compatibility as permission to recommend or
+run vulnerable servers. Deferred the proposed real v2.7.5 and v3.2.0
+server runs; no containers, images, networks, volumes or hosted jobs
+started. The conservative provisional development policy is exact
+reported 3.4.2, the already real-server-tested release, not all versions
+above a minimum. This is not a final supported-version commitment.
+Before release, review the security metadata and support policy again;
+future security patches must not be stranded by an outdated allowlist.
+
+Added versionForLiveConnection() in the app client and wired the
+future live setup to call it before albums, preserving the existing
+connection cleanup on failure. Only the exact numeric major/minor/
+patch tuple 3/4/2 passes. Older, unknown/newer, partial and malformed
+reported tuples reject with a localized version error. The legacy
+version() negotiation remains available for offline fixtures and
+protocol tests, and future hosted client contract runs now call the
+strict admission method. A reported version is not attestation of the
+server binary or security status; the check occurs after the HTTPS
+version request (which currently carries the API key), not before
+any credential exchange. It is an app setup check, not a native
+transport-wide security boundary. Existing trust and authorization
+requirements remain. No production live gate opened.
+
+All 240 TypeScript host tests passed; the new regression checks
+13 rejected tuples and no follow-on search in the tested sequence,
+plus cursor-mode acceptance of 3.4.2. SDK TypeScript check passed
+in a fresh temporary source copy using the existing SDK dependencies.
+No device build/install or actual-server rerun performed. Logs:
+.vega-local/core-reviewed-live-version.log and
+.vega-local/reviewed-version-sdk-typecheck.log.

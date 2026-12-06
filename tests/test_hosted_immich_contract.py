@@ -23,6 +23,63 @@ import startup_diagnostics as diag
 
 
 class ContractTests(unittest.TestCase):
+    def test_video_range_is_bounded_and_never_follows_redirects(self):
+        asset=str(uuid.uuid4())
+        def fixture(status=206,**changes):
+            connection=Mock(); response=connection.getresponse.return_value
+            response.status=status; response.read.return_value=b"x"*128
+            headers={"Content-Type":"video/mp4","Content-Range":"bytes 0-127/1024","Content-Length":"128",**changes}
+            response.getheader.side_effect=lambda name,default="":headers.get(name,default)
+            return connection,response
+        connection,response=fixture()
+        with patch.object(http.client,"HTTPConnection",return_value=connection) as opener:
+            self.assertEqual(c.video_range(asset,0,key="synthetic"),(1024,b"x"*128))
+            opener.assert_called_once_with("127.0.0.1",18283,timeout=15)
+            connection.request.assert_called_once_with("GET","/api/assets/"+asset+"/video/playback",headers={"Accept":"video/mp4","Accept-Encoding":"identity","Range":"bytes=0-127","x-api-key":"synthetic"})
+            response.read.assert_called_once_with(129);connection.close.assert_called_once()
+        for status,headers in [(200,{}),(302,{}),(206,{"Content-Range":"bytes 1-128/1024"}),(206,{"Content-Range":"bytes 0-127/127"}),(206,{"Content-Length":"129"}),(206,{"Content-Type":"text/html"}),(206,{"Content-Encoding":"gzip"})]:
+            connection,response=fixture(status,**headers)
+            with patch.object(http.client,"HTTPConnection",return_value=connection):
+                with self.assertRaises(c.ContractError):c.video_range(asset,0,key="synthetic")
+                response.read.assert_not_called();connection.close.assert_called_once()
+        for size in (127,129):
+            connection,response=fixture();response.read.return_value=b"x"*size
+            with patch.object(http.client,"HTTPConnection",return_value=connection):
+                with self.assertRaises(c.ContractError):c.video_range(asset,0)
+        for status in (401,403):
+            connection,response=fixture(status)
+            with patch.object(http.client,"HTTPConnection",return_value=connection):
+                self.assertIsNone(c.video_range(asset,0,denied_access=True));response.read.assert_not_called()
+        connection,response=fixture(400,**{"Content-Type":"application/json"});response.read.return_value=b'{"message":"Not found or no asset.view access"}'
+        with patch.object(http.client,"HTTPConnection",return_value=connection):
+            self.assertIsNone(c.video_range(asset,0,key="synthetic",foreign=True));response.read.assert_called_once_with(4097)
+            response.read.return_value=b'{"message":"other"}'
+            with self.assertRaises(c.ContractError):c.video_range(asset,0,key="synthetic",foreign=True)
+        for status in (200,206,302):
+            connection,response=fixture(status)
+            with patch.object(http.client,"HTTPConnection",return_value=connection):
+                with self.assertRaises(c.ContractError):c.video_range(asset,0,denied_access=True)
+                response.read.assert_not_called()
+        with patch.object(http.client,"HTTPConnection") as opener:
+            for start in (-1,True,256):
+                with self.assertRaises(c.ContractError):c.video_range(asset,start)
+            with self.assertRaises(c.ContractError):c.video_range(asset,0,key="bad\nkey")
+            opener.assert_not_called()
+
+    def test_video_range_replay_and_account_check_sequence(self):
+        asset=str(uuid.uuid4()); first=(1024,b"a"*128); second=(1024,b"b"*128)
+        with patch.object(c,"video_range",side_effect=[first,second,first,None,None,None,None]) as probe:
+            c.check_video_ranges(asset,"own","limited","wrong","foreign")
+            self.assertEqual([(x.args,x.kwargs) for x in probe.call_args_list],[
+                ((asset,0),{"key":"own"}),((asset,128),{"key":"own"}),((asset,0),{"key":"own"}),
+                ((asset,0),{"key":None,"denied_access":True}),((asset,0),{"key":"wrong","denied_access":True}),
+                ((asset,0),{"key":"limited","denied_access":True}),((asset,0),{"key":"foreign","foreign":True})])
+        for responses in ([first,second,(1024,b"c"*128)],[first,(2048,b"b"*128),first]):
+            with patch.object(c,"video_range",side_effect=responses) as probe:
+                with self.assertRaisesRegex(c.ContractError,"replay or length mismatch"):
+                    c.check_video_ranges(asset,"own","limited","wrong","foreign")
+                self.assertEqual(probe.call_count,3)
+
     def test_synthetic_png_and_multipart(self):
         images=[c.png(n) for n in range(1,56)]
         self.assertEqual(len(set(images)),55)

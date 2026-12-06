@@ -4,6 +4,7 @@
 import http.client
 import json
 import os
+import re
 import secrets
 import struct
 from datetime import datetime, timedelta, timezone
@@ -154,6 +155,53 @@ def video_metadata_ready(key, videos):
         if pending:
             time.sleep(2)
     require(not pending,"video metadata readiness timeout")
+
+
+def video_range(asset, start, *, key=None, foreign=False, denied_access=False):
+    # Dedicated loopback-only diagnostic, not an app transport capability.
+    # Never accept arbitrary URLs/ranges or follow redirects. No whole-file read.
+    require(type(start) is int and start in (0,128), "invalid diagnostic video range")
+    asset=valid_id(asset)
+    end=start+127
+    headers={"Accept":"video/mp4", "Accept-Encoding":"identity", "Range":f"bytes={start}-{end}"}
+    if key is not None:
+        require(isinstance(key,str) and re.fullmatch(r"[!-~]{1,512}",key),"invalid diagnostic key")
+        headers["x-api-key"]=key
+    connection=http.client.HTTPConnection(HOST,PORT,timeout=15)
+    try:
+        connection.request("GET","/api/assets/"+asset+"/video/playback",headers=headers)
+        response=connection.getresponse()
+        status=response.status
+        if foreign or denied_access:
+            if foreign and status==400:
+                body=response.read(4097)
+                require(len(body)<=4096,"oversized access error")
+                require_object_access_error(response.getheader("Content-Type",""),body,"asset.view")
+            else:
+                require(status in ((403,404) if foreign else (401,403)),"video authorization rejection failed: HTTP "+str(status))
+            return None
+        require(status==206,"video range expected HTTP 206; got "+str(status))
+        require(response.getheader("Content-Type","").split(";",1)[0].strip().lower()=="video/mp4","unexpected video MIME")
+        require(response.getheader("Content-Encoding","").lower() in ("","identity"),"unexpected video encoding")
+        match=re.fullmatch(r"bytes ([0-9]+)-([0-9]+)/([0-9]{1,12})",response.getheader("Content-Range",""))
+        require(match is not None and match[1]==str(start) and match[2]==str(end) and int(match[3])>end,"unexpected video content range")
+        require(response.getheader("Content-Length","")=="128","unexpected video range length")
+        payload=response.read(129)
+        require(len(payload)==128,"unexpected video payload length")
+        return int(match[3]),payload
+    finally:
+        connection.close()
+
+
+def check_video_ranges(asset,key,limited,wrong,foreign_key):
+    first=video_range(asset,0,key=key)
+    second=video_range(asset,128,key=key)
+    replay=video_range(asset,0,key=key)
+    require(first==replay and first[0]==second[0],"video range replay or length mismatch")
+    for secret in (None,wrong,limited):
+        video_range(asset,0,key=secret,denied_access=True)
+    video_range(asset,0,key=foreign_key,foreign=True)
+    print("PASS bounded video ranges and authorization checks",flush=True)
 
 
 def ready():
@@ -443,6 +491,7 @@ def run():
     wrong = secrets.token_urlsafe(32)
     second_token,second_key_id,second=isolated_account(admin,key,album_id,photos,people)
     print("PASS independent account API isolation",flush=True)
+    check_video_ranges(videos[0][0],key,limited,wrong,second["key"])
     client_contract(key, limited, wrong, album_id, photos, "active", videos, people, second)
     status,_,_=request("DELETE","/api-keys/"+second_key_id,token=second_token)
     require(status==204,"second key revocation failed")
@@ -464,6 +513,7 @@ def run():
         require(status==204,"key revocation failed")
     denied("GET","/albums",key=key)
     denied("GET","/albums",key=limited)
+    video_range(videos[0][0],0,key=key,denied_access=True)
     client_contract(key, limited, wrong, album_id, photos, "revoked", videos, people)
     print("PASS missing permissions, wrong key, write/admin rejection and revocation",flush=True)
 

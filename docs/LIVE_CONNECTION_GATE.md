@@ -1237,3 +1237,58 @@ in a fresh temporary source copy using the existing SDK dependencies.
 No device build/install or actual-server rerun performed. Logs:
 .vega-local/core-reviewed-live-version.log and
 .vega-local/reviewed-version-sdk-typecheck.log.
+
+## Authenticated private video: native header API and bounded hosted probe (2026-12-06)
+
+Both Core API CI runs for c614fd1 passed (47590485008 and
+47590481452). Experimental VVD smoke run 47590481458 was still
+in progress when checked. No new hosted run dispatched here.
+
+Official Vega Native 2.0 references document IW3CMedia5 and
+IHtmlMediaElement5, including an opaque custom header builder and
+atomic setSrcWithCustomHeaders(url, headers). Verified those
+interfaces in the installed SDK 2.0.15159 ARM64 w3cmedia.idl.
+The IDL associates the headers with the supplied source URL, and
+specifies a new header object for each URL. The installed React
+Native W3C media 2.3.5 public VideoPlayer/HTMLMediaElement declarations
+expose src/srcObject but no corresponding custom-header method was
+found there. Native availability is a promising candidate, not an
+existing safe integration with our React Native player. References:
+https://developer.amazon.com/docs/vega-native-api/2.0/README.com_amazon_kepler_w3cmedia
+https://developer.amazon.com/docs/vega-native-api/2.0/interfaces.IHtmlMediaElement5.com_amazon_kepler_w3cmedia
+https://developer.amazon.com/docs/vega/2.0/media-player-select-playback
+https://developer.amazon.com/docs/vega/2.0/vega-release-notes
+MSE is another documented path but requires app-controlled compatible
+media segments/buffering; an arbitrary progressive MP4 is not assumed
+to be directly appendable. Release notes also warn against removing
+SourceBuffer during an append. No new media library adopted.
+
+Reviewed official tagged Immich v3.4.2 asset-media.controller.ts:
+GET /assets/{id}/video/playback requires asset.view and advertises
+byte-range support. Prepared dedicated loopback-only hosted contract
+probe (not production transport) for 128-byte ranges 0-127 and
+128-255, first-range replay and total consistency. Requires HTTP 206,
+MP4 MIME, identity encoding, exact Content-Range and Content-Length,
+and exact bounded payload size. Refuses whole-file HTTP 200 and
+redirects before reading their bodies. Checks no key, wrong key,
+missing scope, independent foreign account, and revoked owner key.
+Foreign HTTP 400 only accepted with the already reviewed exact
+asset.view access error, bounded to 4096 bytes; no secret-bearing
+responses logged. Existing hosted workflow isolation/admission remains.
+Mock tests cover positive, malformed and denied responses, size bounds,
+redirect refusal, replay consistency and authorization test order.
+This does not prove actual server response or playback behavior yet.
+
+Next: explicitly approved disposable hosted contract run; then a
+separate native synthetic HTTPS media probe using distinct package
+namespace, exact package cleanup and controlled fixture endpoints.
+Before handing any real API key to the native player, demonstrate
+header behavior on initial/range/seek/retry requests, valid TLS and
+certificate failures, same/cross-origin redirects (no secret leakage,
+fail closed), teardown and late requests, storage/cache and metrics
+behavior, account isolation and physical hardware. If those guarantees
+cannot be established, leave private streaming disabled and evaluate
+an app-owned transport/MSE alternative with bounded memory. No private
+video URL or API key passed to a native player, no emulator changes,
+no actual server launched, no live-login or private streaming gate
+changed. Host tests only; real encoder test remains a CI check.

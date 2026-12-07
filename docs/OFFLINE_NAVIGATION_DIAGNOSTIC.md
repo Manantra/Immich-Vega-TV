@@ -361,3 +361,25 @@ matching marker PID, positive exact audit counts/order, failure
 markers, missing/invalid phases, insufficient samples and guard
 thresholds. No real monitor session, fresh build or device action
 was performed for this revision.
+
+## Profile package build (2026-12-08)
+
+At 787d7e9, a fresh official SDK 2.0.15159 helloWorld consumer reused
+the verified 0.0.26 module package and unchanged audited navigation
+sources. Offline npm installation, whole-consumer TypeScript check
+and ARM64 Release build passed. No unused video screen or explicit
+network manager permission was included.
+
+Local artifact:
+.vega-local/CaresOfflineNavigationProfileProbe/build/aarch64-release/caresofflinenavigationprofileprobe_aarch64.vpkg
+Size: 2586770 bytes.
+SHA-256: f7d46b946f79c7b7749fe06df436e1f55d7c7815f16949fa1617e7f2a2c0b64b
+
+VPT reports zero manifest errors and successful ABI validation, with
+default-icon information and regenerated meta-info warning. Extracted
+manifest has exact com.manantra.immichofflinenavprofile package and
+.main component, OS 2.0 minimum/target. Bundle has audit-v2 markers,
+not prior diagnostic or live gate markers. The sole packaged native
+library is byte-identical to the verified audit module; no certificate,
+key or video files in listing. No device action or memory observation
+yet; separate runtime authorization required.

@@ -1,0 +1,135 @@
+# Vega public-release gate register (planning draft, 2026-12-08)
+
+Complements ROADMAP.md, LIVE_CONNECTION_GATE.md, OFFLINE_NAVIGATION_DIAGNOSTIC.md,
+RELEASE_LICENSES.md, PRIVACY.md and SBAP_RELEASE_STRATEGY.md. A gate is closed
+only by scoped evidence for the intended release artifact, not a successful
+unrelated diagnostic. All items below are open unless explicitly stated.
+No live-gate, account, distribution, license or production-code change authorized.
+
+## P0: parallel blockers
+
+- R01 Product scope: decide photo-first vs authenticated video in v1;
+  clearly disable/omit unverified features and accurately describe parity
+  with the separate Fire OS app. Decide supported languages, OS/device
+  matrix and server versions. No offline placeholder as a working client.
+- R02 Physical Vega hardware: obtain access to a supported retail Fire TV
+  Stick or authorized tester; test the actual release candidate there.
+  Amazon explicitly requires physical-device testing before submission.
+- R03 Rights: resolve GPL-3.0 and actual Amazon SDK/static archive terms,
+  corresponding source, distributor terms/DRM and generated module
+  redistribution; obtain qualified review or redesign where necessary.
+  Verify Immich/FUTO name/logo permission and artwork rights; no assumed
+  permission based on open-source code. Final publisher/package identity.
+- R04 Renderer: execute the prepared same-process audit profile; follow
+  with matched realistic-size synthetic images and no-image controls,
+  repeated runs and target-specific performance gates. Distinguish logical
+  visibility, issued path absence, retained memory and actual cache eviction.
+  Follow up existing support questions; no unsupported cache controls.
+- R05 Production architecture: move reviewed scoped native file ownership
+  and lifecycle into main app; eliminate legacy unbounded response path
+  for images. Integrate navigation, account ownership, cancel/close,
+  recover safely, test failure handling. Keep live gate closed meanwhile.
+- R06 HTTPS: verify integrated production transport with exact release
+  trust asset, valid endpoints, invalid cert/host, redirect/downgrade,
+  DNS IPv4/v6, private LAN, reverse proxy, timeout/size/cancel and no
+  credentials on unintended destinations. Decide HTTP/private CA policy;
+  no TLS bypass. Versioned CA and dependency security maintenance.
+- R07 Credentials: safe actual remote input, masked display, minimal
+  read scopes, revocation, redaction, no logs/storage leaks. Use session-only
+  if supported persistent private key storage is not confirmed. If persistence
+  chosen, verify platform-backed encryption and deletion/lifecycle on retail.
+- R08 End-to-end: disposable real supported Immich server(s), actual
+  native production app with synthetic accounts, verify permissions,
+  retained cursors, already displayed/in-flight revocation policy, cache
+  invalidation, background, restart, account change and failure cases.
+  Existing hosted 3.4.2 contract passed; native offline audit passed 40
+  accepted file responses across two accounts. Neither alone closes R08.
+- R09 Video if offered: trusted native custom-header playback, no redirect
+  leakage, ranges/seeks/retries, decoder/codec and audio behavior, release,
+  account changes, storage/metrics/privacy and performance. If unresolved,
+  remove private playback from v1 and its claims/permissions.
+- R10 Controlled live gate: review all relevant evidence and explicitly
+  authorize enabling login in a separate reviewed candidate; re-test actual
+  complete production flow. No gate switch just for SBAP.
+
+## P1: release quality and compliance
+
+- R11 Feature completeness: albums, timeline, pagination, sharing, people,
+  favorites, viewer/slideshow, reconnect, empty/error/loading and input UX;
+  large libraries, varied image formats/rotation, focus/back/remote,
+  localization, readable TV layout/accessibility. Test only shipped features.
+- R12 Device QA: cold/warm startup, first image, latency, memory, long
+  slideshow, repeated sessions, poor/offline network, resource exhaustion,
+  interruption/sleep/resume, forced termination, reboot, upgrade/uninstall,
+  privacy after session teardown. Use official test criteria, physical
+  supported hardware and actual signed/store-equivalent candidate.
+- R13 Security/release supply chain: current upstream Immich security
+  advisories and pinned supported versions; dependencies, CA, SBOM, notices,
+  secret scan, reproducible build provenance, CI tests, package validation,
+  diagnostic exclusions, minimal privileges and release checksum/tag.
+  Review applicable package arch (official Vega instructions specify armv7
+  retail example; ARM64 VVD package alone is not a retail artifact).
+- R14 Privacy/legal: final audited data flows, local data retention/reset,
+  external self-hosted account distinction and deletion guidance, system
+  metrics/crash behavior, public HTTPS privacy notice DE/EN, accurate
+  Amazon privacy labels, publisher/contact, applicable German/EU obligations
+  incl. trader status, age/content and export questions as applicable.
+  No claim of zero telemetry without evidence.
+- R15 Store listing: truthful title/description/keywords/category,
+  free/no ads/no IAP proposal, regions/languages, original icons,
+  Fire TV screenshots of shipped app, support/website/privacy URLs,
+  age/content questionnaire and rights documentation. Verify current
+  console asset specs and both OS tracks if sharing listing.
+- R16 Review environment: separately approved isolated synthetic Immich
+  demo accessible to reviewer via trusted TLS, regular restricted account,
+  time-bounded credentials via private console testing instructions,
+  no user media or unrestricted admin key; verify from outside network,
+  availability during review, revoke after review with planned retention.
+- R17 Release candidate: merge reviewed feature branch, version/build
+  number, required manifest main category and actual target device filters,
+  release build and signing/ingestion workflow; exact source and license
+  delivery, regression re-run, security/privacy review, physical smoke,
+  optional LAT when useful. Verify no real secrets or diagnostic artifacts.
+- R18 Submission: check account permissions/identity and actual listing
+  status; explicit approval of exact binary hash, metadata, scope and
+  terms before upload/submit; respond to review, fix and re-test,
+  verify public Live on Appstore and fresh store install/launch.
+- R19 Operations: release notes, public setup/version/support docs,
+  vulnerability contact, monitor reports and dependencies, escalation,
+  stop distribution/update plan, review fixture cleanup, controlled update
+  process. No secret logging or automatic data collection added.
+
+## Separate Fire OS / SBAP track
+
+Amazon's current cutoff is 2026-12-31 published app, not submission.
+Confirm free-app eligibility, opt-in and timezone/account status with
+existing private support case; do not disclose account details publicly.
+Evaluate the separate Fire OS candidate independently and only submit
+if its own hardware, safety, rights and store gates pass. Dec 15 is a
+conditional target, not a promise. One listing with separate OS release
+tracks is supported, subject to accurate common metadata/rights and
+operator decision. Vega can follow later; deadline never relaxes gates.
+No new Fire OS or console inspection in this planning review.
+
+## Official references checked 2026-12-08
+
+- https://developer.amazon.com/docs/vega/2.0/test-before-submission
+- https://developer.amazon.com/docs/vega/2.0/app-submission
+- https://developer.amazon.com/docs/vega/2.0/build-an-app
+- https://developer.amazon.com/docs/app-submission/presubmission-checklist.html
+- https://developer.amazon.com/docs/app-submission/test-criteria
+- https://developer.amazon.com/docs/app-submission/add-store-listing-information
+- https://developer.amazon.com/docs/app-submission/add-policy-and-compliance-details
+- https://developer.amazon.com/docs/app-submission/user-account-and-data-deletion
+- https://developer.amazon.com/docs/app-submission/submitting-apps-to-amazon-appstore
+- https://developer.amazon.com/docs/app-submission/add-release-details
+- https://developer.amazon.com/docs/vega/2.0/live-app-testing
+- https://developer.amazon.com/support/legal/pml
+- https://developer.amazon.com/support/legal/da
+- https://www.developer.amazon.com/docs/reports-promo/small-business-accelerator
+- https://immich.app/blog/immich-joins-futo
+- https://github.com/immich-app/immich/security/advisories
+
+Several linked pages were available as indexed official excerpts rather
+than full page opens; recheck exact console and packaging requirements
+on the selected release date. No legal opinion or store approval.

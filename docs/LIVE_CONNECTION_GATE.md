@@ -1375,3 +1375,41 @@ establish deletion of media cached before revocation.
 Local mocked hosted-contract suite: 21 passed, one real FFmpeg test skipped
 (22 total). No new hosted server started. Actual grant/revoke behavior still
 requires an approved hosted run. No production or gate change.
+
+### Shared album result and partner-sharing preparation (2026-12-07)
+
+Hosted run 47867806949 at 955112b passed; job 146798790062 explicitly
+logged PASS shared album grant, scoped access and revocation, actual Immich
+contract completion and scoped cleanup verification. Core API run
+47867759438 passed. No native build was performed in the hosted contract.
+https://github.com/Manantra/Immich-Vega-TV/actions/runs/47867806949
+This verifies actual Immich 3.4.2 album membership grant/revoke for the
+synthetic fixtures and existing read-scoped keys, not cache invalidation or
+client shared-album UI behavior. The regular actual-client contract ran
+before the sharing scenario.
+
+Prepared a separate one-way partner grant after the album grant was revoked.
+Reviewed v3.4.2 partner controller, service, table, search service and access
+repository. The default inTimeline flag is false. Changing it controls the
+search universe, not direct object permission. Test fixture owner grants
+sharing, the recipient toggles timeline inclusion on and off, then owner
+revokes. Both app keys retain their original four read scopes. Check exact
+photo/video timeline sets in all phases, direct thumbnail/preview and
+bounded video range access while shared (even with timeline inclusion off),
+archive image denial, unshared album list-item access/filter refusal,
+reverse-direction denial, read-key partner mutation rejection, and direct
+access denial after revocation. Verify owner still has access. No real data.
+https://github.com/immich-app/immich/blob/v3.4.2/server/src/controllers/partner.controller.ts
+https://github.com/immich-app/immich/blob/v3.4.2/server/src/services/partner.service.ts
+https://github.com/immich-app/immich/blob/v3.4.2/server/src/schema/tables/partner.table.ts
+https://github.com/immich-app/immich/blob/v3.4.2/server/src/services/search.service.ts
+https://github.com/immich-app/immich/blob/v3.4.2/server/src/repositories/access.repository.ts
+Hidden is not equivalent to locked: the tagged partner access query includes
+Timeline and Hidden for direct object permission. Exact timeline results
+must omit hidden/archive fixtures, but this test does not assert direct
+hidden denial. Locked-folder behavior, partner favorites/person filters,
+partner-specific app client integration, cache invalidation and public
+links are not covered. No new permission or feature enabled in the app.
+Local mocked suite: 22 passed, one real FFmpeg test skipped (23 total).
+No actual partner grant occurred; a new approved hosted run is required.
+No production code, local server, device or live gate changes.

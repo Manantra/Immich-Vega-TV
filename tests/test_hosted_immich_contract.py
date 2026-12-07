@@ -107,6 +107,39 @@ class ContractTests(unittest.TestCase):
                 c.check_shared_album("owner-token","owner-key","viewer-token",second,private,photos)
             revoke.assert_not_called()
 
+    def test_partner_sharing_direction_timeline_and_revocation(self):
+        photos=[str(uuid.uuid4()) for _ in range(55)]
+        videos=[(str(uuid.uuid4()),1000) for _ in range(14)]
+        private,owner,viewer,own,other_photo=[str(uuid.uuid4()) for _ in range(5)]
+        second={"key":"second-key","album":own,"photo":other_photo}
+        route="/partners/"+owner
+        results=[{"id":owner,"isAdmin":False},{"id":viewer,"isAdmin":False},
+                 {"id":viewer,"inTimeline":False},{"id":owner,"inTimeline":True},
+                 {"id":owner,"inTimeline":False}]
+        payload=(1024,b"x"*128)
+        with patch.object(c,"json_call",side_effect=results) as api, patch.object(c,"search") as search, patch.object(c,"foreign_read_denied") as denied, patch.object(c,"foreign_filter_denied") as filters, patch.object(c,"image_ready") as ready, patch.object(c,"video_range",side_effect=[None,payload,payload,payload,payload,payload,payload,None,payload]) as ranges, patch.object(c,"denied") as mutation, patch.object(c,"request",return_value=(204,"",b"")) as revoke:
+            c.check_partner_sharing("owner-token","owner-key","viewer-token",second,private,photos,videos)
+            self.assertEqual(api.call_args_list[2].kwargs,{"expected":201,"token":"owner-token","data":{"sharedWithId":viewer}})
+            self.assertEqual(api.call_args_list[3].args,("PUT",route))
+            self.assertEqual(api.call_args_list[3].kwargs,{"token":"viewer-token","data":{"inTimeline":True}})
+            self.assertEqual(api.call_args_list[4].kwargs,{"token":"viewer-token","data":{"inTimeline":False}})
+            all_photos=[other_photo,*reversed(photos[:53])]
+            all_videos=[v[0] for v in reversed(videos[:13])]
+            self.assertEqual([x.args[2] for x in search.call_args_list],
+                [[other_photo],[],[other_photo],[],all_photos,all_videos,[other_photo],[],[other_photo],[]])
+            self.assertEqual(denied.call_count,10)
+            filters.assert_called_once_with("second-key","albumIds",private)
+            self.assertEqual(ready.call_count,7)
+            self.assertEqual(ranges.call_count,9)
+            self.assertEqual(ranges.call_args_list[0].kwargs,{"key":"second-key","foreign":True})
+            self.assertEqual(ranges.call_args_list[-2].kwargs,{"key":"second-key","foreign":True})
+            mutation.assert_called_once_with("PUT",route,key="second-key",data={"inTimeline":False})
+            revoke.assert_called_once_with("DELETE","/partners/"+viewer,token="owner-token")
+        with patch.object(c,"json_call",side_effect=results[:2]+[{"id":viewer,"inTimeline":True}]), patch.object(c,"search"), patch.object(c,"foreign_read_denied"), patch.object(c,"video_range"), patch.object(c,"request") as revoke:
+            with self.assertRaisesRegex(c.ContractError,"partner creation mismatch"):
+                c.check_partner_sharing("owner-token","owner-key","viewer-token",second,private,photos,videos)
+            revoke.assert_not_called()
+
     def test_synthetic_png_and_multipart(self):
         images=[c.png(n) for n in range(1,56)]
         self.assertEqual(len(set(images)),55)

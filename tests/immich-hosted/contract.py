@@ -463,6 +463,69 @@ def check_shared_album(token, key, second_token, second, private_album, photos):
     print("PASS shared album grant, scoped access and revocation",flush=True)
 
 
+def check_partner_sharing(token, key, second_token, second, private_album, photos, videos):
+    # Separate from revoked shared-album membership. Mutations use only
+    # fixture account sessions, never the existing read-scoped app keys.
+    def account_id(session):
+        row=json_call("GET","/users/me",token=session)
+        require(row["isAdmin"] is False,"partner fixture unexpectedly admin")
+        return valid_id(row["id"])
+    owner,viewer=account_id(token),account_id(second_token)
+    require(owner!=viewer,"partner fixture account collision")
+    other=second["key"]
+    route="/partners/"+owner
+    timeline={"visibility":{"eq":"timeline"}}
+    photo,archive=photos[0],photos[53]
+    video=videos[0][0]
+    expected_photos=[second["photo"],*reversed(photos[:53])]
+    expected_videos=[asset for asset,_ in reversed(videos[:13])]
+    def timeline_check(enabled):
+        search(other,timeline,expected_photos if enabled else [second["photo"]],size=12)
+        search(other,timeline,expected_videos if enabled else [],media_type="VIDEO",size=12)
+    def image_denied(asset):
+        for size in ("thumbnail","preview"):
+            foreign_read_denied(f"/assets/{asset}/thumbnail?size={size}",other,"asset.view")
+    def direct_denied():
+        image_denied(photo)
+        video_range(video,0,key=other,foreign=True)
+    def direct_allowed():
+        for size in ("thumbnail","preview"):
+            image_ready(other,photo,size)
+        received=video_range(video,0,key=other)
+        require(received is not None and received==video_range(video,0,key=key),
+                "partner video range mismatch")
+    def change_timeline(enabled):
+        row=json_call("PUT",route,token=second_token,data={"inTimeline":enabled})
+        require(row["id"]==owner and row["inTimeline"] is enabled,"partner timeline update mismatch")
+    timeline_check(False)
+    direct_denied()
+    created=json_call("POST","/partners",expected=201,token=token,data={"sharedWithId":viewer})
+    require(created["id"]==viewer and created["inTimeline"] is False,"partner creation mismatch")
+    # Timeline inclusion is not the direct object access boundary.
+    timeline_check(False)
+    direct_allowed()
+    change_timeline(True)
+    timeline_check(True)
+    direct_allowed()
+    image_denied(archive)
+    foreign_read_denied("/albums/"+private_album,other,"album.read")
+    foreign_filter_denied(other,"albumIds",private_album)
+    # Sharing is directional, and app keys cannot administer partners.
+    foreign_read_denied(f"/assets/{second['photo']}/thumbnail?size=thumbnail",key,"asset.view")
+    denied("PUT",route,key=other,data={"inTimeline":False})
+    change_timeline(False)
+    timeline_check(False)
+    direct_allowed()
+    status,_,_=request("DELETE","/partners/"+viewer,token=token)
+    require(status==204,"partner revocation failed")
+    timeline_check(False)
+    direct_denied()
+    image_denied(archive)
+    image_ready(key,photo,"thumbnail")
+    require(video_range(video,0,key=key) is not None,"owner lost video access")
+    print("PASS partner direction, timeline inclusion, direct access and revocation",flush=True)
+
+
 def client_contract(key, limited, wrong, album, photos, phase, videos=None, people=None, second=None):
     # Credentials travel only through a private stdin pipe, never argv,
     # environment, files or raw child output. Report only fixed stage names.
@@ -549,6 +612,7 @@ def run():
     check_video_ranges(videos[0][0],key,limited,wrong,second["key"])
     client_contract(key, limited, wrong, album_id, photos, "active", videos, people, second)
     check_shared_album(token,key,second_token,second,album_id,photos)
+    check_partner_sharing(token,key,second_token,second,album_id,photos,videos)
     status,_,_=request("DELETE","/api-keys/"+second_key_id,token=second_token)
     require(status==204,"second key revocation failed")
     denied("GET","/albums",key=second["key"])

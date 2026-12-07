@@ -68,3 +68,37 @@ claiming erasure. Tiny repeated synthetic PNGs are not representative
 of real private photos, network interruption, decoded cache behavior,
 or memory budgets. No real account/server access, public distribution
 or live gate change is justified by this diagnostic.
+
+## ARM64 build and package evidence (2026-12-07)
+
+At ad84909, the isolated 0.0.25 module compiled and linked for aarch64
+Release using Vega SDK 2.0.15159 / CLI 1.4.10, the existing reviewed
+dependency archives and a single native build worker. A fresh official
+helloWorld consumer used the unrelated package identifier above, no
+explicit network manager request, offline npm installation, and the
+locally packed module. The first whole-project TypeScript check found
+an unused copied VideoScreen dependency; moved only that local scratch
+copy out of the app, without adding the media SDK or changing tracked
+production code. The complete app typecheck and official Release
+aarch64 build then passed.
+
+Local artifact:
+.vega-local/CaresOfflineNavigationProbe/build/aarch64-release/caresofflinenavigationprobe_aarch64.vpkg
+Size: 2582010 bytes.
+SHA-256: 50a7e49db7c37253b5e5d9f8e30a7c9da352d8182103804a52cb6c2ef4813e4c
+
+VPT manifest validation: zero errors; ABI validation passed. Default
+icon information and regenerated meta-info warning were reported.
+Extracted manifest confirms exact package and interactive component IDs,
+OS 2.0 minimum/target, no explicit network service. The sole packaged
+native library is lib/aarch64/libImmichTransportProbe.so and byte-for-byte
+matches the newly built module. Package listing contains no certificate,
+key or video files; JS bundle contains expected offline fixture markers
+and not the old loopback fixture marker or main-app login gate marker.
+These checks do not prove all transitive native behavior or OS network
+isolation. The native transport dependency is still compiled in, but
+the diagnostic performer is the fixed offline fixture.
+
+No device installation, launch, termination, uninstall or renderer test
+has been performed. Separate runtime approval and exact target/package
+inventory are still required.

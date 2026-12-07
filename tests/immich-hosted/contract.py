@@ -408,6 +408,23 @@ def isolated_account(admin, key, album, photos, people):
     return token,key_id,{"key":second,"album":own_album,"photo":photo}
 
 
+def shared_client_contract(phase, second, shared, members, private_album, outsider):
+    require(phase in ("before","granted","revoked"),"invalid shared client phase")
+    result=subprocess.run(
+        ["node","--experimental-transform-types",str(Path(__file__).with_name("shared-client-contract.ts"))],
+        input=json.dumps({"phase":phase,"key":second["key"],"album":shared,
+                          "members":members,"ownAlbum":second["album"],"ownPhoto":second["photo"],
+                          "privateAlbum":private_album,"unsharedPhoto":outsider}),
+        capture_output=True,text=True,timeout=90,check=False)
+    marker="PASS client shared album "+phase
+    if result.returncode!=0 or result.stdout.strip()!=marker:
+        stages=("admission","input","version","albums","own","shared","unshared")
+        stage=next((name for name in stages
+                    if "FAIL shared client stage "+name in result.stderr.splitlines()),"unknown")
+        raise ContractError("shared client integration failed at "+phase+"/"+stage)
+    print(marker,flush=True)
+
+
 def check_shared_album(token, key, second_token, second, private_album, photos):
     # Mutations are fixture setup/teardown on the admitted disposable server.
     # Both application API keys remain exactly the four read scopes.
@@ -436,6 +453,7 @@ def check_shared_album(token, key, second_token, second, private_album, photos):
             for size in ("thumbnail","preview"):
                 foreign_read_denied(f"/assets/{asset}/thumbnail?size={size}",other,"asset.view")
     check_denied()
+    shared_client_contract("before",second,shared,members,private_album,outsider)
     granted=json_call("PUT",route+"/users",token=token,
                       data={"albumUsers":[{"userId":viewer_id,"role":"viewer"}]})
     require(granted["id"]==shared and granted["shared"] is True and
@@ -454,12 +472,14 @@ def check_shared_album(token, key, second_token, second, private_album, photos):
     foreign_filter_denied(other,"albumIds",private_album)
     for size in ("thumbnail","preview"):
         foreign_read_denied(f"/assets/{outsider}/thumbnail?size={size}",other,"asset.view")
+    shared_client_contract("granted",second,shared,members,private_album,outsider)
     denied("PUT",route+"/user/"+viewer_id,key=other,data={"role":"editor"})
     status,_,_=request("DELETE",route+"/user/"+viewer_id,token=token)
     require(status==204,"shared album revocation failed")
     check_denied()
     search(other,timeline,[second["photo"]])
     search(key,album_filter,list(reversed(members)),size=2)
+    shared_client_contract("revoked",second,shared,members,private_album,outsider)
     print("PASS shared album grant, scoped access and revocation",flush=True)
 
 

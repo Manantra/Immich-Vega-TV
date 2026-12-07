@@ -1413,3 +1413,33 @@ links are not covered. No new permission or feature enabled in the app.
 Local mocked suite: 22 passed, one real FFmpeg test skipped (23 total).
 No actual partner grant occurred; a new approved hosted run is required.
 No production code, local server, device or live gate changes.
+
+### Partner-sharing result and actual-client shared album preparation (2026-12-07)
+
+Hosted run 47869345253, job 146804253532, at acdb1fc passed: exact Immich
+3.4.2, independent accounts, shared album grant/revoke, directional partner
+sharing, timeline inclusion, direct access and revocation. Scoped cleanup
+verification passed. Core API run 47869303100 passed. No native build.
+https://github.com/Manantra/Immich-Vega-TV/actions/runs/47869345253
+This is server-side evidence, not native media or UI/cache validation.
+
+Prepared a separate actual ImmichClient shared-album integration harness
+using the existing test-only, fixed loopback HTTP adapter. It accepts only
+three fixture phases, strictly validates input identities, and is admitted
+only on the existing explicitly approved disposable hosted contract. The
+same recipient read-scoped key is used before grant, while shared, and after
+revocation, with a new client/subprocess per phase. It verifies the exact
+album list and counts, own timeline/album/image availability, shared album
+photo identities, thumbnail and preview results, and rejected access to
+unshared albums and images in every phase. The original Python server
+contract independently checks access errors. Credentials are passed through
+private stdin only; the parent accepts fixed output markers and redacts
+child diagnostics. No changes to app code, native transport or permissions.
+The 24-test local Python suite passed 23 tests, with the real FFmpeg test
+skipped. Node 24.22.1 --check did not process TypeScript annotations; the
+actual --experimental-transform-types invocation successfully loaded the
+harness and rejected local execution at admission before reading input.
+No actual shared-client phase was executed locally. New hosted test approval
+required. Fresh clients do not demonstrate same-process stale cursor/image
+invalidation, already displayed media cleanup, partner client behavior or
+Vega runtime safety. Live login and private playback remain disabled.

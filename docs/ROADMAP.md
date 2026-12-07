@@ -25,7 +25,9 @@ described, not claims of production readiness.
 - [x] Fullscreen photo viewer and configurable slideshow controls.
 - [x] German and English localization.
 - [x] Confirm shared album grant/revoke semantics on actual Immich 3.4.2 (server contract only).
-- [ ] Confirm partner-sharing semantics on an actual server (bounded hosted test prepared).
+- [x] Confirm directional partner-sharing, timeline inclusion and revocation on actual Immich 3.4.2 (server contract only).
+- [ ] Verify actual app client shared-album grant/revoke behavior (hosted test prepared).
+- [ ] Verify actual app client partner timeline behavior.
 - [ ] Integrate and verify private-image delivery/ownership on Vega without silent quality degradation.
 
 ## Milestone 0.3 — Media and comfort

@@ -89,7 +89,7 @@ class ContractTests(unittest.TestCase):
         results=[{"id":viewer,"isAdmin":False},{"id":shared},
                  [{"id":own}],{"id":shared,"shared":True,"albumUsers":[{"user":{"id":viewer},"role":"viewer"}]},
                  [{"id":own},{"id":shared}],{"id":shared,"assetCount":3,"shared":True},[{"id":own}]]
-        with patch.object(c,"json_call",side_effect=results) as api, patch.object(c,"foreign_read_denied") as denied, patch.object(c,"foreign_filter_denied") as filters, patch.object(c,"search") as search, patch.object(c,"image_ready") as ready, patch.object(c,"denied") as mutation, patch.object(c,"request",return_value=(204,"",b"")) as revoke:
+        with patch.object(c,"json_call",side_effect=results) as api, patch.object(c,"foreign_read_denied") as denied, patch.object(c,"foreign_filter_denied") as filters, patch.object(c,"search") as search, patch.object(c,"image_ready") as ready, patch.object(c,"denied") as mutation, patch.object(c,"request",return_value=(204,"",b"")) as revoke, patch.object(c,"shared_client_contract") as client:
             c.check_shared_album("owner-token","owner-key","viewer-token",second,private,photos)
             self.assertEqual(api.call_args_list[0].kwargs,{"token":"viewer-token"})
             self.assertEqual(api.call_args_list[1].kwargs["data"]["assetIds"],members)
@@ -101,11 +101,34 @@ class ContractTests(unittest.TestCase):
             self.assertEqual([x.args[2] for x in search.call_args_list],[list(reversed(members)),[other_photo],[other_photo],list(reversed(members))])
             mutation.assert_called_once_with("PUT",route+"/user/"+viewer,key="second-key",data={"role":"editor"})
             revoke.assert_called_once_with("DELETE",route+"/user/"+viewer,token="owner-token")
+            self.assertEqual([x.args for x in client.call_args_list],
+                [(phase,second,shared,members,private,photos[3]) for phase in ("before","granted","revoked")])
         # A leaked album before authorization is not an acceptable baseline.
         with patch.object(c,"json_call",side_effect=results[:2]+[[{"id":own},{"id":shared}]]), patch.object(c,"request") as revoke:
             with self.assertRaisesRegex(c.ContractError,"shared album list mismatch"):
                 c.check_shared_album("owner-token","owner-key","viewer-token",second,private,photos)
             revoke.assert_not_called()
+
+    def test_shared_client_subprocess_admission_and_redaction(self):
+        import subprocess
+        key="synthetic-key-not-in-arguments"
+        ids=[str(uuid.uuid4()) for _ in range(7)]
+        second={"key":key,"album":ids[0],"photo":ids[1]}
+        with patch.object(c.subprocess,"run",return_value=subprocess.CompletedProcess([],0,"PASS client shared album granted\n","not-for-output")) as child:
+            c.shared_client_contract("granted",second,ids[2],ids[3:6],ids[6],"unshared")
+            args,kwargs=child.call_args
+            self.assertNotIn(key," ".join(args[0]))
+            self.assertEqual(json.loads(kwargs["input"])["key"],key)
+            self.assertTrue(kwargs["capture_output"])
+            self.assertNotIn("env",kwargs)
+        with patch.object(c.subprocess,"run",return_value=subprocess.CompletedProcess([],1,key,"FAIL shared client stage shared\n"+key)):
+            with self.assertRaisesRegex(c.ContractError,"shared client integration failed at revoked/shared") as error:
+                c.shared_client_contract("revoked",second,ids[2],ids[3:6],ids[6],"unshared")
+            self.assertNotIn(key,str(error.exception))
+        with patch.object(c.subprocess,"run") as child:
+            with self.assertRaises(c.ContractError):
+                c.shared_client_contract("other",second,ids[2],ids[3:6],ids[6],"unshared")
+            child.assert_not_called()
 
     def test_partner_sharing_direction_timeline_and_revocation(self):
         photos=[str(uuid.uuid4()) for _ in range(55)]

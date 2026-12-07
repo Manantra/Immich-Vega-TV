@@ -102,3 +102,57 @@ the diagnostic performer is the fixed offline fixture.
 No device installation, launch, termination, uninstall or renderer test
 has been performed. Separate runtime approval and exact target/package
 inventory are still required.
+
+## First ARM64 VVD runtime observation (2026-12-08 local time)
+
+The exact validated package above was installed on the official simulated
+ARM64 Vega OS 2.0 TV, serial emulator-5554. Preflight found the main
+Immich package and no existing offline navigation fixture; the package
+inventory difference after installation was exactly the new independent
+com.manantra.immichofflinenavfixture package. A direct vlcm launch using
+a bare component identifier failed; the SDK launch from the isolated
+consumer directory sent the correct pkg:// component URI and the
+diagnostic became VISIBLE. Main app remained installed and was not
+launched or modified.
+
+One runtime sequence, same app PID/instance throughout:
+- Open A, observed OPEN A and screenshot with 12/12 blue thumbnails.
+- Real remote focus and Enter on Start slideshow: blue server-preview
+  image, Photo 1/12, Slideshow running. After ten seconds, Photo 2/12.
+- Exact-instance lifecycle background transition reached NOT_VISIBLE.
+  Foreground transition restored the same PID and instance, with
+  CLOSED A logged and only the Open synthetic account B prompt visible.
+  The close marker was retrieved after foreground, not while backgrounded;
+  precise background cleanup latency is not established.
+- Explicit Enter on B: OPEN B retrieved, 12/12 orange thumbnails;
+  viewer showed orange server preview, Photo 1/12, Slideshow stopped.
+  Return to gallery again showed 12/12 orange thumbnails.
+- Focus Disconnect and Enter: CLOSED B marker and final screen
+  Both sessions closed, no photos visible. Main package still present.
+  Native close returns success through the candidate ownership chain;
+  this is not an independent enumeration of actual remaining files.
+
+Local-only window captures in .vega-local/offline-nav-runtime-aPUUGw;
+visual inspection of synthetic checkerboards, not automated pixel
+classification (initial exact RGB classifier did not match the captured
+colors). No raw logs or screenshots published. Screenshot SHA-256:
+- gallery-a.png ca29a7edd84a61476d26365045fdd09dfb1353ecf46bb875f7146bc014c96154
+- viewer-a.png 3e059a2be0f4405a46f211f0419e2e435d94f4fb2ba452b4d3b2cdb63e9f8fc6
+- slideshow-a.png 035e07fe771351d1de51658e92baaeddde72a917c6feba94c9e06df6175f75d0
+- after-background.png 9731d6e8dd785795947c198309860affc122f3937c73195919823f44b18f42a1
+- gallery-b.png 7fcbf9f96c85898a8c40b26f6fc35dcf898eb4e98cdfaa5c558411362d1b9dcc
+- viewer-b.png 4f06d1bf5f79ee89eebb6f50de620a492332a70058b54030b8756466cf10517f
+- return-gallery-b.png matches gallery-b.png
+- closed-b.png 4cbab3caaa0eaa5671a12827a91e75c94ec9b44459e98896adf198ecdbab04dc
+
+SDK logged LocalAssetImageLoader non-local-source warnings alongside
+successful image loads, and network/audio service permission failures.
+No permissions were added. Shell ls of the candidate /tmp root did
+not see it outside the app sandbox: not evidence of deletion.
+No sandbox escape, privilege escalation, or direct private namespace
+inspection attempted. Independent native in-process checks of known
+issued paths after successful close remain needed; decoded renderer
+cache eviction and physical erasure are not established. The fixed
+root admission also limits repeated launches without recovery; do not
+delete arbitrary temp directories to rerun. No real server or account
+tested, no release gate change, no device termination/uninstall.

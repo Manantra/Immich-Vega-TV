@@ -6,6 +6,7 @@ import json
 import os
 import re
 import secrets
+import select
 import struct
 from datetime import datetime, timedelta, timezone
 import subprocess
@@ -569,6 +570,82 @@ def check_partner_sharing(token, key, second_token, second, private_album, photo
     print("PASS partner direction, timeline inclusion, direct access and revocation",flush=True)
 
 
+SESSION_PHASES=("baseline","album-granted","album-revoked","partner-visible","partner-hidden","partner-revoked")
+
+
+def session_exchange(child, phase, deadline, payload=None):
+    require(phase in SESSION_PHASES,"invalid session phase")
+    require(time.monotonic()<deadline,"session deadline exceeded")
+    if phase=="baseline":
+        require(payload is not None,"missing session input")
+        message=json.dumps(payload).encode()+b"\n"
+        require(len(message)<=8192,"session input exceeded limit")
+    else:
+        require(payload is None,"unexpected session input")
+        message=phase.encode()+b"\n"
+    child.stdin.write(message)
+    child.stdin.flush()
+    expected=("PASS session "+phase+"\n").encode()
+    received=b""
+    while len(received)<len(expected):
+        remaining=deadline-time.monotonic()
+        require(remaining>0,"session timeout at "+phase)
+        ready,_,_=select.select([child.stdout],[],[],remaining)
+        require(bool(ready),"session timeout at "+phase)
+        part=os.read(child.stdout.fileno(),1)
+        require(bool(part),"session exited at "+phase)
+        received+=part
+        require(expected.startswith(received),"session marker mismatch at "+phase)
+    print(expected.decode().strip(),flush=True)
+
+
+def check_session_changes(token,second_token,second,album,photos,videos):
+    require(admitted(),"session contract requires disposable hosted runner")
+    owner=valid_id(json_call("GET","/users/me",token=token)["id"])
+    viewer=valid_id(json_call("GET","/users/me",token=second_token)["id"])
+    require(owner!=viewer,"session accounts must differ")
+    route="/albums/"+album
+    payload={"key":second["key"],"album":album,"ownAlbum":second["album"],
+             "ownPhoto":second["photo"],"photos":photos[:54],
+             "videos":[asset for asset,_ in videos[:13]]}
+    child=subprocess.Popen(
+        ["node","--experimental-transform-types",str(Path(__file__).with_name("session-client-contract.ts"))],
+        stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,bufsize=0)
+    deadline=time.monotonic()+180
+    try:
+        session_exchange(child,"baseline",deadline,payload)
+        grant=json_call("PUT",route+"/users",token=token,
+                        data={"albumUsers":[{"userId":viewer,"role":"viewer"}]})
+        require(grant["id"]==album and any(row["user"]["id"]==viewer and
+                row["role"]=="viewer" for row in grant["albumUsers"]),"session album grant mismatch")
+        session_exchange(child,"album-granted",deadline)
+        status,_,_=request("DELETE",route+"/user/"+viewer,token=token)
+        require(status==204,"session album revoke failed")
+        session_exchange(child,"album-revoked",deadline)
+        grant=json_call("POST","/partners",expected=201,token=token,data={"sharedWithId":viewer})
+        require(grant["id"]==viewer and grant["inTimeline"] is False,"session partner grant mismatch")
+        def set_timeline(enabled):
+            row=json_call("PUT","/partners/"+owner,token=second_token,data={"inTimeline":enabled})
+            require(row["id"]==owner and row["inTimeline"] is enabled,"session timeline mismatch")
+        set_timeline(True)
+        session_exchange(child,"partner-visible",deadline)
+        set_timeline(False)
+        session_exchange(child,"partner-hidden",deadline)
+        status,_,_=request("DELETE","/partners/"+viewer,token=token)
+        require(status==204,"session partner revoke failed")
+        session_exchange(child,"partner-revoked",deadline)
+        child.stdin.close()
+        require(child.wait(timeout=max(0.1,deadline-time.monotonic()))==0,"session child failed")
+        require(child.stdout.read(1)==b"","unexpected session output")
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=5)
+        child.stdin.close()
+        child.stdout.close()
+    print("PASS same client across album and partner permission changes",flush=True)
+
+
 def client_contract(key, limited, wrong, album, photos, phase, videos=None, people=None, second=None):
     # Credentials travel only through a private stdin pipe, never argv,
     # environment, files or raw child output. Report only fixed stage names.
@@ -656,6 +733,7 @@ def run():
     client_contract(key, limited, wrong, album_id, photos, "active", videos, people, second)
     check_shared_album(token,key,second_token,second,album_id,photos)
     check_partner_sharing(token,key,second_token,second,album_id,photos,videos)
+    check_session_changes(token,second_token,second,album_id,photos,videos)
     status,_,_=request("DELETE","/api-keys/"+second_key_id,token=second_token)
     require(status==204,"second key revocation failed")
     denied("GET","/albums",key=second["key"])

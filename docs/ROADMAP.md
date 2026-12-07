@@ -38,7 +38,8 @@ of the deadline. No expedited unsafe release or placeholder submission.
 - [x] Confirm shared album grant/revoke semantics on actual Immich 3.4.2 (server contract only).
 - [x] Confirm directional partner-sharing, timeline inclusion and revocation on actual Immich 3.4.2 (server contract only).
 - [x] Verify actual app client shared-album grant/revoke behavior on Immich 3.4.2 (fresh client per phase; no native cache proof).
-- [ ] Verify actual app client partner timeline behavior (five-phase hosted test prepared).
+- [x] Verify actual app client partner timeline behavior on Immich 3.4.2 (five separate client processes).
+- [ ] Verify same-client retained cursors across actual album and partner permission changes (hosted session test prepared).
 - [ ] Integrate and verify private-image delivery/ownership on Vega without silent quality degradation.
 
 ## Milestone 0.3 — Media and comfort

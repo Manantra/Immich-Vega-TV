@@ -1491,3 +1491,40 @@ remain with their caller; neither displayed content nor native renderer
 memory or file caches are erased by these tests. Actual same-process
 revocation, UI invalidation and native retention need separate verification.
 No production behavior, scopes or live gate changed.
+
+### Partner client result and same-client hosted session preparation (2026-12-07)
+
+Hosted run 47876097355, job 146828068616, at 9059484 succeeded:
+PASS client partner before, granted, visible, hidden and revoked,
+including photo/video cursor pagination and replay, direct media access
+and unrelated album rejection. Shared-album and other contracts passed;
+scoped cleanup verified. Core API runs 47876049331 and 47877033004
+(at 9e29a91) succeeded.
+https://github.com/Manantra/Immich-Vega-TV/actions/runs/47876097355
+
+Prepared a separate actual-client session test after both previous sharing
+scenarios have revoked their grants. A single recipient client and key
+survive six synchronized phases: baseline, sharing the existing 54-image
+album, album revocation, partner grant with timeline on, timeline off,
+and partner revocation. Retain the original opaque album and photo/video
+timeline page handles and request them again after permission changes.
+The client must reject revoked album searches and direct image requests.
+After partner timeline reduction it must receive an empty terminal page
+or server/permission rejection on the retained cursor, and own-only fresh
+pages. Direct image requests remain allowed while sharing exists but
+timeline inclusion is disabled. Other HTTP statuses than 200/400/403
+cause failure, so an unrelated 5xx cannot count as successful denial.
+Python uses only fixture account sessions for mutations; the child gets
+only the existing read-scoped recipient key and synthetic IDs over stdin.
+A bounded fixed-marker pipe protocol has a 180-second overall deadline
+for exchanges and child completion, capped input and marker sizes, and
+kills a surviving child on failure; parent HTTP requests retain their
+existing per-request timeouts. The child stderr is discarded; no arbitrary
+output or credential values are printed. Local Python tests exercise
+protocol markers, timeout, malformed output, sequencing, and child cleanup
+with mock calls and harmless non-network child processes. 26 of 27 pass;
+one real FFmpeg test skipped. TypeScript loads and refuses local admission.
+No actual session phases have yet executed against Immich. A new approved
+hosted run is required. No changes to production code, scopes, persistence,
+native runtime or live gate. Previously returned image bytes, native cache
+erasure and in-flight revocation races remain outside the test's evidence.

@@ -192,6 +192,78 @@ class ContractTests(unittest.TestCase):
                 c.partner_client_contract("other",second,private,photos,videos)
             child.assert_not_called()
 
+    def test_session_exchange_uses_bounded_fixed_markers_and_private_pipe(self):
+        import subprocess
+        import time
+        secret="synthetic-key-not-in-arguments"
+        program=("import sys,json; "
+                 "assert len(json.loads(sys.stdin.readline())['key'])==30; "
+                 "print('PASS session baseline',flush=True); "
+                 "assert sys.stdin.readline().strip()=='album-granted'; "
+                 "print('PASS session album-granted',flush=True)")
+        # Use a harmless local Python child, never the hosted Node harness.
+        with subprocess.Popen([sys.executable,"-c",program],
+                              stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,bufsize=0) as child:
+            deadline=time.monotonic()+5
+            c.session_exchange(child,"baseline",deadline,{"key":secret})
+            c.session_exchange(child,"album-granted",deadline)
+            child.stdin.close()
+            self.assertEqual(child.wait(timeout=5),0)
+            self.assertEqual(child.stdout.read(1),b"")
+        for program,expected in [
+            ("import sys; sys.stdin.readline(); print('unexpected-secret',flush=True)","session marker mismatch"),
+            ("import sys; sys.stdin.readline()","session exited"),
+            ("import sys,time; sys.stdin.readline(); time.sleep(10)","session timeout"),
+        ]:
+            with subprocess.Popen([sys.executable,"-c",program],stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL,bufsize=0) as child:
+                try:
+                    with self.assertRaisesRegex(c.ContractError,expected) as error:
+                        c.session_exchange(child,"baseline",time.monotonic()+0.5,{"key":secret})
+                    self.assertNotIn(secret,str(error.exception))
+                    self.assertNotIn("unexpected-secret",str(error.exception))
+                finally:
+                    if child.poll() is None: child.kill()
+                    child.wait(timeout=5)
+        child=Mock()
+        for phase,payload in [("invalid",None),("baseline",None),("baseline",{"key":"x"*8192}),("album-granted",{})]:
+            with self.assertRaises(c.ContractError):
+                c.session_exchange(child,phase,time.monotonic()+5,payload)
+        child.stdin.write.assert_not_called()
+
+    def test_same_client_session_mutations_and_failure_cleanup(self):
+        owner,viewer,own,own_photo,album=[str(uuid.uuid4()) for _ in range(5)]
+        photos=[str(uuid.uuid4()) for _ in range(55)]
+        videos=[(str(uuid.uuid4()),1000) for _ in range(14)]
+        second={"key":"synthetic-read-key","album":own,"photo":own_photo}
+        rows=[{"id":owner},{"id":viewer},
+              {"id":album,"albumUsers":[{"user":{"id":viewer},"role":"viewer"}]},
+              {"id":viewer,"inTimeline":False},{"id":owner,"inTimeline":True},
+              {"id":owner,"inTimeline":False}]
+        child=Mock();child.wait.return_value=0;child.poll.return_value=0;child.stdout.read.return_value=b""
+        with patch.object(c,"admitted",return_value=True), patch.object(c,"json_call",side_effect=rows) as api, patch.object(c,"request",return_value=(204,"",b"")) as revoke, patch.object(c.subprocess,"Popen",return_value=child) as start, patch.object(c,"session_exchange") as exchange:
+            c.check_session_changes("owner-token","viewer-token",second,album,photos,videos)
+            self.assertEqual([x.args[1] for x in exchange.call_args_list],list(c.SESSION_PHASES))
+            self.assertEqual(exchange.call_args_list[0].args[3],{"key":second["key"],"album":album,
+                "ownAlbum":own,"ownPhoto":own_photo,"photos":photos[:54],"videos":[v[0] for v in videos[:13]]})
+            self.assertNotIn(second["key"]," ".join(start.call_args.args[0]))
+            self.assertEqual(api.call_args_list[2].kwargs,{"token":"owner-token","data":{"albumUsers":[{"userId":viewer,"role":"viewer"}]}})
+            self.assertEqual(api.call_args_list[3].kwargs,{"expected":201,"token":"owner-token","data":{"sharedWithId":viewer}})
+            self.assertEqual([x.kwargs for x in api.call_args_list[4:]],[{"token":"viewer-token","data":{"inTimeline":True}},{"token":"viewer-token","data":{"inTimeline":False}}])
+            self.assertEqual([x.args for x in revoke.call_args_list],[("DELETE","/albums/"+album+"/user/"+viewer),("DELETE","/partners/"+viewer)])
+            self.assertTrue(all(x.kwargs=={"token":"owner-token"} for x in revoke.call_args_list))
+            child.kill.assert_not_called()
+        child=Mock();child.poll.return_value=None
+        with patch.object(c,"admitted",return_value=True), patch.object(c,"json_call",side_effect=rows[:2]), patch.object(c.subprocess,"Popen",return_value=child), patch.object(c,"session_exchange",side_effect=c.ContractError("fixed failure")):
+            with self.assertRaisesRegex(c.ContractError,"fixed failure"):
+                c.check_session_changes("owner-token","viewer-token",second,album,photos,videos)
+            child.kill.assert_called_once_with();child.wait.assert_called_once_with(timeout=5)
+            child.stdin.close.assert_called_once_with();child.stdout.close.assert_called_once_with()
+        with patch.object(c,"admitted",return_value=False), patch.object(c,"json_call") as api, patch.object(c.subprocess,"Popen") as start:
+            with self.assertRaises(c.ContractError):
+                c.check_session_changes("owner-token","viewer-token",second,album,photos,videos)
+            api.assert_not_called();start.assert_not_called()
+
     def test_synthetic_png_and_multipart(self):
         images=[c.png(n) for n in range(1,56)]
         self.assertEqual(len(set(images)),55)

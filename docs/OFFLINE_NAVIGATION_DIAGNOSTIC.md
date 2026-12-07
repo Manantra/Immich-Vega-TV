@@ -207,3 +207,32 @@ verification of this revision yet. The audit establishes pathname
 absence of issued files at check time only, not deletion of never-issued
 bytes, full sandbox contents, open file descriptors, renderer/GPU
 caches, physical media erasure, or security on retail hardware.
+
+## Audit revision ARM64 build (2026-12-08)
+
+At b7c935a, the isolated 0.0.26 module compiled and linked for aarch64
+Release using Vega SDK 2.0.15159 with the same reviewed dependency
+archives, a single native build worker and a new official helloWorld
+consumer. The unneeded VideoScreen was omitted from the local consumer
+and no explicit network service was requested. Offline npm install,
+whole-consumer TypeScript check and official ARM64 Release build passed.
+
+Local artifact:
+.vega-local/CaresOfflineNavigationAuditProbe/build/aarch64-release/caresofflinenavigationauditprobe_aarch64.vpkg
+Size: 2586797 bytes.
+SHA-256: e72dd297fd9a5f5481c178458e1b45b354ae966d9d8f4dcc5e8cb6edb00da0e3
+
+VPT reports zero manifest errors and successful ABI validation, with
+default-icon information and the regenerated meta-info warning.
+Extracted manifest confirms com.manantra.immichofflinenavaudit and
+its exact .main component, Vega OS 2.0 minimum/target and no explicit
+network manager request. The package contains only the intended ARM64
+native library, byte-identical to the new module. The JS and native
+audit-v2 markers were verified; the JS audit success/failure markers
+are present and the v1 marker is absent. No certificate, key or video
+files appear in the package listing. This does not establish transitive
+runtime behavior, network isolation or actual pathname cleanup.
+
+No new device install, launch, termination or uninstall was performed.
+The audit runtime remains unverified. Separate authorization and exact
+device/package inventory checks are required before the new test.

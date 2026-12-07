@@ -80,6 +80,33 @@ class ContractTests(unittest.TestCase):
                     c.check_video_ranges(asset,"own","limited","wrong","foreign")
                 self.assertEqual(probe.call_count,3)
 
+    def test_shared_album_grant_and_revocation_sequence(self):
+        photos=[str(uuid.uuid4()) for _ in range(55)]
+        shared,private,own,viewer,other_photo=[str(uuid.uuid4()) for _ in range(5)]
+        second={"key":"second-key","album":own,"photo":other_photo}
+        members=[photos[0],photos[1],photos[53]]
+        route="/albums/"+shared
+        results=[{"id":viewer,"isAdmin":False},{"id":shared},
+                 [{"id":own}],{"id":shared,"shared":True,"albumUsers":[{"user":{"id":viewer},"role":"viewer"}]},
+                 [{"id":own},{"id":shared}],{"id":shared,"assetCount":3,"shared":True},[{"id":own}]]
+        with patch.object(c,"json_call",side_effect=results) as api, patch.object(c,"foreign_read_denied") as denied, patch.object(c,"foreign_filter_denied") as filters, patch.object(c,"search") as search, patch.object(c,"image_ready") as ready, patch.object(c,"denied") as mutation, patch.object(c,"request",return_value=(204,"",b"")) as revoke:
+            c.check_shared_album("owner-token","owner-key","viewer-token",second,private,photos)
+            self.assertEqual(api.call_args_list[0].kwargs,{"token":"viewer-token"})
+            self.assertEqual(api.call_args_list[1].kwargs["data"]["assetIds"],members)
+            self.assertEqual(api.call_args_list[3].args,("PUT",route+"/users"))
+            self.assertEqual(api.call_args_list[3].kwargs,{"token":"owner-token","data":{"albumUsers":[{"userId":viewer,"role":"viewer"}]}})
+            self.assertEqual(denied.call_count,17)
+            self.assertEqual(filters.call_count,3)
+            self.assertEqual(ready.call_count,6)
+            self.assertEqual([x.args[2] for x in search.call_args_list],[list(reversed(members)),[other_photo],[other_photo],list(reversed(members))])
+            mutation.assert_called_once_with("PUT",route+"/user/"+viewer,key="second-key",data={"role":"editor"})
+            revoke.assert_called_once_with("DELETE",route+"/user/"+viewer,token="owner-token")
+        # A leaked album before authorization is not an acceptable baseline.
+        with patch.object(c,"json_call",side_effect=results[:2]+[[{"id":own},{"id":shared}]]), patch.object(c,"request") as revoke:
+            with self.assertRaisesRegex(c.ContractError,"shared album list mismatch"):
+                c.check_shared_album("owner-token","owner-key","viewer-token",second,private,photos)
+            revoke.assert_not_called()
+
     def test_synthetic_png_and_multipart(self):
         images=[c.png(n) for n in range(1,56)]
         self.assertEqual(len(set(images)),55)

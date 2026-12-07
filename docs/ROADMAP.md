@@ -1,6 +1,6 @@
 # Development roadmap
 
-Updated 2026-12-06. Completed items are scoped to the evidence
+Updated 2026-12-07. Completed items are scoped to the evidence
 described, not claims of production readiness.
 
 ## Milestone 0.1 — Vega proof of concept
@@ -24,7 +24,8 @@ described, not claims of production readiness.
 - [x] Remote focus restoration and accessible focus indicators.
 - [x] Fullscreen photo viewer and configurable slideshow controls.
 - [x] German and English localization.
-- [ ] Confirm shared album and partner-sharing semantics on an actual server.
+- [ ] Confirm shared album grant/revoke semantics on an actual server (bounded hosted test prepared).
+- [ ] Confirm partner-sharing semantics on an actual server.
 - [ ] Integrate and verify private-image delivery/ownership on Vega without silent quality degradation.
 
 ## Milestone 0.3 — Media and comfort

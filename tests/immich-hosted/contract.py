@@ -408,6 +408,61 @@ def isolated_account(admin, key, album, photos, people):
     return token,key_id,{"key":second,"album":own_album,"photo":photo}
 
 
+def check_shared_album(token, key, second_token, second, private_album, photos):
+    # Mutations are fixture setup/teardown on the admitted disposable server.
+    # Both application API keys remain exactly the four read scopes.
+    viewer=json_call("GET","/users/me",token=second_token)
+    require(viewer["isAdmin"] is False,"shared viewer unexpectedly admin")
+    viewer_id=valid_id(viewer["id"])
+    members=[photos[0],photos[1],photos[53]]
+    outsider=photos[3]
+    require(len(set(members+[outsider,second["photo"]]))==5,"shared fixture identity collision")
+    shared=valid_id(json_call("POST","/albums",expected=201,token=token,
+                  data={"albumName":"Synthetic shared album","assetIds":members})["id"])
+    require(shared not in (private_album,second["album"]),"shared album identity collision")
+    route="/albums/"+shared
+    timeline={"visibility":{"eq":"timeline"}}
+    album_filter={"visibility":{"in":["timeline","archive"]},"albumIds":{"any":[shared]}}
+    other=second["key"]
+    def check_albums(expected):
+        rows=json_call("GET","/albums",key=other)
+        require(len(rows)==len(expected) and {a["id"] for a in rows}==set(expected),
+                "shared album list mismatch")
+    def check_denied():
+        check_albums([second["album"]])
+        foreign_read_denied(route,other,"album.read")
+        foreign_filter_denied(other,"albumIds",shared)
+        for asset in members:
+            for size in ("thumbnail","preview"):
+                foreign_read_denied(f"/assets/{asset}/thumbnail?size={size}",other,"asset.view")
+    check_denied()
+    granted=json_call("PUT",route+"/users",token=token,
+                      data={"albumUsers":[{"userId":viewer_id,"role":"viewer"}]})
+    require(granted["id"]==shared and granted["shared"] is True and
+            any(row["user"]["id"]==viewer_id and row["role"]=="viewer"
+                for row in granted["albumUsers"]),"unexpected shared viewer grant")
+    check_albums([shared,second["album"]])
+    detail=json_call("GET",route,key=other)
+    require(detail["id"]==shared and detail["assetCount"]==3 and detail["shared"] is True,
+            "shared album detail mismatch")
+    search(other,album_filter,list(reversed(members)),size=2)
+    search(other,timeline,[second["photo"]])
+    for asset in members:
+        for size in ("thumbnail","preview"):
+            image_ready(other,asset,size)
+    foreign_read_denied("/albums/"+private_album,other,"album.read")
+    foreign_filter_denied(other,"albumIds",private_album)
+    for size in ("thumbnail","preview"):
+        foreign_read_denied(f"/assets/{outsider}/thumbnail?size={size}",other,"asset.view")
+    denied("PUT",route+"/user/"+viewer_id,key=other,data={"role":"editor"})
+    status,_,_=request("DELETE",route+"/user/"+viewer_id,token=token)
+    require(status==204,"shared album revocation failed")
+    check_denied()
+    search(other,timeline,[second["photo"]])
+    search(key,album_filter,list(reversed(members)),size=2)
+    print("PASS shared album grant, scoped access and revocation",flush=True)
+
+
 def client_contract(key, limited, wrong, album, photos, phase, videos=None, people=None, second=None):
     # Credentials travel only through a private stdin pipe, never argv,
     # environment, files or raw child output. Report only fixed stage names.
@@ -493,6 +548,7 @@ def run():
     print("PASS independent account API isolation",flush=True)
     check_video_ranges(videos[0][0],key,limited,wrong,second["key"])
     client_contract(key, limited, wrong, album_id, photos, "active", videos, people, second)
+    check_shared_album(token,key,second_token,second,album_id,photos)
     status,_,_=request("DELETE","/api-keys/"+second_key_id,token=second_token)
     require(status==204,"second key revocation failed")
     denied("GET","/albums",key=second["key"])

@@ -1331,3 +1331,47 @@ and bounded memory; a successful range fetch alone does not establish
 these guarantees. Fail closed if the API cannot enforce the policy.
 Physical device and native HTTPS/player tests remain open. No server,
 player or emulator changes were made in this step. No live gate change.
+
+## Keystore support response and shared album contract preparation (2026-12-07)
+
+Amazon response in topic 30099, post 3:
+https://community.amazondeveloper.com/t/vega-os-2-0-supported-persistent-private-keystore-for-third-party-app-credentials/30099/3
+The support representative escalated the application-scoped persistent key
+questions internally. She explicitly advises against designing around the
+private keystore API until third-party support is confirmed. The response
+notes the exposed security level and key management methods, but not a
+supported credential principal, privileges, uninstall lifecycle or persistent
+non-exportable encryption key. The previously documented crypto plus private
+file-storage approach does not resolve key protection. Our no-persistence
+fallback was supported. Keep the existing live-login gate and credential
+persistence restrictions. This is guidance, not a platform security guarantee.
+Separate video header/TLS question published as topic 30113:
+https://community.amazondeveloper.com/t/vega-os-2-0-https-certificate-trust-and-redirect-handling-with-videoplayer-setsrcwithcustomheaders/30113
+The isolated diagnostic branch passed its x86_64 build; no native playback
+or direct TLS trust proof is implied.
+
+Prepared a new shared album grant/revoke scenario within the existing
+explicitly admitted disposable Immich 3.4.2 hosted contract. Reviewed tagged
+album and user controllers, album DTO and search/access implementation.
+References:
+https://github.com/immich-app/immich/blob/v3.4.2/server/src/controllers/album.controller.ts
+https://github.com/immich-app/immich/blob/v3.4.2/server/src/services/search.service.ts
+https://github.com/immich-app/immich/blob/v3.4.2/server/src/repositories/access.repository.ts
+After the existing independent-account client contract, the fixture owner
+creates a separate three-photo album (two timeline, one archive) and uses
+its synthetic account session to grant the second user viewer membership.
+Both app keys keep the exact four existing read scopes. Checks list/detail,
+forced cursor traversal, thumbnails/previews, own-only general timeline,
+nonshared album and unrelated asset refusal, denied role escalation using
+the read-scoped key, owner revocation and rechecked denial of all three
+images and album reads/filters with the same second key. Owner retains
+access after revocation. No actual user account or server is involved.
+No sharing feature or new permission added to the app. Existing API client
+integration still runs before sharing; these new cases test the server
+contract, not the actual app UI or native cached image invalidation.
+Partner sharing, public links and actual client shared-album integration
+remain separate untested scenarios. Previously authorized sharing does not
+establish deletion of media cached before revocation.
+Local mocked hosted-contract suite: 21 passed, one real FFmpeg test skipped
+(22 total). No new hosted server started. Actual grant/revoke behavior still
+requires an approved hosted run. No production or gate change.

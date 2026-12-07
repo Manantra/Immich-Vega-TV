@@ -236,3 +236,57 @@ runtime behavior, network isolation or actual pathname cleanup.
 No new device install, launch, termination or uninstall was performed.
 The audit runtime remains unverified. Separate authorization and exact
 device/package inventory checks are required before the new test.
+
+## Audit revision ARM64 VVD runtime result (2026-12-08 local time)
+
+The exact validated 0.0.26 audit package was installed on the official
+simulated ARM64 Vega OS 2.0 TV (emulator-5554). Inventory changed only
+by addition of com.manantra.immichofflinenavaudit; the main package
+and previous offline fixture remained installed. The SDK launch from
+the isolated consumer directory selected the exact audit component.
+One run used the same PID and lifecycle instance throughout.
+
+Observed sequence:
+- A: 12/12 blue thumbnails; blue server preview; running slideshow
+  advanced from Photo 1/12 to Photo 2/12.
+- Exact-instance background transition reached NOT_VISIBLE; foreground
+  returned to the same process, displaying only the B admission prompt.
+  Retrieved markers: AUDITED CLOSE A 15, CLOSED A.
+- B: explicit open; 12/12 orange thumbnails; orange server preview,
+  Photo 1/12, slideshow stopped; return to gallery restored 12/12
+  orange thumbnails. No blue test images visible in these observations.
+- B: focused Disconnect and pressed Enter; final screen Both sessions
+  closed, no images visible. Retrieved markers:
+  AUDITED CLOSE B 25, CLOSED B.
+
+The recorded close marker pairs were verified exactly. The JS counters
+report 15 and 25 accepted file responses respectively (40 total).
+Successful native audit-v2 close requires all corresponding issued
+paths to return ENOENT after the native owner cleanup; this is a
+positive in-process pathname-absence test on Vega, not merely a
+successful owner close or an external sandbox ls. Each observed
+gallery/viewer transition also completed with the scope audit enabled.
+Counts are JS response counts, not separately exported native ledger
+counts. Background-close markers were retrieved after foreground;
+exact cleanup latency while suspended is not established.
+
+Local-only window screenshots and marker snapshots are stored in
+.vega-local/offline-nav-audit-runtime. Screenshot SHA-256:
+- gallery-a.png 4c64a17e396c3a0ce3e5a5b10f1dd2a2e34da6c8cca4522b22fba209d7c58ab6
+- viewer-a.png 085d4d57cdedb1930921b7bad21c5406e6dedf6618dc990e1fa1b82342f70cd6
+- slideshow-a.png f2720799a8681f714a6a84ca39849a0fcb2de64c40a5058e2e22037d3e4b1323
+- after-background.png dee8ea3550f7078263fc90aff180ff0e8568eff20923dc0d3df68026c7ae966d
+- gallery-b.png 7fcbf9f96c85898a8c40b26f6fc35dcf898eb4e98cdfaa5c558411362d1b9dcc
+- viewer-b.png 4f06d1bf5f79ee89eebb6f50de620a492332a70058b54030b8756466cf10517f
+- return-gallery-b.png matches gallery-b.png
+- closed-b.png 4cbab3caaa0eaa5671a12827a91e75c94ec9b44459e98896adf198ecdbab04dc
+
+Visual inspection, not continuous frame analysis. No raw screenshots
+or logs published. This one synthetic run establishes neither absence
+of all never-issued files, open handles, decoded renderer/GPU caches
+nor physical erasure, network behavior or retail hardware safety.
+No real Immich server, credentials, or main-app changes. No additional
+permissions, termination or uninstall. Audit fixture remains installed
+and visible with both sessions closed. Host memory pressure was normal
+at completion (51% system-wide free percentage). Live gate remains
+closed.

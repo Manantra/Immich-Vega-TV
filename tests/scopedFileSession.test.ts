@@ -369,3 +369,77 @@ test('closed account image capabilities cannot affect a replacement session with
   assert.deepEqual(b.calls,before);assert.deepEqual(a.calls,oldBefore);assert.equal(b.files.size,1);
   assert.equal(newLease.release(),'released');assert.equal(second.close(),true);assert.equal(b.files.size,0);
 });
+
+test('scoped navigation close invalidates a ready viewer, pending requests and stale slideshow callbacks',async()=>{
+  const {createScopedNavigation}=await import('../src/ui/scopedNavigation.ts');
+  const {createViewerLifecycle}=await import('../src/ui/viewerLifecycle.ts');
+  const f=fixture(),s=f.session();
+  const scheduled:(()=>void)[]=[];
+  let timerCancels=0;
+  const nav=createScopedNavigation(s,page,5,()=>{},{
+    schedule:(callback,ms)=>{assert.equal(ms,5000);scheduled.push(callback);return ()=>{timerCancels++;};},
+  });
+  assert.equal(await nav.open(0,true),true);
+  const state=nav.snapshot();if(state.kind!=='viewer')assert.fail('viewer');
+  let displayed:import('../src/ui/viewerLifecycle.ts').ViewerSourceImage|undefined;
+  let readyCalls=0,failedCalls=0,cleanupFailures=0;
+  const owner=createViewerLifecycle(state.source,page[0],'preview',{
+    change:next=>{displayed='image' in next?next.image:undefined;},
+    ready:()=>{readyCalls++;nav.ready(state.revision);},
+    failed:()=>{failedCalls++;nav.failed(state.revision);},
+    cleanupFailed:()=>{cleanupFailures++;},
+  });
+  const start=owner.start();f.file(1000000);await start;
+  const old=displayed!;assert.ok(old);owner.loaded(old);
+  assert.equal(readyCalls,1);assert.equal(scheduled.length,1);
+  assert.equal(f.files.size,1);
+  const active=assert.rejects(state.source.viewerImage(page[1]),{message:'network'});
+  const queued=assert.rejects(state.source.viewerImage(page[2]),{message:'network'});
+  assert.equal(f.starts.length,2);
+  assert.equal(nav.close(),true);
+  await Promise.all([active,queued]);
+  assert.equal(nav.snapshot().kind,'closed');
+  assert.equal(displayed,undefined);assert.equal(f.files.size,0);
+  assert.equal(f.timers.size,0);assert.equal(timerCancels,1);
+  assert.equal(failedCalls,1);assert.equal(cleanupFailures,0);
+  const calls=[...f.calls];
+  scheduled[0]();owner.loaded(old);owner.loadFailed(old);owner.dispose();
+  nav.ready(state.revision);nav.failed(state.revision);
+  assert.equal(nav.move(1),false);assert.equal(nav.toggle(),false);
+  assert.equal(await nav.back(),false);assert.equal(await nav.open(0),false);
+  assert.equal(old.release!(),'inactive');
+  await assert.rejects(state.source.viewerImage(page[0]),{message:'network'});
+  assert.equal(nav.close(),true);
+  assert.equal(nav.snapshot().kind,'closed');assert.equal(readyCalls,1);assert.equal(failedCalls,1);
+  assert.deepEqual(f.calls,calls);
+});
+test('failed native close hides logical viewer and prevents reuse without claiming file cleanup',async()=>{
+  const {createScopedNavigation}=await import('../src/ui/scopedNavigation.ts');
+  const {createViewerLifecycle}=await import('../src/ui/viewerLifecycle.ts');
+  const f=fixture(),s=f.session(),nav=createScopedNavigation(s,page,5,()=>{});
+  assert.equal(await nav.open(0),true);
+  const state=nav.snapshot();if(state.kind!=='viewer')assert.fail('viewer');
+  let displayed:import('../src/ui/viewerLifecycle.ts').ViewerSourceImage|undefined;
+  const owner=createViewerLifecycle(state.source,page[0],'preview',{
+    change:next=>{displayed='image' in next?next.image:undefined;},
+    ready:()=>nav.ready(state.revision),failed:()=>nav.failed(state.revision),
+    cleanupFailed:()=>{},
+  });
+  const start=owner.start();f.file(1000000);await start;
+  const old=displayed!;owner.loaded(old);
+  // Retain a modeled active worker so the current lease release is deferred.
+  const pending=assert.rejects(state.source.viewerImage(page[1]),{message:'network'});
+  f.module.closeSession=()=>{f.calls.push('close failed');return false;};
+  assert.equal(nav.close(),false);
+  await pending;
+  assert.equal(nav.snapshot().kind,'failed');assert.equal(displayed,undefined);
+  assert.equal(f.files.size,1); // Intentionally retained: cleanup was not confirmed.
+  assert.equal(f.timers.size,0);assert.equal(old.release!(),'inactive');
+  assert.throws(()=>s.source(),{message:'network'});
+  await assert.rejects(state.source.viewerImage(page[0]),{message:'network'});
+  assert.equal(await s.switchScope('gallery'),false);
+  assert.equal(nav.close(),false);
+  owner.loaded(old);owner.dispose();
+  assert.equal(nav.snapshot().kind,'failed');
+  assert.equal(f.calls.filter(c=>c==='close failed').length,1);
+});

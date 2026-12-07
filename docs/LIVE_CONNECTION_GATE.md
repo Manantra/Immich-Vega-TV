@@ -1528,3 +1528,44 @@ No actual session phases have yet executed against Immich. A new approved
 hosted run is required. No changes to production code, scopes, persistence,
 native runtime or live gate. Previously returned image bytes, native cache
 erasure and in-flight revocation races remain outside the test's evidence.
+
+### Same-client real-server result and scoped navigation teardown (2026-12-07)
+
+Hosted run 47879747588, job 146840949023, at 2c02803 passed
+all six same-client phases and the independent server and client
+contracts. The final marker confirms the same client across album
+and partner permission changes. Scoped cleanup verification succeeded.
+Core API run 47879702025 succeeded.
+https://github.com/Manantra/Immich-Vega-TV/actions/runs/47879747588
+This verifies fresh requests through retained cursors and media IDs,
+not erasure of previously delivered bytes, native renderer caches,
+or revocation of requests already in flight.
+
+Shift focus to the remaining native release gates. The scoped file
+adapter and navigation screen are still evaluation-only; the current
+main-app native entry uses the older response transport, and live
+login is gated off. Do not equate host client coverage with a fully
+integrated native media path.
+
+Two new host TypeScript regressions combine the actual scoped file
+adapter, navigation controller and viewer lifecycle with a modeled
+native bridge. A ready viewer with an armed slideshow and simultaneous
+active and queued image work is closed through the same logical
+navigation close path used by the experimental lifecycle handler.
+Verify the displayed image reference is cleared, old requests reject,
+queued work cannot start, stale viewer/slideshow callbacks cannot revive
+navigation, and repeated closure is harmless. A second scenario forces
+native close failure while an image is held and a request is active:
+the logical view disappears, the navigation enters failed state,
+old capabilities cannot be reused, and the mock intentionally retains
+the file because native deletion was not confirmed.
+
+All 244 core TypeScript tests passed. The existing native C++ scoped
+session test also passed on the Mac with the explicitly selected
+installed Homebrew curl/OpenSSL backend: distinct keys, worker join,
+stale-token rejection, private file removal, 12/2 leases, limits,
+handoff and failure latching. These are host results, not new Vega
+runtime evidence. No actual background event, React renderer eviction,
+physical hardware run, production wiring or safety-gate change.
+The next native investigation must retain existing trust restrictions
+and use an explicitly isolated diagnostic rather than enable real login.

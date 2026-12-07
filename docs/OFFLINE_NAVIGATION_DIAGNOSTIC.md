@@ -156,3 +156,54 @@ cache eviction and physical erasure are not established. The fixed
 root admission also limits repeated launches without recovery; do not
 delete arbitrary temp directories to rerun. No real server or account
 tested, no release gate change, no device termination/uninstall.
+
+## Issued-path audit revision (prepared 2026-12-08)
+
+The new test-only IssuedImageAudit records native-generated file paths
+before returning a lease. Admission checks exact synthetic PNG path
+shape under the own root, private directory ownership and modes, a
+regular single-link file with mode 0600, and the reported byte length.
+No JS-supplied path, directory scan outside the fixture, or extra
+permission is involved. The ledger holds at most 256 distinct paths
+per account session, including previously released leases.
+
+After a successful actual gallery/viewer scope switch, independently
+check all previously issued paths with lstat; after successful session
+close repeat that check before reporting native success. ENOENT is
+the only accepted absent result, with private root/scope directories
+still present and session parent either private or absent. A retained
+file, dangling link, unexpected path/type/mode, stat failure, duplicate,
+or exhausted ledger latches failure and prevents another account from
+opening through that owner. The check is read-only and adds no deletion
+mechanism. The audit uses the app's own trusted synthetic root, not a
+general adversarial filesystem verifier or physical-erasure test.
+
+The adapter retains its existing eight-method interface. The v2
+consumer requires the new offline-navigation-audit-v2 marker; it logs
+AUDITED CLOSE A/B followed by the number of admitted image responses
+only when native close plus the audit return true. A successful runtime
+test requires positive counts, the corresponding CLOSED A/B markers,
+12/12 gallery readiness, correct visual account colors and explicit
+final closure. An empty-session successful close is not evidence that
+image deletion was exercised. The JS count describes returned accepted
+responses, not a separate enumeration of the native ledger.
+
+Host evidence: native scoped-owner test records actual PNG files,
+verifies absence across scope switch and both account closes, and
+rejects stale-token close/release; negative tests reject an existing
+file, wrong size, out-of-root path, duplicate, 257th issued path and
+symlinks (including dangling replacement after recording). Native
+host script passed, SDK consumer typecheck passed, and 244/244 core
+TypeScript tests passed. A fresh source-only 0.0.26 module stage was
+created at .vega-local/CaresOfflineNavigationAuditTransportProbe.
+The original 0.0.25 build and installed fixture were not overwritten.
+
+Next, with approval, build the revised ARM64 package in a fresh
+consumer with the unrelated ID com.manantra.immichofflinenavaudit,
+verify package identity and exact library bytes, then request separate
+device runtime approval. The existing diagnostic can remain closed
+until an explicit cleanup decision. No ARM64 compilation or runtime
+verification of this revision yet. The audit establishes pathname
+absence of issued files at check time only, not deletion of never-issued
+bytes, full sandbox contents, open file descriptors, renderer/GPU
+caches, physical media erasure, or security on retail hardware.

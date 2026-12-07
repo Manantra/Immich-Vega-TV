@@ -31,19 +31,30 @@ std::string terminal(const http::Response& response){
         ",\"mime\":\""+(response.status<400?response.mime:"")+"\",\"body\":\""+encoded+"\"}";
 }
 }
-ImmichTransportProbe::ImmichTransportProbe():session_(root,fixture::perform){}
-std::string ImmichTransportProbe::resolverVersion(){return "offline-navigation-v1";}
+ImmichTransportProbe::ImmichTransportProbe():audit_(root),session_(root,fixture::perform){}
+std::string ImmichTransportProbe::resolverVersion(){return "offline-navigation-audit-v2";}
 std::string ImmichTransportProbe::openSession(std::string suppliedOrigin,std::string prefix,std::string suppliedKey,std::string scope){
     const auto selected=scopeFor(scope);
-    if(suppliedOrigin!=fixture::origin||prefix!="/api"||(suppliedKey!=fixture::firstKey&&suppliedKey!=fixture::secondKey)||!selected)return {};
+    if(suppliedOrigin!=fixture::origin||prefix!="/api"||(suppliedKey!=fixture::firstKey&&suppliedKey!=fixture::secondKey)||!selected||audit_.failed()||!auditToken_.empty())return {};
     try{
         if(!created_){if(::mkdir(root,0700)!=0)return {};created_=true;}
-        return session_.open(std::move(suppliedOrigin),std::move(prefix),std::move(suppliedKey),*selected);
+        auto token=session_.open(std::move(suppliedOrigin),std::move(prefix),std::move(suppliedKey),*selected);
+        if(!token.empty()){
+            try{auditToken_=token;auditScope_=selected;}
+            catch(...){audit_.invalidate();session_.close(token);return {};}
+        }
+        return token;
     }catch(...){return {};}
 }
 bool ImmichTransportProbe::switchScope(std::string token,std::string scope){
     const auto selected=scopeFor(scope);
-    try{return selected&&session_.switchScope(token,*selected);}catch(...){return false;}
+    if(token.empty()||token!=auditToken_||!selected||!auditScope_||audit_.failed())return false;
+    try{
+        if(!session_.switchScope(token,*selected))return false;
+        if(*selected!=*auditScope_&&!audit_.absent()){session_.close(token);return false;}
+        auditScope_=selected;
+        return true;
+    }catch(...){audit_.invalidate();session_.close(token);return false;}
 }
 std::string ImmichTransportProbe::startRequest(std::string token,std::string id,std::string path,std::string method,std::string body,double maxBytes){
     if(!fixture::allowed(path)||method!="GET"||!body.empty()||(path=="/server/version"&&maxBytes>65536))return "invalid_input";
@@ -55,10 +66,13 @@ std::string ImmichTransportProbe::takeRequest(std::string token,std::string id){
         if(!result.response)return std::string_view(result.error)=="response"?error("response"):result.error;
         if(!result.file)return terminal(*result.response);
         const auto& file=*result.file;
+        if(token!=auditToken_||!audit_.record(file.path,file.bytes)){
+            audit_.invalidate();session_.close(token);return "setup";
+        }
         return "file:{\"status\":"+std::to_string(result.response->status)+
             ",\"mime\":\""+file.mime+"\",\"byteLength\":"+std::to_string(file.bytes)+
             ",\"path\":\""+file.path+"\",\"sha256\":\""+file.sha256+"\"}";
-    }catch(...){session_.close(token);return "setup";}
+    }catch(...){audit_.invalidate();session_.close(token);return "setup";}
 }
 bool ImmichTransportProbe::releaseImage(std::string token,std::string id){
     try{return session_.releaseImage(token,id);}catch(...){return false;}
@@ -67,6 +81,12 @@ bool ImmichTransportProbe::cancel(std::string token,std::string id){
     try{return session_.cancel(token,id);}catch(...){return false;}
 }
 bool ImmichTransportProbe::closeSession(std::string token){
-    try{return session_.close(token);}catch(...){return false;}
+    if(token.empty()||token!=auditToken_)return false;
+    try{
+        const bool closed=session_.close(token);
+        auditToken_.clear();auditScope_.reset();
+        if(!closed||!audit_.finish()){audit_.invalidate();return false;}
+        return true;
+    }catch(...){audit_.invalidate();return false;}
 }
 }

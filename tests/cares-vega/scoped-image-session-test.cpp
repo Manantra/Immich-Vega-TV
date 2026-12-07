@@ -5,6 +5,7 @@
 #include <iostream>
 #include "AccountReplacementFixture.h"
 #include "OfflineNavigationFixture.h"
+#include "IssuedImageAudit.h"
 #include <sys/wait.h>
 
 using S=immich::candidate::ScopedImageSession;
@@ -48,23 +49,37 @@ static void offlineNavigation(){
     std::string firstFile,firstHash;
     {
         S s(root,fixture::perform);
+        fixture::IssuedImageAudit audit(root);
         auto a=s.open(fixture::origin,"/api",fixture::firstKey,Scope::gallery);
         assert(!a.empty()&&s.start(a,id(1),thumbnail,"GET","",B::maxFileBytes)==std::string("none"));
         auto first=wait(s,a,1);
         assert(first.file&&first.file->bytes==sizeof(fixture::image0));
         firstFile=first.file->path;firstHash=first.file->sha256;
+        assert(audit.record(firstFile,first.file->bytes)&&audit.count()==1);
+        fixture::IssuedImageAudit retained(root);
+        assert(retained.record(firstFile,first.file->bytes));
+        assert(!retained.absent()&&retained.failed()&&!retained.finish());
+        fixture::IssuedImageAudit wrongBytes(root);
+        assert(!wrongBytes.record(firstFile,first.file->bytes+1)&&wrongBytes.failed());
+        fixture::IssuedImageAudit external(root);
+        assert(!external.record(root+"/../outside.png",1)&&external.failed());
+        fixture::IssuedImageAudit duplicate(root);
+        assert(duplicate.record(firstFile,first.file->bytes)&&!duplicate.record(firstFile,first.file->bytes));
         assert(firstHash=="d4990e4511b1b59cfa78a91e05eb1e74247449df7342966a9407585b92588b5c");
-        assert(s.switchScope(a,Scope::viewer)&&!exists(firstFile));
+        assert(s.switchScope(a,Scope::viewer)&&!exists(firstFile)&&audit.absent()&&audit.count()==1);
         assert(s.start(a,id(2),preview,"GET","",6*1024*1024)==std::string("none"));
         auto view=wait(s,a,2);assert(view.file&&view.file->sha256==firstHash);
-        assert(s.close(a)&&!exists(view.file->path));
+        assert(audit.record(view.file->path,view.file->bytes)&&audit.count()==2);
+        assert(s.close(a)&&!exists(view.file->path)&&audit.finish()&&audit.count()==0);
+        assert(!retained.finish());
         auto b=s.open(fixture::origin,"/api",fixture::secondKey,Scope::gallery);
         assert(!b.empty()&&b!=a&&s.start(b,id(1),thumbnail,"GET","",B::maxFileBytes)==std::string("none"));
         auto second=wait(s,b,1);
         assert(second.file&&second.file->bytes==sizeof(fixture::image1)&&second.file->path!=firstFile);
         assert(second.file->sha256=="2c88be63de3f1789ee1171edf61610c00fb4092a1e12be0da69fba51e5f36dd4");
+        assert(audit.record(second.file->path,second.file->bytes));
         assert(!s.releaseImage(a,id(1))&&!s.close(a)&&exists(second.file->path));
-        assert(s.close(b)&&!exists(second.file->path));
+        assert(s.close(b)&&!exists(second.file->path)&&audit.finish()&&audit.count()==0);
     }
     removeRoot(root);
     std::atomic_bool stop{false};
@@ -75,10 +90,42 @@ static void offlineNavigation(){
     r.origin=fixture::origin;r.path="/api/assets/invalid";assert(fixture::perform(r,stop).error==Error::invalid_input);
     r.path="/api"+thumbnail;r.maxBytes=1;assert(fixture::perform(r,stop).error==Error::limit);
     r.maxBytes=512;stop=true;assert(fixture::perform(r,stop).error==Error::cancelled);
-    std::cout<<"PASS offline two-account PNG ownership and fixed route policy\n";
+    std::cout<<"PASS offline two-account PNG ownership, issued-path audit and fixed route policy\n";
+}
+static void auditLimits(){
+    namespace fixture=immich::candidate::offline;
+    char path[]="/tmp/immich-audit-host-XXXXXX";
+    assert(::mkdtemp(path));
+    const std::string root=path;
+    const auto gallery=root+"/gallery",viewer=root+"/viewer",page=gallery+"/gallery-page-ABC123";
+    assert(::mkdir(gallery.c_str(),0700)==0&&::mkdir(viewer.c_str(),0700)==0&&::mkdir(page.c_str(),0700)==0);
+    fixture::IssuedImageAudit audit(root);
+    for(std::size_t i=1;i<=fixture::IssuedImageAudit::capacity+1;++i){
+        const auto file=page+"/thumb-"+std::to_string(i)+".png";
+        const int fd=::open(file.c_str(),O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0600);
+        assert(fd>=0&&::write(fd,"x",1)==1&&::close(fd)==0);
+        assert(audit.record(file,1)==(i<=fixture::IssuedImageAudit::capacity));
+        assert(::unlink(file.c_str())==0);
+    }
+    assert(audit.failed()&&!audit.finish());
+    const auto linked=page+"/thumb-1.png";
+    assert(::symlink("missing.png",linked.c_str())==0);
+    fixture::IssuedImageAudit symlink(root);
+    assert(!symlink.record(linked,1)&&symlink.failed());
+    assert(::unlink(linked.c_str())==0);
+    const int fd=::open(linked.c_str(),O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0600);
+    assert(fd>=0&&::write(fd,"x",1)==1&&::close(fd)==0);
+    fixture::IssuedImageAudit replaced(root);
+    assert(replaced.record(linked,1)&&::unlink(linked.c_str())==0);
+    assert(::symlink("missing.png",linked.c_str())==0);
+    assert(!replaced.absent()&&replaced.failed());
+    assert(::unlink(linked.c_str())==0);
+    assert(::rmdir(page.c_str())==0&&::rmdir(gallery.c_str())==0&&::rmdir(viewer.c_str())==0&&::rmdir(root.c_str())==0);
+    std::cout<<"PASS issued-path audit capacity and symlink rejection\n";
 }
 int main(){
     offlineNavigation();
+    auditLimits();
     char path[]="/tmp/immich-scoped-host-XXXXXX";
     assert(::mkdtemp(path));
     const std::string root=path;

@@ -34,8 +34,9 @@ export default function App(){
     const account=phase.current;
     try{
       const p=(require('@amazon-devices/immichtransportprobe') as {ImmichTransportProbe:Probe}).ImmichTransportProbe;
-      if(p.resolverVersion()!=='offline-navigation-v1')throw Error('wrong fixture');
+      if(p.resolverVersion()!=='offline-navigation-audit-v2')throw Error('wrong fixture');
       const expected=expectedImages[account];
+      let issued=0;
       const module:ScopedFileModule={
         openSession:(...args)=>p.openSession(...args),
         startRequest:(...args)=>p.startRequest(...args),
@@ -45,13 +46,19 @@ export default function App(){
             const file=JSON.parse(raw.slice(5));
             if(file.mime!=='image/png'||file.byteLength!==expected.bytes||file.sha256!==expected.sha256)throw Error('fixture identity');
             if(p.takeRequest(token,id)!=='invalid_request')throw Error('replay');
+            issued++;
           }
           return raw;
         },
         switchScope:(...args)=>p.switchScope(...args),
         cancel:(...args)=>p.cancel(...args),
         releaseImage:(...args)=>p.releaseImage(...args),
-        closeSession:(...args)=>p.closeSession(...args),
+        closeSession:(token)=>{
+          const clean=p.closeSession(token);
+          if(clean)report('AUDITED CLOSE '+(account===0?'A':'B')+' '+issued);
+          else report('FAIL native close audit');
+          return clean;
+        },
       };
       const owner={account,session:createScopedFileSession('https://example.test',keys[account],module)};
       current.current=owner;setActive(owner);

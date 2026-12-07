@@ -8,7 +8,7 @@ import shutil
 ROOT=Path(__file__).resolve().parents[1]
 LOCAL=ROOT/'.vega-local'
 SOURCE=LOCAL/'CaresManagedScopedTransportProbe'
-TARGET=LOCAL/'CaresOfflineNavigationTransportProbe'
+TARGET=LOCAL/'CaresOfflineNavigationAuditTransportProbe'
 CANDIDATE=ROOT/'tests/cares-vega'
 
 
@@ -38,14 +38,15 @@ def main():
             raise ValueError('Generated interface mismatch: '+name)
     shutil.copytree(SOURCE,TARGET,ignore=shutil.ignore_patterns(
         'build','dist','node_modules','CMakeUserPresets.json','buildinfo.json','*.tgz','*.bak'))
-    pkg['version']='0.0.25'
+    pkg['version']='0.0.26'
     (TARGET/'package.json').write_text(json.dumps(pkg,indent=2)+'\n')
     lock=json.loads((TARGET/'package-lock.json').read_text())
     lock['version']=pkg['version']
     lock['packages']['']['version']=pkg['version']
     (TARGET/'package-lock.json').write_text(json.dumps(lock,indent=2)+'\n')
     native=TARGET/'kepler/turbo-modules'
-    shutil.copyfile(CANDIDATE/'OfflineNavigationFixture.h',native/'OfflineNavigationFixture.h')
+    for name in ('OfflineNavigationFixture.h','IssuedImageAudit.h'):
+        shutil.copyfile(CANDIDATE/name,native/name)
     for suffix in ('.h','.cpp'):
         shutil.copyfile(CANDIDATE/('ManagedOfflineNavigationProbe'+suffix),native/('ImmichTransportProbe'+suffix))
     print('Staged offline navigation sources:',TARGET.name)

@@ -2,6 +2,7 @@
 #pragma once
 #include "generated/ImmichTransportProbeSpec.h"
 #include "ScopedImageSession.h"
+#include "IssuedImageAudit.h"
 namespace ImmichTransportProbeTurboModule {
 class ImmichTransportProbe : public ImmichTransportProbeSpec {
 public:
@@ -17,6 +18,9 @@ public:
     bool closeSession(std::string token) override;
 private:
     bool created_=false;
+    std::string auditToken_;
+    std::optional<immich::candidate::ScopedImageSession::Scope> auditScope_;
+    immich::candidate::offline::IssuedImageAudit audit_;
     immich::candidate::ScopedImageSession session_;
 };
 }

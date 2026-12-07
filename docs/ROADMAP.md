@@ -3,6 +3,17 @@
 Updated 2026-12-07. Completed items are scoped to the evidence
 described, not claims of production readiness.
 
+## Strategic publication milestone — December 31, 2026 (SBAP)
+
+- [ ] Confirm developer-level eligibility, existing publication status, free-app treatment, opt-in and exact cutoff with Amazon.
+- [ ] Prioritize the separate Fire OS candidate if it satisfies all release gates; target submission by December 15 conditionally.
+- [ ] Consider a shared Appstore listing with separate OS release tracks, subject to identity, rights and metadata review.
+- [ ] Verify public publication by the cutoff if safely achievable. Do not confuse review or approval with a live listing.
+
+See [SBAP publication strategy](SBAP_RELEASE_STRATEGY.md). Vega's live-login,
+native media, physical hardware and distribution gates remain independent
+of the deadline. No expedited unsafe release or placeholder submission.
+
 ## Milestone 0.1 — Vega proof of concept
 
 - [x] Generate an official Vega SDK 2.0 React Native project.
@@ -26,7 +37,7 @@ described, not claims of production readiness.
 - [x] German and English localization.
 - [x] Confirm shared album grant/revoke semantics on actual Immich 3.4.2 (server contract only).
 - [x] Confirm directional partner-sharing, timeline inclusion and revocation on actual Immich 3.4.2 (server contract only).
-- [ ] Verify actual app client shared-album grant/revoke behavior (hosted test prepared).
+- [x] Verify actual app client shared-album grant/revoke behavior on Immich 3.4.2 (fresh client per phase; no native cache proof).
 - [ ] Verify actual app client partner timeline behavior.
 - [ ] Integrate and verify private-image delivery/ownership on Vega without silent quality degradation.
 

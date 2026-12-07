@@ -1443,3 +1443,16 @@ No actual shared-client phase was executed locally. New hosted test approval
 required. Fresh clients do not demonstrate same-process stale cursor/image
 invalidation, already displayed media cleanup, partner client behavior or
 Vega runtime safety. Live login and private playback remain disabled.
+
+### Actual-client shared-album result (2026-12-07)
+
+Hosted run 47871140162, job 146810638143, at 0794471 succeeded and
+explicitly logged PASS client shared album before, granted and revoked,
+PASS partner direction, timeline inclusion, direct access and revocation,
+and PASS scoped cleanup verification. Core API run 47871095881 succeeded.
+https://github.com/Manantra/Immich-Vega-TV/actions/runs/47871140162
+The new phases used the same recipient read-scoped key and separate
+client processes. This is real Immich 3.4.2 host/client evidence; not
+same-process revocation, renderer cache, native HTTPS or hardware proof.
+The SBAP cutoff does not change any live connection admission condition.
+See SBAP_RELEASE_STRATEGY.md for the conditional Fire OS-first strategy.

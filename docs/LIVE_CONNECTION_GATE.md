@@ -1456,3 +1456,22 @@ client processes. This is real Immich 3.4.2 host/client evidence; not
 same-process revocation, renderer cache, native HTTPS or hardware proof.
 The SBAP cutoff does not change any live connection admission condition.
 See SBAP_RELEASE_STRATEGY.md for the conditional Fire OS-first strategy.
+
+### Actual-client partner timeline preparation (2026-12-07)
+
+Prepared a hosted-only actual ImmichClient partner test for the existing
+one-way partner fixture. Five separately instantiated clients use the same
+recipient read-scoped key before grant, granted with timeline off, timeline
+on, timeline off again, and after revocation. Verify own album/photo access,
+exact timeline identity sets, photo and video cursor traversal and replay
+(54 images across 50+4; 13 videos across 12+1 when visible), cross-search
+cursor rejection, direct thumbnail/preview access while shared even with
+timeline off, direct denial before grant and after revoke, and archive and
+unshared album denial. Existing server checks independently cover bounded
+video range access. The new client does not play video. No new permissions,
+production code or gate changes. Child diagnostics remain fixed and redacted,
+with credentials transferred via private stdin. Local tests: 24 of 25
+Python tests passed, one real FFmpeg test skipped; TypeScript loaded and
+rejected non-hosted invocation at admission. New hosted test approval
+required. Fresh client phases do not verify same-process stale cursor
+revocation, favorites/person filters, native caches or hardware behavior.

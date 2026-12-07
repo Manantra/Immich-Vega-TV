@@ -140,7 +140,7 @@ class ContractTests(unittest.TestCase):
                  {"id":viewer,"inTimeline":False},{"id":owner,"inTimeline":True},
                  {"id":owner,"inTimeline":False}]
         payload=(1024,b"x"*128)
-        with patch.object(c,"json_call",side_effect=results) as api, patch.object(c,"search") as search, patch.object(c,"foreign_read_denied") as denied, patch.object(c,"foreign_filter_denied") as filters, patch.object(c,"image_ready") as ready, patch.object(c,"video_range",side_effect=[None,payload,payload,payload,payload,payload,payload,None,payload]) as ranges, patch.object(c,"denied") as mutation, patch.object(c,"request",return_value=(204,"",b"")) as revoke:
+        with patch.object(c,"json_call",side_effect=results) as api, patch.object(c,"search") as search, patch.object(c,"foreign_read_denied") as denied, patch.object(c,"foreign_filter_denied") as filters, patch.object(c,"image_ready") as ready, patch.object(c,"video_range",side_effect=[None,payload,payload,payload,payload,payload,payload,None,payload]) as ranges, patch.object(c,"denied") as mutation, patch.object(c,"request",return_value=(204,"",b"")) as revoke, patch.object(c,"partner_client_contract") as client:
             c.check_partner_sharing("owner-token","owner-key","viewer-token",second,private,photos,videos)
             self.assertEqual(api.call_args_list[2].kwargs,{"expected":201,"token":"owner-token","data":{"sharedWithId":viewer}})
             self.assertEqual(api.call_args_list[3].args,("PUT",route))
@@ -158,10 +158,39 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(ranges.call_args_list[-2].kwargs,{"key":"second-key","foreign":True})
             mutation.assert_called_once_with("PUT",route,key="second-key",data={"inTimeline":False})
             revoke.assert_called_once_with("DELETE","/partners/"+viewer,token="owner-token")
-        with patch.object(c,"json_call",side_effect=results[:2]+[{"id":viewer,"inTimeline":True}]), patch.object(c,"search"), patch.object(c,"foreign_read_denied"), patch.object(c,"video_range"), patch.object(c,"request") as revoke:
+            self.assertEqual([x.args for x in client.call_args_list],
+                [(phase,second,private,photos,videos) for phase in ("before","granted","visible","hidden","revoked")])
+        with patch.object(c,"json_call",side_effect=results[:2]+[{"id":viewer,"inTimeline":True}]), patch.object(c,"search"), patch.object(c,"foreign_read_denied"), patch.object(c,"video_range"), patch.object(c,"request") as revoke, patch.object(c,"partner_client_contract") as client:
             with self.assertRaisesRegex(c.ContractError,"partner creation mismatch"):
                 c.check_partner_sharing("owner-token","owner-key","viewer-token",second,private,photos,videos)
             revoke.assert_not_called()
+            client.assert_called_once_with("before",second,private,photos,videos)
+
+    def test_partner_client_subprocess_admission_and_redaction(self):
+        import subprocess
+        key="synthetic-key-not-in-arguments"
+        private,own,photo=[str(uuid.uuid4()) for _ in range(3)]
+        photos=[str(uuid.uuid4()) for _ in range(55)]
+        videos=[(str(uuid.uuid4()),1000) for _ in range(14)]
+        second={"key":key,"album":own,"photo":photo}
+        with patch.object(c.subprocess,"run",return_value=subprocess.CompletedProcess([],0,"PASS client partner visible\n","not-for-output")) as child:
+            c.partner_client_contract("visible",second,private,photos,videos)
+            args,kwargs=child.call_args
+            self.assertNotIn(key," ".join(args[0]))
+            data=json.loads(kwargs["input"])
+            self.assertEqual(data,{"phase":"visible","key":key,"ownAlbum":own,"ownPhoto":photo,
+                "privateAlbum":private,"archive":photos[53],"photos":photos[:53],
+                "videos":[v[0] for v in videos[:13]]})
+            self.assertTrue(kwargs["capture_output"])
+            self.assertNotIn("env",kwargs)
+        with patch.object(c.subprocess,"run",return_value=subprocess.CompletedProcess([],1,key,"FAIL partner client stage direct\n"+key)):
+            with self.assertRaisesRegex(c.ContractError,"partner client integration failed at revoked/direct") as error:
+                c.partner_client_contract("revoked",second,private,photos,videos)
+            self.assertNotIn(key,str(error.exception))
+        with patch.object(c.subprocess,"run") as child:
+            with self.assertRaises(c.ContractError):
+                c.partner_client_contract("other",second,private,photos,videos)
+            child.assert_not_called()
 
     def test_synthetic_png_and_multipart(self):
         images=[c.png(n) for n in range(1,56)]

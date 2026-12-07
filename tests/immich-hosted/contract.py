@@ -483,6 +483,24 @@ def check_shared_album(token, key, second_token, second, private_album, photos):
     print("PASS shared album grant, scoped access and revocation",flush=True)
 
 
+def partner_client_contract(phase, second, private_album, photos, videos):
+    require(phase in ("before","granted","visible","hidden","revoked"),"invalid partner client phase")
+    result=subprocess.run(
+        ["node","--experimental-transform-types",str(Path(__file__).with_name("partner-client-contract.ts"))],
+        input=json.dumps({"phase":phase,"key":second["key"],"ownAlbum":second["album"],
+                          "ownPhoto":second["photo"],"privateAlbum":private_album,
+                          "archive":photos[53],"photos":photos[:53],
+                          "videos":[asset for asset,_ in videos[:13]]}),
+        capture_output=True,text=True,timeout=90,check=False)
+    marker="PASS client partner "+phase
+    if result.returncode!=0 or result.stdout.strip()!=marker:
+        stages=("admission","input","version","own","timeline","videos","direct","unshared")
+        stage=next((name for name in stages
+                    if "FAIL partner client stage "+name in result.stderr.splitlines()),"unknown")
+        raise ContractError("partner client integration failed at "+phase+"/"+stage)
+    print(marker,flush=True)
+
+
 def check_partner_sharing(token, key, second_token, second, private_album, photos, videos):
     # Separate from revoked shared-album membership. Mutations use only
     # fixture account sessions, never the existing read-scoped app keys.
@@ -519,11 +537,13 @@ def check_partner_sharing(token, key, second_token, second, private_album, photo
         require(row["id"]==owner and row["inTimeline"] is enabled,"partner timeline update mismatch")
     timeline_check(False)
     direct_denied()
+    partner_client_contract("before",second,private_album,photos,videos)
     created=json_call("POST","/partners",expected=201,token=token,data={"sharedWithId":viewer})
     require(created["id"]==viewer and created["inTimeline"] is False,"partner creation mismatch")
     # Timeline inclusion is not the direct object access boundary.
     timeline_check(False)
     direct_allowed()
+    partner_client_contract("granted",second,private_album,photos,videos)
     change_timeline(True)
     timeline_check(True)
     direct_allowed()
@@ -533,9 +553,11 @@ def check_partner_sharing(token, key, second_token, second, private_album, photo
     # Sharing is directional, and app keys cannot administer partners.
     foreign_read_denied(f"/assets/{second['photo']}/thumbnail?size=thumbnail",key,"asset.view")
     denied("PUT",route,key=other,data={"inTimeline":False})
+    partner_client_contract("visible",second,private_album,photos,videos)
     change_timeline(False)
     timeline_check(False)
     direct_allowed()
+    partner_client_contract("hidden",second,private_album,photos,videos)
     status,_,_=request("DELETE","/partners/"+viewer,token=token)
     require(status==204,"partner revocation failed")
     timeline_check(False)
@@ -543,6 +565,7 @@ def check_partner_sharing(token, key, second_token, second, private_album, photo
     image_denied(archive)
     image_ready(key,photo,"thumbnail")
     require(video_range(video,0,key=key) is not None,"owner lost video access")
+    partner_client_contract("revoked",second,private_album,photos,videos)
     print("PASS partner direction, timeline inclusion, direct access and revocation",flush=True)
 
 

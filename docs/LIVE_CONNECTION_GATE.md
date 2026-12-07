@@ -1475,3 +1475,19 @@ Python tests passed, one real FFmpeg test skipped; TypeScript loaded and
 rejected non-hosted invocation at admission. New hosted test approval
 required. Fresh client phases do not verify same-process stale cursor
 revocation, favorites/person filters, native caches or hardware behavior.
+
+### Same-client permission changes: offline regression (2026-12-07)
+
+Two synthetic transport regressions now keep one ImmichClient alive across
+a modeled album revocation and partner timeline scope reduction. Verify that
+retained album cursors and media IDs trigger fresh requests, receive rejection
+after the modeled grant is revoked, and cannot return prior bytes through
+the preview-to-thumbnail fallback (the pinned server uses HTTP 400 for
+object-level access denial). Retained photo/video timeline cursors likewise
+request fresh results rather than returning cached pages, and fresh first
+pages reflect the reduced timeline scope. These are mocked responses, not
+evidence of real-server stale-cursor behavior. Previously returned objects
+remain with their caller; neither displayed content nor native renderer
+memory or file caches are erased by these tests. Actual same-process
+revocation, UI invalidation and native retention need separate verification.
+No production behavior, scopes or live gate changed.

@@ -172,3 +172,75 @@ test('provisional live admission accepts only the reviewed full version tuple',a
     assert.deepEqual(requests,[]);
   }
 });
+
+// A retained cursor is not a cached grant. Each replay must consult the server.
+// Synthetic responses model an album revocation and a timeline scope reduction.
+test('same client rechecks retained album cursor and media IDs after revocation',async()=>{
+  let granted=true;
+  const calls:{route:string;body?:Record<string,unknown>}[]=[];
+  const c=new ImmichClient('https://example.test','synthetic',async(input,init)=>{
+    assert.equal(new Headers(init.headers).get('x-api-key'),'synthetic');
+    assert.equal(init.redirect,'error');assert.equal(init.credentials,'omit');
+    const route=input.slice('https://example.test/api'.length);
+    if(route==='/server/version')return Response.json({major:3,minor:4,patch:2});
+    const body=init.body?JSON.parse(String(init.body)):undefined;
+    calls.push({route,body});
+    if(route==='/search/metadata'){
+      assert.deepEqual(body.filter,{type:{eq:'IMAGE'},visibility:{in:['timeline','archive']},albumIds:{any:[id]}});
+      if(!granted)return Response.json({message:'Not found or no album.read access'},{status:400});
+      return Response.json(body.cursor?page([{...photo,id:second}],null):page([photo],'album-page'));
+    }
+    assert.ok(route.startsWith('/assets/'+second+'/thumbnail?size='));
+    if(!granted)return Response.json({message:'Not found or no asset.view access'},{status:400});
+    return new Response(new Uint8Array([255,216,255,1]),{headers:{'content-type':'image/jpeg'}});
+  });
+  assert.equal(await c.versionForLiveConnection(),3);
+  const first=await c.albumPhotos(id,3);
+  const cursor=first.nextPage!;
+  assert.equal(searchPageNumber(cursor),2);
+  assert.equal((await c.albumPhotos(id,3,cursor)).photos[0].id,second);
+  assert.match(await c.preview(second),/^data:image\/jpeg;base64,/);
+  assert.equal((await c.viewerImage(second)).quality,'preview');
+  granted=false;
+  await assert.rejects(c.albumPhotos(id,3,cursor),{message:'server'});
+  await assert.rejects(c.albumPhotos(id,3),{message:'server'});
+  await assert.rejects(c.preview(second),{message:'server'});
+  await assert.rejects(c.viewerImage(second),{message:'server'});
+  // The documented preview fallback can retry thumbnail after an HTTP 400,
+  // but must independently fetch it and cannot return prior bytes.
+  assert.deepEqual(calls.map(x=>x.route),[
+    '/search/metadata','/search/metadata',
+    '/assets/'+second+'/thumbnail?size=thumbnail',
+    '/assets/'+second+'/thumbnail?size=preview',
+    '/search/metadata','/search/metadata',
+    '/assets/'+second+'/thumbnail?size=thumbnail',
+    '/assets/'+second+'/thumbnail?size=preview',
+    '/assets/'+second+'/thumbnail?size=thumbnail',
+  ]);
+  assert.equal(calls[4].body?.cursor,'album-page');
+  assert.equal(calls[5].body?.cursor,undefined);
+});
+test('retained timeline cursors replay against changed partner scope, never cached pages',async()=>{
+  let visible=true;
+  const {c,calls}=fixture(body=>{
+    const f=body.filter as {type:{eq:string};visibility:{eq:string}};
+    assert.deepEqual(f.visibility,{eq:'timeline'});
+    const item=f.type.eq==='VIDEO'?video:photo;
+    if(!visible)return page(body.cursor?[]:f.type.eq==='VIDEO'?[]:[{...photo,id:second}],null);
+    return body.cursor?page([item],null):page([item],f.type.eq==='VIDEO'?'video-next':'photo-next');
+  });
+  await c.versionForLiveConnection();
+  const firstPhoto=await c.libraryPhotos(), firstVideo=await c.libraryVideos();
+  const p=firstPhoto.nextPage!, v=firstVideo.nextPage!;
+  assert.equal((await c.libraryPhotos(false,p)).photos.length,1);
+  assert.equal((await c.libraryVideos(v)).videos.length,1);
+  visible=false;
+  assert.deepEqual(await c.libraryPhotos(false,p),{photos:[],nextPage:null});
+  assert.deepEqual(await c.libraryVideos(v),{videos:[],nextPage:null});
+  assert.equal((await c.libraryPhotos()).photos[0].id,second);
+  assert.deepEqual(await c.libraryVideos(),{videos:[],nextPage:null});
+  assert.deepEqual(calls.map(x=>x.cursor),[undefined,undefined,'photo-next','video-next','photo-next','video-next',undefined,undefined]);
+  // Old objects are still owned by the UI/caller; this is not erasure proof.
+  assert.equal(firstPhoto.photos[0].id,id);
+  assert.equal(firstVideo.videos[0].id,id);
+});

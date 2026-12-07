@@ -4,6 +4,7 @@
 #include <chrono>
 #include <iostream>
 #include "AccountReplacementFixture.h"
+#include "OfflineNavigationFixture.h"
 #include <sys/wait.h>
 
 using S=immich::candidate::ScopedImageSession;
@@ -37,7 +38,47 @@ static void removeRoot(const std::string& path){
     assert(::unlink((path+"/viewer/owner.lock").c_str())==0&&::rmdir((path+"/viewer").c_str())==0);
     assert(::unlink((path+"/scope.lock").c_str())==0&&::rmdir(path.c_str())==0);
 }
+static void offlineNavigation(){
+    namespace fixture=immich::candidate::offline;
+    const std::string base="/assets/12345678-1234-4234-8234-000000000002/thumbnail?size=";
+    const auto thumbnail=base+"thumbnail",preview=base+"preview";
+    char path[]="/tmp/immich-offline-nav-host-XXXXXX";
+    assert(::mkdtemp(path));
+    const std::string root=path;
+    std::string firstFile,firstHash;
+    {
+        S s(root,fixture::perform);
+        auto a=s.open(fixture::origin,"/api",fixture::firstKey,Scope::gallery);
+        assert(!a.empty()&&s.start(a,id(1),thumbnail,"GET","",B::maxFileBytes)==std::string("none"));
+        auto first=wait(s,a,1);
+        assert(first.file&&first.file->bytes==sizeof(fixture::image0));
+        firstFile=first.file->path;firstHash=first.file->sha256;
+        assert(firstHash=="d4990e4511b1b59cfa78a91e05eb1e74247449df7342966a9407585b92588b5c");
+        assert(s.switchScope(a,Scope::viewer)&&!exists(firstFile));
+        assert(s.start(a,id(2),preview,"GET","",6*1024*1024)==std::string("none"));
+        auto view=wait(s,a,2);assert(view.file&&view.file->sha256==firstHash);
+        assert(s.close(a)&&!exists(view.file->path));
+        auto b=s.open(fixture::origin,"/api",fixture::secondKey,Scope::gallery);
+        assert(!b.empty()&&b!=a&&s.start(b,id(1),thumbnail,"GET","",B::maxFileBytes)==std::string("none"));
+        auto second=wait(s,b,1);
+        assert(second.file&&second.file->bytes==sizeof(fixture::image1)&&second.file->path!=firstFile);
+        assert(second.file->sha256=="2c88be63de3f1789ee1171edf61610c00fb4092a1e12be0da69fba51e5f36dd4");
+        assert(!s.releaseImage(a,id(1))&&!s.close(a)&&exists(second.file->path));
+        assert(s.close(b)&&!exists(second.file->path));
+    }
+    removeRoot(root);
+    std::atomic_bool stop{false};
+    Request r{};r.origin=fixture::origin;r.apiKey=fixture::firstKey;r.path="/api"+thumbnail;r.maxBytes=512;
+    assert(fixture::perform(r,stop).body.size()==sizeof(fixture::image0));
+    r.apiKey="wrong";assert(fixture::perform(r,stop).error==Error::invalid_input);
+    r.apiKey=fixture::secondKey;r.origin="https://other.invalid";assert(fixture::perform(r,stop).error==Error::invalid_input);
+    r.origin=fixture::origin;r.path="/api/assets/invalid";assert(fixture::perform(r,stop).error==Error::invalid_input);
+    r.path="/api"+thumbnail;r.maxBytes=1;assert(fixture::perform(r,stop).error==Error::limit);
+    r.maxBytes=512;stop=true;assert(fixture::perform(r,stop).error==Error::cancelled);
+    std::cout<<"PASS offline two-account PNG ownership and fixed route policy\n";
+}
 int main(){
+    offlineNavigation();
     char path[]="/tmp/immich-scoped-host-XXXXXX";
     assert(::mkdtemp(path));
     const std::string root=path;

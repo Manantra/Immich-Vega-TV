@@ -290,3 +290,74 @@ permissions, termination or uninstall. Audit fixture remains installed
 and visible with both sessions closed. Host memory pressure was normal
 at completion (51% system-wide free percentage). Live gate remains
 closed.
+
+## Renderer/resource observation plan (prepared 2026-12-08)
+
+Reuse the exact audited 0.0.26 module and the unchanged synthetic
+navigation consumer in a fresh official helloWorld package with
+independent ID com.manantra.immichofflinenavprofile (not yet built).
+The existing fixture requires a newly created private root and is
+deliberately not restarted or overwritten for a new observation.
+Do not reuse the previous invasive lifecycle runner or authorize
+main-app restoration as a prerequisite to this experiment.
+
+New tests/run_offline_navigation_profile.py is an operator-guided
+observation driver using the existing official MemoryMonitor wrapper,
+with its exact-component allowlist extended only to the new profile
+component. It does not install, launch, terminate, uninstall or inject
+keys. Before runtime, require separate authorization, validated
+artifact identity/digest and native library, a fresh visible diagnostic,
+exact simulated ARM64 Vega device emulator-5554, main package present,
+normal host memory pressure and no competing Perf memory monitor.
+The operator performs the UI transitions and confirms each stable
+screen explicitly; the driver does not infer readiness from a timer.
+No invocation on the currently installed packages.
+
+The 12 phases are baseline (unused A prompt), A gallery and paused
+viewer, closed A after exact-instance background/foreground, two
+idle windows at the B prompt, B gallery and paused viewer, B return
+gallery, closed B, and two final idle windows. Each phase collects
+five seconds of official raw metrics, at least three samples, one PID,
+and checks the exact visible lifecycle instance before and after.
+The idle windows wait 15 and 25 additional seconds respectively
+(the intervening sample window is five seconds); names 15/45 are
+nominal relative to close-phase measurement, not exact logout latency.
+Operator confirmation delays and host-side check latency can extend
+these intervals; actual sample-window elapsed times are recorded.
+No samples while NOT_VISIBLE are required or claimed. The operator
+must keep the confirmed screen stable throughout each window.
+An unconfirmed step times out after 90 seconds; the monitor is closed
+on error. Host pressure and foreground are checked at each phase
+and during idle waits. Median PSS exceeding baseline by 150000 raw
+units or three times baseline stops the observation; this is a
+diagnostic guard, not a platform limit or continuous peak monitor.
+
+For this fixed paused-viewer workload, require the exact matching-PID
+audit pairs AUDITED CLOSE A 13 / CLOSED A and AUDITED CLOSE B 25 /
+CLOSED B at the respective closure checkpoints. Unexpected counts,
+failure markers or missing/rotated logs fail the run rather than
+assuming success. The two prior screenshots of the slideshow run
+and its 15/25 counts are separate evidence and not measurements
+for this profile. Store local raw monitor samples, per-phase medians,
+operator observations and approved marker pairs; report baseline
+deltas for TOTAL_Pss, OTHER_Uss, OTHER_Rss and TOTAL_NativeHeap
+without guessing units or equating a decline to erased pixels.
+
+The baseline precedes lazy native module loading; initialization,
+allocator high-water marks, ordinary background/foreground effects,
+and the small 64x64 repeated PNGs confound attribution to rendering.
+This first profile is a lifecycle measurement feasibility check,
+not a representative stress test. To evaluate renderer retention
+quantitatively, subsequently plan matched higher-resolution synthetic
+workloads and an equivalent no-image lifecycle control, repeat in
+fresh independent processes and examine the prior support evidence.
+Even those comparisons cannot identify or prove eviction of private
+decoded textures or zeroization. No heap inspection of private
+data, forced GC, unsupported cache API or privilege change.
+
+Host-only verification: six new profile tests and six existing
+MemoryMonitor tests passed (12/12), covering exact visible instance,
+matching marker PID, positive exact audit counts/order, failure
+markers, missing/invalid phases, insufficient samples and guard
+thresholds. No real monitor session, fresh build or device action
+was performed for this revision.

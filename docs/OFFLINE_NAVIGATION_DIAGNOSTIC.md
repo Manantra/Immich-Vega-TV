@@ -488,3 +488,40 @@ preflight. No install or runtime started. Continue independent
 release tasks until normal pressure is restored; do not terminate
 unrelated applications. The corrected profile tests are now part of
 the core CI workflow. Earlier profile packages remain untouched.
+
+## Third profile attempt and exact-screen observer (2026-12-08)
+
+Installed the validated profile3 package as the sole inventory addition.
+Baseline and A gallery completed (15 and 14 samples, respectively).
+Raw median PSS was 58523 and 75584; OTHER_Uss 25748 and 40616,
+OTHER_Rss 139128 and 159072, TOTAL_NativeHeap 2698 and 4874.
+The paused viewer was reached, but its operator confirmation did not
+arrive before the 180-second deadline. Observer exited with code 1;
+no viewer or idle median claimed. Local evidence remains under
+offline-nav-profile-third and offline-nav-profile3-screens.
+After monitor shutdown the exact-instance background/foreground
+transition independently returned AUDITED CLOSE A 13 / CLOSED A.
+B was not opened. No new renderer-release finding.
+
+To avoid inter-turn confirmation dependencies, the new optional
+--exact-reference mode uses fixed SHA-256 digests of prior visually
+reviewed synthetic PNGs. The profile3 viewer capture is byte-identical
+to the reviewed profile2 viewer. Other references come from profile3
+baseline/gallery and the prior observed A-close, B-gallery, B-viewer,
+B-return and B-close screens. These are deliberately environment-
+specific references, not a general image comparison algorithm.
+
+A fresh independent profile4 package is required. The observer
+admits the same simulated device, exact visible process/instance and
+unique on-screen Vega window; before transitions it checks the exact
+previous screen, injects only the bounded known key sequence or exact-
+instance background/foreground, and requires the expected screen.
+Each phase verifies the screen before and after the sample window;
+idle phases also check immediately after the wait. Audit stream
+checks and memory guards remain. Changed window, PNG bytes, audit
+sequence, host pressure or process identity fail closed. No unrelated
+windows are captured. A focus/geometry/theme/PNG metadata change may
+cause a legitimate failure. Checkpoint equality is not continuous
+frame analysis. No new image workload, production changes, or cache
+eviction proof. 12 profile and 6 monitor tests passed locally (18/18);
+runtime not yet exercised.

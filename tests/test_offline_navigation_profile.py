@@ -3,11 +3,15 @@ import unittest
 import tempfile
 import os
 import time
+from unittest.mock import patch
+import hashlib
 from pathlib import Path
 from run_offline_navigation_profile import (
     COMPONENT, PACKAGE, LABELS, FIELDS, AUDIT, visible_instance, parse_markers,
     audit_pair, summarize_run, guard, AuditStream, EXPECTED_MARKERS, read_confirmation, confirm_phase,
 )
+
+from offline_navigation_reference import ReferenceDriver, REFERENCES, frame_digest
 
 def phases():
     return [dict(phase=label, pid=7, samples=5, **{f: 10000 + 100*i for f in FIELDS})
@@ -85,6 +89,52 @@ class ProfileTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 confirm_phase(Path(tmp),"baseline",timeout=.01)
             self.assertLess(time.monotonic()-before,1)
+
+    def test_reference_frame_exact_and_mismatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            data=b"\x89PNG\r\n\x1a\n"+b"\0"*4+b"IHDR"+b"x"*25
+            digest=hashlib.sha256(data).hexdigest()
+            calls=[]
+            def command(*a):
+                if a[0]=="swift": return "123"
+                if a[0]=="screencapture":
+                    Path(a[-1]).write_bytes(data)
+                    return ""
+                raise AssertionError(a)
+            driver=ReferenceDriver(root/"frames", command,
+                lambda *a: calls.append(a), lambda:None, lambda:None, lambda:None)
+            with patch.dict(REFERENCES,{"baseline":digest}):
+                driver.capture("baseline","before")
+                self.assertEqual(frame_digest(root/"frames/baseline-before.png"),digest)
+                with self.assertRaises(ValueError):
+                    driver.capture("baseline","before")
+            with patch.dict(REFERENCES,{"baseline":"0"*64}):
+                with self.assertRaises(ValueError):
+                    driver.capture("baseline","bad",timeout=.01)
+            self.assertFalse(calls)
+
+    def test_reference_transitions_and_fail_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            calls=[]
+            driver=ReferenceDriver(Path(tmp)/"frames",lambda *a:"123",
+                lambda *a:calls.append(a[-1]),lambda:None,
+                lambda:calls.append("background/foreground"),lambda:None)
+            with patch.object(driver,"capture",side_effect=ValueError("mismatch")):
+                with self.assertRaises(ValueError):
+                    driver.advance("gallery-a")
+                self.assertFalse(calls)
+            with patch.object(driver,"capture") as capture, patch("offline_navigation_reference.time.sleep"):
+                for label in LABELS:
+                    driver.advance(label)
+                self.assertEqual(calls,["inputd-cli button_press KEY_ENTER",
+                    "inputd-cli button_press KEY_ENTER","background/foreground",
+                    "inputd-cli button_press KEY_ENTER","inputd-cli button_press KEY_ENTER",
+                    "inputd-cli button_press KEY_RIGHT","inputd-cli button_press KEY_ENTER",
+                    "inputd-cli button_press KEY_UP","inputd-cli button_press KEY_RIGHT",
+                    "inputd-cli button_press KEY_ENTER"])
+                self.assertEqual(capture.call_count,19)
+                self.assertEqual(set(REFERENCES),set(LABELS))
 
     def test_bad_audit(self):
         for value in ([], ["AUDITED CLOSE A 0", "CLOSED A"], markers("A")[::-1],

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Operator-guided PSS observation of the offline account audit; no device writes."""
+"""Offline account PSS observation, manual or exact-reference device input."""
 import argparse
 import json
 import math
@@ -16,7 +16,7 @@ import signal
 
 from vvd_memory_monitor import FIELDS, MemoryMonitor
 
-PACKAGE = "com.manantra.immichofflinenavprofile3"
+PACKAGE = "com.manantra.immichofflinenavprofile4"
 COMPONENT = PACKAGE + ".main"
 SERIAL = "emulator-5554"
 # Each confirmation describes an observed stable UI, not an automated assertion.
@@ -45,9 +45,9 @@ def command(*args, timeout=20):
 def device(*args):
     return command("vega", "exec", "vda", "-s", SERIAL, *args)
 
-def visible_instance(text):
+def visible_instance(text, visibility="VISIBLE"):
     rows = [r.split() for r in text.splitlines() if r.split() and r.split()[0] == COMPONENT]
-    if len(rows) != 1 or len(rows[0]) < 5 or rows[0][4] != "VISIBLE":
+    if len(rows) != 1 or len(rows[0]) < 5 or rows[0][4] != visibility:
         raise ValueError("Expected one visible exact diagnostic component")
     pid, instance = int(rows[0][2]), int(rows[0][3])
     if pid <= 0 or instance <= 0:
@@ -213,7 +213,7 @@ def summarize_run(phases, pid, markers_a, markers_b):
             "idle_b_early_delta": by_label["idle-b-15"][field] - base[field],
             "idle_b_late_delta": by_label["idle-b-45"][field] - base[field],
         } for field in FIELDS},
-        "limitations": "Raw monitor units, operator-confirmed UI, single process, tiny synthetic images; no cache eviction or erasure proof."
+        "limitations": "Raw monitor units, confirmed UI checkpoints, single process, tiny synthetic images; no cache eviction or erasure proof."
     }
 
 def read_confirmation(path, label):
@@ -248,7 +248,7 @@ def confirm_phase(directory, label, timeout=180, health=lambda: None):
         time.sleep(.25)
     raise ValueError("Operator confirmation deadline")
 
-def run(output):
+def run(output, reference_mode=False):
     pid, instance = preflight()
     output = Path(output).resolve()
     # Restrict output to a fresh directory directly beneath the local diagnostic root.
@@ -278,15 +278,56 @@ def run(output):
             time.sleep(.2)
         else:
             raise ValueError("No matching memory samples")
+        def health():
+            stream.snapshot()
+            if monitor.process.poll() is not None:
+                raise ValueError("Memory monitor exited")
+            if time.monotonic() > run_start + 1800:
+                raise ValueError("Overall observation deadline")
+        def lifecycle():
+            check()
+            device("shell", "vlcm trigger-app background --inst " + str(instance))
+            try:
+                until = time.monotonic() + 10
+                while time.monotonic() < until:
+                    health()
+                    raw = device("shell", "vlcm list --app-id " + COMPONENT)
+                    try:
+                        actual = visible_instance(raw, "NOT_VISIBLE")
+                    except ValueError:
+                        time.sleep(.25)
+                        continue
+                    if actual != (pid, instance):
+                        raise ValueError("Changed background instance")
+                    break
+                else:
+                    raise ValueError("Background transition not confirmed")
+                time.sleep(2)
+            finally:
+                # Restore only if this exact instance is still backgrounded.
+                raw = device("shell", "vlcm list --app-id " + COMPONENT)
+                if visible_instance(raw, "NOT_VISIBLE") != (pid, instance):
+                    raise ValueError("Refusing foreground of changed instance")
+                device("shell", "vlcm trigger-app foreground --inst " + str(instance))
+            until = time.monotonic() + 10
+            while time.monotonic() < until:
+                health()
+                try:
+                    check()
+                    return
+                except ValueError:
+                    time.sleep(.25)
+            raise ValueError("Foreground transition not confirmed")
+        reference = None
+        if reference_mode:
+            from offline_navigation_reference import ReferenceDriver
+            reference = ReferenceDriver(output / "frames", command, device, check, lifecycle, health)
         for label, instruction, delay in STEPS:
             print(label + ": " + instruction, flush=True)
-            def health():
-                stream.snapshot()
-                if monitor.process.poll() is not None:
-                    raise ValueError("Memory monitor exited")
-                if time.monotonic() > run_start + 1800:
-                    raise ValueError("Overall observation deadline")
-            confirm_phase(confirmations, label, health=health)
+            if reference:
+                reference.advance(label)
+            else:
+                confirm_phase(confirmations, label, health=health)
             check()
             observed = stream.verify(label)
             if label in ("closed-a", "closed-b"):
@@ -296,20 +337,27 @@ def run(output):
                 until = time.monotonic() + delay
                 while time.monotonic() < until:
                     time.sleep(min(2, max(0, until - time.monotonic())))
+                    health()
                     check()
             check()
+            if reference and delay:
+                reference.capture(label, "after-wait")
             started = time.monotonic()
             monitor.phase(label, 5)
             check()
             stream.verify(label, timeout=0)
+            if reference:
+                reference.capture(label, "after")
             row = monitor.phases[-1]
             validate_phase(row, label, pid)
             guard(monitor.phases[0]["TOTAL_Pss"], row["TOTAL_Pss"])
-            evidence.append({"phase": label, "operator_confirmed": True,
+            evidence.append({"phase": label, "operator_confirmed": not reference_mode,
+                             "exact_reference_confirmed": reference_mode,
                              "start_elapsed_seconds": started - run_start,
                              "end_elapsed_seconds": time.monotonic() - run_start})
             (output / "observations.json").write_text(json.dumps(evidence, indent=2))
     report = summarize_run(monitor.phases, pid, markers["A"], markers["B"])
+    report["screen_admission"] = "exact prior reference PNG before/after each phase" if reference_mode else "operator-confirmed"
     (output / "audit-markers.json").write_text(json.dumps(markers, indent=2))
     (output / "summary.json").write_text(json.dumps(report, indent=2, allow_nan=False))
     print(json.dumps(report, indent=2), flush=True)
@@ -318,4 +366,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--approved-runtime", action="store_true", required=True)
-    run(parser.parse_args().output)
+    parser.add_argument("--exact-reference", action="store_true")
+    args = parser.parse_args()
+    run(args.output, args.exact_reference)

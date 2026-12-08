@@ -100,3 +100,17 @@ as ARM64. Local complete JSON evidence in .vega-local/license-review/
 scoped-retail-candidate-{native-inventory,bundle-inventory,package-verification}.json.
 Not final SBOM, source provenance attestation, fresh advisory clearance
 or redistribution permission. No physical device or store test.
+
+## Bounded-image ARM64 module 0.0.2
+
+Native SDK Release build succeeded with new image-header policy.
+SHA-256 of exact native library:
+2fd60758f713c47f2003702246837960397e3ff1b829c658b5a202744cd518d8.
+Local inventory scoped-bounded-candidate-native-inventory.json
+records nine explicit native link inputs. SDK static archives
+retain the same hashes as prior ARM64 inventory; rights unresolved.
+Fresh offline dependency resolution/install could not complete
+because cached files were absent; exact previous node_modules
+was copied and compared with prior lock and byte/link inventory.
+Not a clean reproducible build, complete SBOM or rights clearance.
+No new app artifact or runtime claim.

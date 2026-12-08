@@ -367,3 +367,13 @@ before timeout, stale-token rejection, file cleanup, valid
 recovery and replacement account. Both host variants passed
 31 exact requests each. Previous image-admission core CI runs
 at f26b736 fully green. No Vega runtime or retail proof.
+
+### R05/R13 bounded-image ARM64 native build
+
+New independent scoped 0.0.2 ARM64 Release module compiled and
+packed; ELF and exact tar layout/library verified, native inventory
+recorded. Prior dependencies copied after both fresh offline
+install attempts failed missing cache; not a clean build.
+Earlier native libraries unchanged. Consumer build, ARMv7
+rebuild, actual runtime and real public-CA image transfer remain
+open. No installation, new privileges or live gate change.

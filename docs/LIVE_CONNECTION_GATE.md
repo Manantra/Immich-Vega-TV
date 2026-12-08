@@ -2390,3 +2390,52 @@ in this extension.
 Both f26b736 core CI runs 48183662596 and 48183653030 completed
 successfully (core and native-https). No successful live login,
 public CA Vega transfer or physical-device cancellation claim.
+
+### ARM64 bounded-image native module 0.0.2 build checkpoint
+
+Fresh independent ImmichScopedTransportBoundedCandidate generated
+with SDK 2.0.15159, same module/IDL identity and interface, root
+package version changed to 0.0.2. Exact staged production policy
+headers checked against repository source at 0da72f2 (native
+source unchanged since f26b736):
+ScopedTransportCore.h SHA-256
+4417a0a9edee6a10d01bfd33ea148b9b3b6bfed35e73acd48068f2e72c959a42;
+ImageDimensions.h SHA-256
+7d4815dd1da482afd4e2062d95870732326c48afe984a70b3902e5032252026c.
+
+Fresh npm install --offline failed ENOTCACHED for the SDK API.
+Reused the exact prior dependency lock with only the root version
+updated; npm ci --offline also failed ENOTCACHED (yocto-queue).
+No online install or version substitution. Compared all 678
+installed lock records against prior resolution, all equal,
+45 internal symlinks, no external symlinks. Separate clone
+copy of previous node_modules compared by content SHA-256,
+link targets and entry types (18175 entries, equal). This
+is reuse of prior local dependencies, not a clean reproducible
+installation or independent supply-chain verification.
+
+SDK codegen, adapter staging, JS build, aarch64 Release with
+CMAKE_BUILD_PARALLEL_LEVEL=1 and pinned curl 8.23.0,
+c-ares 1.34.9, OpenSSL 3.5.10 succeeded. Native build reported
+2:26, vtbuild and rnpackage exit 0. ELF64 AArch64 DYN,
+build and dist libraries byte-identical.
+Native SHA-256:
+2fd60758f713c47f2003702246837960397e3ff1b829c658b5a202744cd518d8.
+Local npm pack --ignore-scripts output:
+.vega-local/scoped-bounded-module-package/amazon-devices-immichscopedtransport-0.0.2.tgz
+10440219 bytes, SHA-256
+9ab4b140e12fc118bbb02669822b46343802c2a57bc0b84895387638d5d2b517.
+Exact 11 regular file layout, expected package identity/version,
+packed library compared byte-for-byte. Includes SDK debug artifact;
+not an app package, final redistributable or release signature.
+Native inventory local:
+.vega-local/license-review/scoped-bounded-candidate-native-inventory.json.
+Nine explicit native libraries, same names as earlier; three
+static SDK archives remain a redistribution-rights blocker.
+Old ARM64 and ARMv7 libraries rehashed unchanged.
+
+No consumer app built with 0.0.2, no installation or runtime
+test. New ARMv7 build and independent clean dependency install
+remain open, as do exact positive public-CA Vega image transfer,
+real Immich formats and renderer limits, physical hardware and
+rights. Normal host pressure 1, reserve 46% after packing.

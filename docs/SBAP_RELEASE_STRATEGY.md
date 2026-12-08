@@ -85,3 +85,12 @@ No account status, payment information or program enrollment was accessed
 or changed in this review. A support inquiry and any external submission,
 signing, monetization, enrollment or terms acceptance require separate
 explicit authorization.
+
+## Private support update (2026-12-08)
+
+The earlier unsent clarification section is historical. The approved
+questions were submitted through the developer support portal. Last
+reviewed status remains pending Amazon action (case created and last
+updated December 7). The private case identifier is not repeated in
+this public documentation. No eligibility, registration or publication
+confirmation, and no new follow-up sent in this documentation step.

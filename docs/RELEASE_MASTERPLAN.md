@@ -230,3 +230,15 @@ native screenshot plan in STORE_LISTING_DRAFT.md. Naming/rights,
 actual supported devices, final public URLs, real live functionality,
 assets, legal declarations and console remain open. No external
 submission or new build. Host memory pressure level 2.
+
+### Support and R16/R17/R19 checkpoint
+
+Amazon's previously reviewed public replies are recorded in the
+renderer/live-gate documents: R02/R04 internally escalated, R07
+session-only approach retained, R09 URL-specific headers partially
+clarified; no gate closed. Private SBAP support remains pending.
+R16 isolated reviewer environment, acceptance and cleanup plan drafted.
+R17 offline evidence checker and deliberately blocked template added,
+with seven host tests and CI integration. R19 operations/support/update
+plan drafted. No deployment, endpoint, actual release candidate,
+public contact or external submission created. R16/R17/R19 remain open.

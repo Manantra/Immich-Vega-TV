@@ -26,6 +26,7 @@ jobs:
       - run: python3 tests/test_transport_license_evidence.py
       - run: python3 tests/test_vega_bundle_inventory.py
       - run: python3 tests/test_vega_native_inventory.py
+      - run: python3 tests/test_release_evidence.py
       - run: python3 tests/test_vega_resolver_audit.py
       - run: python3 tests/test_vega_dns_tcp_fixture.py
       - run: python3 tests/test_multi_https_stage.py

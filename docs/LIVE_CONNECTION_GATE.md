@@ -1887,3 +1887,24 @@ HTTP listener, but issuance and DNS changes are not performed or
 authorized here. Prefer an existing dedicated controlled test
 identity if one is available and appropriate. Never copy production
 keys to the app or repository. Keep main login gate closed.
+
+## Amazon support follow-up checkpoint (2026-12-08)
+
+Previously reviewed public support responses, not a new verification:
+- Renderer thread 30094/6: additional evidence and logging/physical
+  hardware questions forwarded internally; no solution or hardware offer.
+- Keystore thread 30099/3: supported third-party use not confirmed;
+  recommendation not to build on the private keystore yet. Session-only
+  credential architecture remains the working approach.
+- Media thread 30113: documented custom headers are URL-associated and
+  must be supplied again for a new URL; debugging-only Charles Proxy
+  certificate configuration must not ship. Redirect, range/seek,
+  certificate trust and credential lifetime details remain escalated.
+
+Sources: https://community.amazondeveloper.com/t/30094/6,
+https://community.amazondeveloper.com/t/30099/3,
+https://community.amazondeveloper.com/t/30113.
+These responses do not authorize any private API, credential persistence,
+private video playback, live-gate change or distribution. Do not repeat
+already escalated questions without a material new result. No new
+support message sent.

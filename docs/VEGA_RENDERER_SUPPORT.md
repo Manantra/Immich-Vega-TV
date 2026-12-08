@@ -85,3 +85,18 @@ Memory Monitor: https://www.developer.amazon.com/docs/vega/2.0/monitor-record-ap
 Performance CLI: https://www.developer.amazon.com/docs/vega/2.0/performance-cli
 
 This draft is not submitted. Review the attachment and the publication channel first. Do not upload unreviewed full device logs, SDK debug bundles, credentials, personal images, paths, account/device identifiers or existing app state.
+
+## Submission and support update (2026-12-08)
+
+The preceding draft status is historical. The sanitized reproduction
+source and measurement summary were submitted with operator approval:
+https://community.amazondeveloper.com/t/vega-2-0-rn-0-83-retained-pss-grows-when-remounting-byte-identical-packaged-images-under-different-asset-names/30094/5
+
+In the most recent previously reviewed reply, Amazon acknowledged the
+archive, additional results, loggingctl and physical-device questions
+and said they had been forwarded internally:
+https://community.amazondeveloper.com/t/30094/6
+
+This is escalation, not a confirmed renderer fix, supported cache
+eviction method, physical hardware offer or release clearance.
+No new message sent in this documentation step.

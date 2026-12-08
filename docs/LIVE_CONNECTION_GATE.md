@@ -2169,3 +2169,40 @@ runtime evidence. Extended demo and quality settings remain
 pending on-device because capture is unavailable. Core 262/262,
 frame comparison 3/3, process guard 5/5, and shell preflight/
 hosted orchestration passed. No live gate change.
+
+### Hosted offline quality extension (2026-12-08)
+
+Verified actual completed GitHub Actions run 48146691346 at c4a2892:
+https://github.com/Manantra/Immich-Vega-TV/actions/runs/48146691346
+The x86_64 hosted VVD job validated a package with no native
+libraries and completed six real Appium scenarios: full (including
+photo pagination, timed slideshow, pause/resume/wrap and favorites),
+extended-demo (album/photo page changes and restored focus),
+fullscreen, server-setup-de, preferences-reset and server-setup.
+The log explicitly reports each scenario complete. Core runs
+48146705707 and 48146691531 also succeeded. This is current-source
+offline UI evidence, not native scoped transport, ARMv7 or retail QA.
+
+Extended the fixed disposable hosted suite with quality-main after
+the previous six scenarios, using the existing remote navigation
+sequence and restoring server preview. Captures both image-ready
+quality labels at photo 1 and verifies same visible app process.
+Label/readiness assertions are not visual quality or decoded
+resolution proof. The actual seven-scenario run is still pending.
+Standalone quality-main now requires IMMICH_QUALITY_APPROVED=1
+before provisioning, including in the isolated local candidate
+mode. Hosted suite grants this only after its existing disposable
+runner/reset admission. Updated stub orchestration, admission
+tests and documented command; all passed. Core 262/262 passed.
+
+Corrected R16 review-plan permissions to the same four reviewed
+setup/API contract permissions: album.read, asset.read, asset.view,
+person.read. No server configuration or API key changes. Actual
+review account permission acceptance still requires runtime tests.
+
+Local emulator-5554 was online but the previously visible
+minimal-network candidate was absent at the new inspection.
+Cause unverified; no fresh start, window capture, remote input
+or build attempted because host pressure was 2 (31–35% reserve).
+No new local paused-seek/resume evidence. Prior video observation
+remains open; no player workaround or live gate change.

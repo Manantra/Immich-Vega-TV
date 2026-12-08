@@ -824,7 +824,7 @@ The new quality-main scenario reuses the quality-probe
 remote-navigation checks against the actual main component:
 
 ```bash
-IMMICH_UI_SCENARIO=quality-main IMMICH_UI_NO_SCREENSHOTS=1 bash scripts/run-vvd-ui.sh
+IMMICH_QUALITY_APPROVED=1 IMMICH_UI_SCENARIO=quality-main IMMICH_UI_NO_SCREENSHOTS=1 bash scripts/run-vvd-ui.sh
 ```
 
 This scenario changes the local image quality preference and

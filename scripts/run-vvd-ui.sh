@@ -65,7 +65,8 @@ case "$suite" in
       echo "Hosted suite requires disposable CI, explicit reset approval and no scenario override." >&2
       exit 1
     }
-    scenarios=(full extended-demo fullscreen server-setup-de preferences-reset server-setup)
+    scenarios=(full extended-demo fullscreen server-setup-de preferences-reset server-setup quality-main)
+    export IMMICH_QUALITY_APPROVED=1
     # This suite is for the generated main app with the live-login gate closed.
     grep -Fxq 'const LIVE_CONNECTIONS_ENABLED = false;' "$root/src/ImmichApp.tsx" || {
       echo "Hosted suite requires the locked offline main app." >&2; exit 1
@@ -74,6 +75,9 @@ case "$suite" in
     ;;
   *) echo "Invalid hosted suite option." >&2; exit 1 ;;
 esac
+if [[ "${IMMICH_UI_SCENARIO:-}" == quality-main && "${IMMICH_QUALITY_APPROVED:-0}" != 1 ]]; then
+  echo "Quality scenario requires explicit local preference-change approval." >&2; exit 1
+fi
 # The existing MemoryMonitor deliberately profiles emulator-5554 only.
 case "${IMMICH_UI_SCENARIO:-}" in
   media-probe|video-memory) [[ "$serial" == emulator-5554 ]] || { echo "Memory monitor target mismatch" >&2; exit 1; } ;;

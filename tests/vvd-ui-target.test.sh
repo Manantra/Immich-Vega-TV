@@ -73,7 +73,7 @@ suite_reject() {
   if suite_check; then echo "Unexpected hosted suite admission" >&2; exit 1; fi
 }
 IMMICH_RESET_APPROVED=1 IMMICH_UI_SCENARIO= suite_check > "$scratch/plan"
-grep -Fxq 'Hosted offline suite: full extended-demo fullscreen server-setup-de preferences-reset server-setup' "$scratch/plan"
+grep -Fxq 'Hosted offline suite: full extended-demo fullscreen server-setup-de preferences-reset server-setup quality-main' "$scratch/plan"
 IMMICH_RESET_APPROVED=0 IMMICH_UI_SCENARIO= suite_reject
 IMMICH_RESET_APPROVED=1 IMMICH_UI_SCENARIO=video-memory suite_reject
 IMMICH_RESET_APPROVED=1 IMMICH_UI_SCENARIO= IMMICH_CI_TRANSPORT_ID=8 suite_reject
@@ -92,6 +92,8 @@ IMMICH_MINIMAL_UI_APPROVED=0 reject emulator-5554
 IMMICH_UI_MINIMAL_NETWORK=2 reject emulator-5554
 IMMICH_UI_SCENARIO=preferences-reset reject emulator-5554
 IMMICH_UI_SCENARIO=video-memory reject emulator-5554
+IMMICH_UI_SCENARIO=quality-main IMMICH_QUALITY_APPROVED=0 reject emulator-5554
+IMMICH_UI_SCENARIO=quality-main IMMICH_QUALITY_APPROVED=1 check emulator-5554
 IMMICH_UI_HOSTED_SUITE=1 reject emulator-5554
 GITHUB_ACTIONS=true reject emulator-5554
 TEST_PRESSURE=2 reject emulator-5554

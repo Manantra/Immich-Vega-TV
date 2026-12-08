@@ -48,6 +48,7 @@ set -euo pipefail
 [[ "$1" == -u && "$2" == */tests/vvd-offline-ui-v2.py ]]
 [[ ! -e "$TEST_RUNNING" ]]
 [[ "$IMMICH_UI_SCREENSHOTS" == */ui-screenshots/"$IMMICH_UI_SCENARIO" ]]
+if [[ "$IMMICH_UI_SCENARIO" == quality-main ]]; then [[ "${IMMICH_QUALITY_APPROVED:-}" == 1 ]]; fi
 echo "scenario:$IMMICH_UI_SCENARIO" >> "$TEST_CALLS"
 touch "$TEST_RUNNING"
 [[ "$IMMICH_UI_SCENARIO" != "${TEST_FAIL_SCENARIO:-}" ]]
@@ -75,11 +76,11 @@ reset_fixture() { : > "$TEST_CALLS"; touch "$TEST_RUNNING"; }
 run_suite() { bash "$repo/scripts/run-vvd-ui.sh" > "$scratch/result" 2>&1; }
 reset_fixture
 run_suite || { cat "$scratch/result"; exit 1; }
-expected=$'scenario:full\nscenario:extended-demo\nscenario:fullscreen\nscenario:server-setup-de\nscenario:preferences-reset\nscenario:server-setup'
+expected=$'scenario:full\nscenario:extended-demo\nscenario:fullscreen\nscenario:server-setup-de\nscenario:preferences-reset\nscenario:server-setup\nscenario:quality-main'
 [[ "$(grep '^scenario:' "$TEST_CALLS")" == "$expected" ]]
 [[ "$(grep -c '^npm$' "$TEST_CALLS")" == 1 ]]
-[[ "$(grep -c '^terminate$' "$TEST_CALLS")" == 6 ]]
-grep -Fxq 'PASS: all 6 offline UI scenario(s) completed.' "$scratch/result"
+[[ "$(grep -c '^terminate$' "$TEST_CALLS")" == 7 ]]
+grep -Fxq 'PASS: all 7 offline UI scenario(s) completed.' "$scratch/result"
 reset_fixture
 if TEST_FAIL_SCENARIO=extended-demo run_suite; then echo 'Failure was hidden' >&2; exit 1; fi
 [[ "$(grep '^scenario:' "$TEST_CALLS")" == $'scenario:full\nscenario:extended-demo' ]]

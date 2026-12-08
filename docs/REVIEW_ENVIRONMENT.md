@@ -21,7 +21,7 @@ a substitute for the working live client.
 - Reviewer is a regular non-admin account. Separate administrative
   bootstrap and isolation-control identities. Give the reviewer API key
   only the read permissions required by the actual shipped setup
-  (currently asset.read, album.read, person.read, server.version).
+  (currently album.read, asset.read, asset.view, person.read).
   Confirm the actual permission identifiers against the tested server.
 - Dedicated valid public-trust HTTPS hostname and certificate chain
   verified against the exact packaged CA. Separate bounded synthetic

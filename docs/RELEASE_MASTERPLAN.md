@@ -304,3 +304,17 @@ same-process follow-up blocked by unavailable Mac window capture;
 no remote input or new runtime result. Extended demo and quality
 mode on-device checks remain open, as do video resume/EOS and
 private playback. No player implementation or release gate change.
+
+### R11/R12 hosted extended-demo evidence and quality coverage
+
+Verified completed actual hosted VVD run 48146691346 at c4a2892:
+all six offline Appium scenarios passed, including extended
+album/photo paging and focus. Hosted x86_64 app had no native
+libraries. Core CI also green. Added quality-main to fixed
+disposable hosted suite with explicit local preference approval,
+same-process checks and both ready/quality screenshot checkpoints;
+stub tests and 262 core tests pass, actual seven-scenario result
+pending. Corrected R16 permission list to match reviewed setup.
+Local minimal-network process absent, host pressure 2; no local
+relaunch. Native successful photo flow, video resume, current
+local quality and retail QA remain open.

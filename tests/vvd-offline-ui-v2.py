@@ -182,8 +182,11 @@ def run(driver):
         return
 
     if os.environ.get("IMMICH_UI_SCENARIO") in ("quality-probe", "quality-main"):
-        # quality-main requires explicit consent to change local demo preferences.
         # Both scenarios finish with the default server preview selected.
+        if os.environ.get("IMMICH_UI_SCENARIO") == "quality-main":
+            assert os.environ.get("IMMICH_QUALITY_APPROVED") == "1"
+        initial=app_state()
+        assert initial and initial[1]=="VISIBLE",initial
         def open_settings(quality):
             visible("open-demo", enabled=True)
             click("open-settings", (103,))
@@ -200,6 +203,9 @@ def run(driver):
             click("photo-card-0", (108, 108))
             visible("viewer-image-ready")
             visible("viewer-quality-"+quality)
+            visible("viewer-position-1")
+            assert app_state()==initial
+            screenshot(driver,"quality-"+quality+"-ready")
             print("PASS offline viewer mode", quality, flush=True)
             key(158)
             visible("gallery-heading")
@@ -211,7 +217,8 @@ def run(driver):
         view("thumbnail")
         open_settings("preview")
         view("preview")
-        print("PASS remote quality selection and viewer labels", flush=True)
+        assert app_state()==initial
+        print("PASS remote quality selection and viewer labels in same process; preview restored", flush=True)
         return
 
     if os.environ.get("IMMICH_UI_SCENARIO") == "scoped-navigation":

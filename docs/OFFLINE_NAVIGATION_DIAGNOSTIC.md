@@ -525,3 +525,43 @@ cause a legitimate failure. Checkpoint equality is not continuous
 frame analysis. No new image workload, production changes, or cache
 eviction proof. 12 profile and 6 monitor tests passed locally (18/18);
 runtime not yet exercised.
+
+## Fourth profile attempt (2026-12-08)
+
+Fresh ARM64 profile4 built at fe2be9d with unchanged audit-v2
+workload/module 0.0.26. SDK typecheck, VPT zero manifest errors,
+ABI, exact package/component, bundle markers, no explicit network
+manager or cert/key/video asset, and identical native library verified.
+Artifact 2586894 bytes, SHA-256
+3b5eda387c09d7d354540d5a48e184a2183cde8840d2e6e0ee0894e389b7d530.
+Only profile4 added to simulated device inventory.
+
+First observer invocation aborted before any input because the Vega
+window was not on-screen in CoreGraphics enumeration. An exact window
+capture (24012) nevertheless matched the reviewed baseline PNG.
+Narrow the window query to a unique owner and known 1160x568 logical
+geometry across all windows, including off-screen windows; no host
+desktop capture, no reference relaxation. Retried same unused process
+in a fresh output directory, no reset or reinstall.
+
+Automatically verified baseline, A gallery and paused viewer both before
+and after their five-second sample windows. Raw median values:
+| Phase | Samples | TOTAL_Pss | OTHER_Uss | OTHER_Rss | TOTAL_NativeHeap |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| baseline | 15 | 58470 | 25736 | 139036 | 2698 |
+| gallery-a | 15 | 75615 | 40692 | 159064 | 4858 |
+| viewer-a | 15 | 75738 | 40812 | 159184 | 4922 |
+| closed-a (partial) | 13 | 75833 | 40876 | 159312 | 4922 |
+
+Exact A-close screen verified before sampling; live stream captured
+OPEN A / AUDITED CLOSE A 13 / CLOSED A in order. The post-sample
+window query then failed; do not treat the fourth phase as fully
+validated or infer a completed idle measurement. No B opened.
+The three full phases contain 45 samples; the additional 13 samples
+lack final reference-frame admission. Local evidence:
+.vega-local/offline-nav-profile-fourth-retry. Observer exited; exact
+same process visible and main package preserved. No independent proof
+of renderer reclamation, no memory limit conclusion, no production
+live connection. Defer more fresh profile identities until a more
+robust supported UI-observation route or stable window environment
+is available; advance independent release integration tasks.

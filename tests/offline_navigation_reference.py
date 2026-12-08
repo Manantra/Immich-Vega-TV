@@ -23,8 +23,13 @@ for label, parent in (("idle-a-15","closed-a"), ("idle-a-45","closed-a"),
 
 WINDOW_QUERY = """import CoreGraphics
 import Foundation
-let ws = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements], kCGNullWindowID) as? [[String:Any]] ?? []
-let targets = ws.filter{($0[kCGWindowOwnerName as String] as? String)=="vega-virtual-device"}
+let ws = CGWindowListCopyWindowInfo([.optionAll,.excludeDesktopElements], kCGNullWindowID) as? [[String:Any]] ?? []
+let targets = ws.filter {
+    guard ($0[kCGWindowOwnerName as String] as? String) == "vega-virtual-device",
+          let bounds = $0[kCGWindowBounds as String] as? [String:Any],
+          let width = bounds["Width"] as? NSNumber, let height = bounds["Height"] as? NSNumber else { return false }
+    return width.doubleValue == 1160 && height.doubleValue == 568
+}
 guard targets.count == 1, let id=targets[0][kCGWindowNumber as String] else {exit(1)}
 print(id)
 """

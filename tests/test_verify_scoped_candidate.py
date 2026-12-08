@@ -17,6 +17,16 @@ class CandidateTest(unittest.TestCase):
     def test_exact_manifest_for_each_architecture(self):
         for arch in m.IDENTITIES:m.validate_manifest(self.manifest(arch),arch)
         with self.assertRaises(ValueError):m.validate_manifest(self.manifest("aarch64"),"armv7")
+    def test_minimal_network_manifest_has_no_network_manager_or_added_privileges(self):
+        d=self.manifest("aarch64")
+        d["package"]["id"]=m.MINIMAL_ID
+        d["components"]["interactive"][0]["id"]=m.MINIMAL_ID+".main"
+        del d["wants"]["module"]
+        m.validate_manifest(d,"aarch64",True)
+        with self.assertRaises(ValueError):m.validate_manifest(d,"aarch64")
+        with self.assertRaises(ValueError):m.validate_manifest(d,"armv7",True)
+        d["wants"]["module"]=[{"id":"/com.amazon.kepler.net.net_manager@INetManager"}]
+        with self.assertRaises(ValueError):m.validate_manifest(d,"aarch64",True)
     def test_permission_and_component_changes_rejected(self):
         for action in (lambda d:d["wants"]["privilege"].append({"id":"extra"}),lambda d:d["offers"].update(module=[]),
                        lambda d:d["components"]["interactive"].append(copy.deepcopy(d["components"]["interactive"][0])),

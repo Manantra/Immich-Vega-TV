@@ -11,6 +11,7 @@ import tomllib
 
 IDENTITIES={"aarch64":"com.manantra.immichscopedcandidate",
             "armv7":"com.manantra.immichscopedretailcandidate"}
+MINIMAL_ID="com.manantra.immichscopedminimalnet"
 ELF={"aarch64":(2,183),"armv7":(1,40)}
 CA="427c064216761a1e72a8b30f0d954d08cb6e4435a82091fb865afd20c8497285"
 DEMO="9d3a106125e5c093c89b9e91ec04eb1e3a340e77c83caf78894e09bae777004d"
@@ -48,13 +49,14 @@ def validate_permissions(actual,expected):
         require(isinstance(rows,list) and all(isinstance(row,dict) and set(row)=={"id"} for row in rows),"Unexpected permission structure")
         require(len(rows)==len(ids) and {row["id"] for row in rows}==ids,"Changed permission set")
 
-def validate_manifest(m,arch):
-    identity=IDENTITIES[arch]
+def validate_manifest(m,arch,minimal_network=False):
+    require(not minimal_network or arch=="aarch64","Minimal network candidate is ARM64 only")
+    identity=MINIMAL_ID if minimal_network else IDENTITIES[arch]
     require(set(m)=={"schema-version","package","os","needs","wants","components","offers"} and m["schema-version"]==1,"Unexpected manifest schema")
     require(m["package"]["id"]==identity and m["os"]=={"version":{"min":"2.0","target":"2.0"}},"Unexpected identity or OS range")
     require(m["components"]=={"interactive":[{"id":identity+".main","runtime-module":RUNTIME,"launch-type":"singleton","categories":["com.amazon.category.main"]}]},"Unexpected component")
     validate_permissions(m["needs"],{"module":NEEDS})
-    validate_permissions(m["wants"],WANTS)
+    validate_permissions(m["wants"],{k:v for k,v in WANTS.items() if not minimal_network or k!="module"})
     validate_permissions(m["offers"],{"service":{"com.amazon.gipc.uuid.*"}})
 
 def validate_elf(data,arch):
@@ -70,7 +72,7 @@ def validate_bundle(data):
 def run(*args):
     return subprocess.run(["vega","exec","vpt",*map(str,args)],check=True,capture_output=True,text=True,timeout=60).stdout
 
-def verify(pkg,library,arch):
+def verify(pkg,library,arch,minimal_network=False):
     before=sha(pkg)
     validation=run("validate",pkg)
     require("ABI validation passed" in validation,"Missing VPT ABI success")
@@ -80,7 +82,7 @@ def verify(pkg,library,arch):
         names={"manifest.toml":"manifest.toml",f"lib/{arch}/libImmichScopedTransport.so":"lib.so",
                "assets/immich-public-ca.pem":"ca.pem","assets/immich-demo.mp4":"demo.mp4","bundle/index.bundle":"index.bundle"}
         for path,name in names.items():run("dump",pkg,path,"--dest-path",tmp/name)
-        validate_manifest(tomllib.loads((tmp/"manifest.toml").read_text()),arch)
+        validate_manifest(tomllib.loads((tmp/"manifest.toml").read_text()),arch,minimal_network)
         data=(tmp/"lib.so").read_bytes()
         validate_elf(data,arch)
         require(sha(tmp/"lib.so")==sha(library),"Native library differs from exact build")
@@ -89,12 +91,13 @@ def verify(pkg,library,arch):
         require(sha(tmp/"ca.pem")==CA and sha(tmp/"demo.mp4")==DEMO,"Pinned asset mismatch")
         validate_bundle((tmp/"index.bundle").read_bytes())
     require(sha(pkg)==before,"Package changed during inspection")
-    return {"architecture":arch,"identity":IDENTITIES[arch],"package_sha256":before,
+    return {"architecture":arch,"identity":MINIMAL_ID if minimal_network else IDENTITIES[arch],"package_sha256":before,
             "library_sha256":sha(library),"status":"candidate layout and VPT ABI passed; not release approval"}
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("package",type=Path);p.add_argument("library",type=Path)
     p.add_argument("--arch",choices=IDENTITIES,required=True)
+    p.add_argument("--minimal-network",action="store_true")
     args=p.parse_args()
-    print(json.dumps(verify(args.package,args.library,args.arch),indent=2))
+    print(json.dumps(verify(args.package,args.library,args.arch,args.minimal_network),indent=2))

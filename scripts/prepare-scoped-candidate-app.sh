@@ -6,6 +6,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 case "${1:-}" in
   "") name=ImmichScopedCandidateApp; package=com.manantra.immichscopedcandidate ;;
   --retail-build-only) name=ImmichScopedRetailCandidateApp; package=com.manantra.immichscopedretailcandidate ;;
+  --minimal-network) name=ImmichScopedMinimalNetworkApp; package=com.manantra.immichscopedminimalnet ;;
   *) echo "Unsupported candidate mode" >&2; exit 2 ;;
 esac
 [[ $# -le 1 ]] || exit 2
@@ -21,6 +22,16 @@ m=tomllib.loads((p/"manifest.toml").read_text())
 assert m["package"]["id"]==sys.argv[2]
 assert [i["id"] for i in m["components"]["interactive"]]==[sys.argv[2]+".main"]
 assert m["os"]["version"]["target"]=="2.0" and m["os"]["version"]["min"]=="2.0"
+if sys.argv[2]=="com.manantra.immichscopedminimalnet":
+    manifest=p/"manifest.toml"
+    original=manifest.read_text()
+    block='[[wants.module]]\nid = "/com.amazon.kepler.net.net_manager@INetManager"\n'
+    assert original.count(block)==1
+    assert m["wants"]=={"module":[{"id":"/com.amazon.kepler.net.net_manager@INetManager"}]}
+    changed=original.replace(block,"")
+    m["wants"]={}
+    assert tomllib.loads(changed)==m
+    manifest.write_text(changed)
 j=p/"package.json";pkg=json.loads(j.read_text())
 key="@react-native-async-storage/async-storage"
 version="npm:@amazon-devices/react-native-async-storage__async-storage@~2.1.0"

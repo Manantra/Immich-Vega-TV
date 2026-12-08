@@ -1956,3 +1956,52 @@ No package installed, no live request, no retail execution or
 hardware compatibility claim. Normal host pressure (1) at build
 completion; no unrelated processes stopped. No actual release gate
 closed. Do not submit the gated diagnostic/candidate app.
+
+## Minimal-network manifest candidate (2026-12-08)
+
+Core CI runs 48132163440 and 48132146479 at 166f364 completed
+successfully. Reviewed the Vega 2.0 W3C media API setup:
+https://developer.amazon.com/docs/vega-api/2.0/README.amazon-devices_react-native-w3cmedia
+and https://www.developer.amazon.com/docs/vega/2.0/media-player-setup.
+The media service, audio, group IPC and accessibility declarations
+are documented for the existing local video demo, so retained for
+this experiment. App source does not directly use the optional
+INetManager API; indirect runtime needs and positive network
+behavior are not ruled out by source inspection.
+
+Added --minimal-network as an independent ARM64 build mode in the
+candidate preparation script. Removes exactly the template
+wants.module INetManager entry, with parsed-manifest equality for
+the change. Other declarations remain unchanged. The package
+verifier requires the distinct identity and absence of that module
+for this mode; six local package-verification tests passed.
+No removal of actual Wi-Fi credential/admin privileges was needed:
+they were never granted. No new privileges added.
+
+Fresh SDK 2.0.15159 consumer, source at 166f364, exact existing
+0.0.1 ARM64 library, offline install, complete SDK typecheck and
+Release build passed. Local artifact:
+.vega-local/ImmichScopedMinimalNetworkApp/build/aarch64-release/immichscopedminimalnetworkapp_aarch64.vpkg
+3441501 bytes; SHA-256
+61b139a1236a01b4b12e2780ed1c757094c7a861af3cb52401a6c0b35b8d4538.
+Native library SHA-256 unchanged:
+7a49df363d08e12559f9c8ca2f20980763fcf8d344b2ef9218d4c06ceb675024.
+Strict VPT manifest and ABI checks passed, zero manifest errors.
+The four optional network-manager privilege information messages
+are absent. Default icon and regenerated meta-info warning remain.
+Earlier ARM64 and ARMv7 candidates rehashed unchanged.
+
+Installed sole inventory addition com.manantra.immichscopedminimalnet
+on verified simulated emulator-5554; all previous packages preserved.
+First launch stayed visible in PID 573638, instance 933 across
+three startup checkpoints (nominal cumulative 2, 6, 12 seconds).
+Visual checkpoints in the same process: welcome with disabled-login
+notice, offline library with album cover, two timeline thumbnails,
+first photo preview. Local-only screenshots in
+.vega-local/scoped-minimal-net-runtime. Candidate remains installed.
+No actual native session, live HTTPS, slideshow, video, keyboard,
+settings or retail execution in this run. No claim that all network
+or media permissions are unnecessary. Before adopting this reduction
+for the release, repeat exact positive public-CA native HTTPS and
+supported feature/device tests without INetManager. No live gate
+change or final manifest approval.

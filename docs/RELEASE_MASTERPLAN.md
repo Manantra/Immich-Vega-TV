@@ -254,3 +254,16 @@ to core CI. R02/R12 remain open: no physical device, no ARMv7 runtime,
 no complete current-device QA. R05/R06 live HTTPS and actual scoped
 photo flow remain open. R03 rights still unresolved. No upload,
 installation or final identity decision.
+
+### R13/R12 minimal-network checkpoint
+
+Separate ARM64 candidate without the optional template INetManager
+declaration built, validated and installed on simulated Vega.
+All existing packages preserved; same-process welcome, library,
+gallery and photo preview visually verified on first launch.
+Four optional network privilege information messages eliminated,
+no privileges added. Media declarations retained per documented
+W3C setup. Six package checker tests passed, previous core CI green.
+Positive native HTTPS without INetManager, broader current-build
+QA and physical-device tests remain outstanding. Not a release
+manifest or live-gate approval.

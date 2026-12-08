@@ -2005,3 +2005,60 @@ or media permissions are unnecessary. Before adopting this reduction
 for the release, repeat exact positive public-CA native HTTPS and
 supported feature/device tests without INetManager. No live gate
 change or final manifest approval.
+
+## Current minimal-network offline UI test admission (2026-12-08)
+
+Core CI runs 48133576009 and 48133559840 at f4769b0 completed
+successfully. At the next local inspection the previously visible
+minimal-network candidate process was absent. The package-specific
+snapshot log query returned no matching fatal/exception/crash lines.
+No cause established; do not infer stable long-duration runtime or
+attribute the exit to the removed network manager or memory pressure.
+Host pressure remained level 2 (45–46% reported free reserve), so
+no new launch, Appium server, build or device mutation was performed.
+
+Added a separate explicitly approved local minimal-network mode to
+the existing offline UI runner. Only exact com.manantra.immichscopedminimalnet.main
+on the sole admitted ARM64 simulated emulator-5554 is accepted.
+Requires normal Mac pressure, offline source gate, installed target,
+recognized absent process, one allowlisted scenario, and pre-existing
+automation-toolkit flag. Refuses running candidate rather than
+terminating it. No reset, memory profiling or background scenarios
+in this mode. Existing hosted and legacy modes remain independent.
+Appium is provisioned in the runner's temporary directory on loopback,
+with unused port and own listening-process checks. It is not started
+by the read-only preflight. Existing Appium dependencies are still
+downloaded by the full runner; do not execute under resource pressure.
+
+Example read-only preflight:
+
+```bash
+IMMICH_UI_DEVICE_SERIAL=emulator-5554 \
+IMMICH_UI_MINIMAL_NETWORK=1 IMMICH_MINIMAL_UI_APPROVED=1 \
+IMMICH_UI_SCENARIO=fullscreen bash scripts/run-vvd-ui.sh --preflight-only
+```
+
+Actual preflight returned exit 1 due to Mac pressure level 2.
+No full scenario executed. When normal pressure and the existing
+automation-toolkit admission are available, the same command without
+--preflight-only runs one scenario. The allowed scenarios are full,
+extended-demo, fullscreen, server-setup-de, server-setup, slideshow,
+video and quality-main. Language and quality scenarios can change
+this independent test app's local synthetic preferences; no main
+app preference changes or reset. Establish the initial settings
+expected by each scenario before interpreting results.
+Candidate guard verifies exact visible PID/instance at successful
+element checks, before remote input and before/after screenshots,
+and at final completion. Rejects malformed or changed process
+identity or increased pressure. Local exclusive screenshot directory;
+no overwriting. These are checkpoints, not continuous monitoring.
+Installed identity is not proof of installed binary bytes; rely on
+the previous documented exact package installation and inventory,
+reverify provenance before a release. Appium interaction, timings,
+server ownership checks and scenario focus sequences are not yet
+verified in this new mode on actual Vega.
+
+Shell stub regression tests (including 14 candidate refusal cases)
+and existing hosted orchestration tests passed; five new pure
+Python identity-guard tests passed. CI includes the guard tests.
+No UI pass claimed from mocked tooling. No release gate change.

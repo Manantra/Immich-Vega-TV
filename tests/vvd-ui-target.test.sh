@@ -17,12 +17,25 @@ case "$*" in
     echo emulator-5556 ;;
   'device info --device emulator-5554')
     printf '%s\n' "$TEST_INFO" ;;
+  'device installed-apps --device emulator-5554')
+    printf '%s\n' "${TEST_INSTALLED:-com.manantra.immichscopedminimalnet.main}" ;;
+  'exec vda -s emulator-5554 shell vlcm list --app-id com.manantra.immichscopedminimalnet.main')
+    printf '%s\n' 'application type pid id state'
+    if [[ -n "${TEST_CANDIDATE_STATE:-}" ]]; then printf '%s\n' "$TEST_CANDIDATE_STATE"; fi ;;
   'device info --device emulator-5556')
     echo '{"simulated":true,"profile":"tv","os":"android","deviceName":"emulator-5556"}' ;;
   *) echo "Unexpected command: $*" >&2; exit 97 ;;
 esac
 STUB
-chmod +x "$scratch/vega"
+cat > "$scratch/uname" <<'STUB'
+#!/usr/bin/env bash
+echo Darwin
+STUB
+cat > "$scratch/sysctl" <<'STUB'
+#!/usr/bin/env bash
+echo "${TEST_PRESSURE:-1}"
+STUB
+chmod +x "$scratch/vega" "$scratch/uname" "$scratch/sysctl"
 export PATH="$scratch:$PATH"
 export TEST_DEVICES=$'emulator-5554\tdevice\nemulator-5556\tdevice'
 unset GITHUB_ACTIONS RUNNER_ENVIRONMENT IMMICH_DISPOSABLE_CI IMMICH_CI_DEVICE_SERIAL
@@ -64,3 +77,27 @@ IMMICH_RESET_APPROVED=1 IMMICH_UI_SCENARIO=video-memory suite_reject
 IMMICH_RESET_APPROVED=1 IMMICH_UI_SCENARIO= IMMICH_CI_TRANSPORT_ID=8 suite_reject
 GITHUB_ACTIONS=false IMMICH_RESET_APPROVED=1 IMMICH_UI_SCENARIO= suite_reject
 echo 'PASS serial-bound UI target and hosted suite admission'
+
+# Independent candidate mode is opt-in, local, ARM64 and read-only in preflight.
+unset GITHUB_ACTIONS RUNNER_ENVIRONMENT IMMICH_DISPOSABLE_CI IMMICH_CI_DEVICE_SERIAL
+export IMMICH_UI_MINIMAL_NETWORK=1 IMMICH_MINIMAL_UI_APPROVED=1
+export IMMICH_UI_SCENARIO=fullscreen IMMICH_UI_HOSTED_SUITE=0
+export TEST_DEVICES=$'emulator-5554\tdevice'
+export TEST_INFO='{"simulated":true,"profile":"tv","os":"vega","architecture":"aarch64","deviceName":"emulator-5554"}'
+check emulator-5554 > "$scratch/candidate-plan"
+grep -Fxq 'Minimal-network target: com.manantra.immichscopedminimalnet.main' "$scratch/candidate-plan"
+IMMICH_MINIMAL_UI_APPROVED=0 reject emulator-5554
+IMMICH_UI_MINIMAL_NETWORK=2 reject emulator-5554
+IMMICH_UI_SCENARIO=preferences-reset reject emulator-5554
+IMMICH_UI_SCENARIO=video-memory reject emulator-5554
+IMMICH_UI_HOSTED_SUITE=1 reject emulator-5554
+GITHUB_ACTIONS=true reject emulator-5554
+TEST_PRESSURE=2 reject emulator-5554
+TEST_INSTALLED=com.manantra.immichvegatv.main reject emulator-5554
+TEST_CANDIDATE_STATE='com.manantra.immichscopedminimalnet.main I 123 9 VISIBLE' reject emulator-5554
+TEST_CANDIDATE_STATE='com.manantra.immichscopedminimalnet.main I 123 9 NOT_VISIBLE' reject emulator-5554
+TEST_CANDIDATE_STATE='unrecognized output' reject emulator-5554
+TEST_DEVICES=$'emulator-5554\tdevice\nemulator-5556\toffline' reject emulator-5554
+TEST_INFO='{"simulated":true,"profile":"tv","os":"vega","architecture":"armv7","deviceName":"emulator-5554"}' reject emulator-5554
+reject ""
+echo 'PASS isolated minimal-network candidate preflight and refusal cases'

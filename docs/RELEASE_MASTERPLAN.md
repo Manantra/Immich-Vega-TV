@@ -267,3 +267,15 @@ W3C setup. Six package checker tests passed, previous core CI green.
 Positive native HTTPS without INetManager, broader current-build
 QA and physical-device tests remain outstanding. Not a release
 manifest or live-gate approval.
+
+### R11/R12 offline UI automation checkpoint
+
+Latest f4769b0 core CI runs green. The installed minimal-network
+candidate was no longer running at the next inspection; cause
+unconfirmed. Mac pressure 2 stopped actual UI preflight. Added exact
+independent candidate admission and same-process UI checkpoint guard
+for the existing offline scenario runner. No automatic candidate
+termination or global toolkit modification in this mode. Host stub
+admission/orchestration and five guard tests passed; actual advanced
+UI scenarios remain unexecuted. No build, new installation, live
+login or release approval.

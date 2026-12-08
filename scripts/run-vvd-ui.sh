@@ -15,6 +15,25 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # (e.g. Android TV) emulator become an implicit test target.
 serial="${IMMICH_UI_DEVICE_SERIAL:-}"
 hosted_ci=0
+candidate="${IMMICH_UI_MINIMAL_NETWORK:-0}"
+case "$candidate" in
+  0) ;;
+  1)
+    [[ "${GITHUB_ACTIONS:-}" != true && "${IMMICH_UI_HOSTED_SUITE:-0}" == 0 &&
+       "${IMMICH_MINIMAL_UI_APPROVED:-}" == 1 && "$serial" == emulator-5554 ]] || {
+      echo "Minimal-network UI requires explicit local candidate approval and serial." >&2; exit 1;
+    }
+    case "${IMMICH_UI_SCENARIO:-}" in
+      full|extended-demo|fullscreen|server-setup-de|server-setup|slideshow|video|quality-main) ;;
+      *) echo "Unsupported minimal-network UI scenario." >&2; exit 1 ;;
+    esac
+    grep -Fxq 'const LIVE_CONNECTIONS_ENABLED = false;' "$root/src/ImmichApp.tsx" || exit 1
+    [[ "$(uname -s)" == Darwin && "$(sysctl -n kern.memorystatus_vm_pressure_level)" == 1 ]] || {
+      echo "Minimal-network UI requires normal Mac memory pressure." >&2; exit 1;
+    }
+    ;;
+  *) echo "Invalid minimal-network candidate mode." >&2; exit 1 ;;
+esac
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
   source "$root/scripts/vvd-ci-target.sh"
   require_disposable_ci || exit 1
@@ -59,10 +78,35 @@ esac
 case "${IMMICH_UI_SCENARIO:-}" in
   media-probe|video-memory) [[ "$serial" == emulator-5554 ]] || { echo "Memory monitor target mismatch" >&2; exit 1; } ;;
 esac
+candidate_preflight() {
+  [[ "$(sysctl -n kern.memorystatus_vm_pressure_level)" == 1 ]] || return 1
+  local listing state component=com.manantra.immichscopedminimalnet.main
+  listing="$(vega exec vda devices)" || return 1
+  [[ "$(printf '%s\n' "$listing" | awk 'NF && $0 !~ /^List of devices attached/ {print $1, $2}')" == "emulator-5554 device" ]] || return 1
+  vega device info --device "$serial" | jq -e --arg serial "$serial" '.simulated == true and .profile == "tv" and .os == "vega" and .architecture == "aarch64" and .deviceName == $serial' >/dev/null || return 1
+  vega device installed-apps --device "$serial" | grep -Fx "$component" >/dev/null || return 1
+  state="$(vega exec vda -s "$serial" shell "vlcm list --app-id $component")" || return 1
+  if ! printf '%s\n' "$state" | awk 'NF {if(++n!=1 || $1!="application" || $2!="type" || $3!="pid" || $4!="id" || $5!="state") bad=1} END{exit (n!=1 || bad)}'; then
+    echo "Refusing running or unrecognized minimal-network candidate state; no automatic termination." >&2
+    return 1
+  fi
+}
+if [[ "$candidate" == 1 ]]; then
+  candidate_preflight || exit 1
+  echo "Minimal-network target: com.manantra.immichscopedminimalnet.main"
+fi
 export IMMICH_UI_DEVICE_SERIAL="$serial"
 echo "Verified simulated Vega TV: $serial"
 if [[ "${1:-}" == "--preflight-only" && $# == 1 ]]; then exit 0; fi
 if [[ $# != 0 ]]; then echo "Usage: run-vvd-ui.sh [--preflight-only]" >&2; exit 1; fi
+if [[ "$candidate" == 1 ]]; then
+  # Exclusive local evidence directory and unused Appium port. Never use an
+  # already-running server. Candidate screenshots must stay in the local tree.
+  export IMMICH_UI_SCREENSHOTS="$root/.vega-local/minimal-ui-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+  [[ -d "$root/.vega-local" && ! -L "$root/.vega-local" ]] || exit 1
+  (umask 077; mkdir "$IMMICH_UI_SCREENSHOTS")
+  python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",4723)); s.close()' || exit 1
+fi
 scratch="$(mktemp -d)"
 server_pid=""
 cleanup() {
@@ -83,10 +127,21 @@ python3 -m venv "$scratch/python"
 "$scratch/python/bin/pip" install --disable-pip-version-check Appium-Python-Client==6.7.0 selenium==4.54.0
 "$scratch/python/bin/pip" show Appium-Python-Client
 vega exec vda devices
+if [[ "$candidate" == 1 ]]; then
+  candidate_preflight || exit 1
+  python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",4723)); s.close()' || exit 1
+fi
 appium --address 127.0.0.1 --port 4723 > "$scratch/appium.log" 2>&1 &
 server_pid=$!
 ready=0
 for attempt in {1..30}; do
+  if [[ "$candidate" == 1 ]]; then
+    kill -0 "$server_pid" 2>/dev/null || break
+    if ! lsof -a -p "$server_pid" -iTCP:4723 -sTCP:LISTEN -t | grep -Fxq "$server_pid"; then
+      sleep 2
+      continue
+    fi
+  fi
   if curl -fsS --max-time 2 http://127.0.0.1:4723/status | jq -e '.value.ready == true' >/dev/null; then
     ready=1
     break
@@ -104,6 +159,10 @@ run_one() {
     media-probe) component=com.manantra.immichvegatv.mediaprobe.main ;;
     quality-probe|scoped-navigation) component=com.manantra.immichvegatv.netprobe.main ;;
   esac
+  if [[ "$candidate" == 1 ]]; then
+    component=com.manantra.immichscopedminimalnet.main
+    candidate_preflight || return 1
+  fi
   if [[ "$hosted_ci" == 1 ]]; then
     require_ci_target "$serial" || return 1
   else
@@ -113,6 +172,7 @@ run_one() {
   # Start a fresh component without clearing its stored preferences.
   running="$(vega device running-apps --device "$serial")" || return 1
   if printf '%s\n' "$running" | grep -Fxq "$component"; then
+    [[ "$candidate" == 0 ]] || { echo "Candidate became active; refusing termination." >&2; return 1; }
     vega device terminate-app --device "$serial" --appName "$component" || return 1
     # Require the old component to disappear before creating a new session.
     local stopped=0
@@ -129,7 +189,17 @@ run_one() {
   if [[ "$hosted_ci" == 1 ]]; then
     require_ci_target "$serial" || return 1
   fi
-  vega exec vda -s "$serial" shell "touch /tmp/automation-toolkit.enable" || return 1
+  if [[ "$candidate" == 1 ]]; then
+    candidate_preflight || return 1
+    lsof -a -p "$server_pid" -iTCP:4723 -sTCP:LISTEN -t | grep -Fxq "$server_pid" || return 1
+    # Appium toolkit flag is an existing development-only device mechanism.
+    # Require it already enabled rather than modifying global device state.
+    vega exec vda -s "$serial" shell "test -e /tmp/automation-toolkit.enable" || {
+      echo "Automation toolkit must already be enabled for this candidate." >&2; return 1;
+    }
+  else
+    vega exec vda -s "$serial" shell "touch /tmp/automation-toolkit.enable" || return 1
+  fi
   limit=180
   if [[ "$scenario" == video-memory ]]; then limit=300; fi
   echo "BEGIN offline UI scenario: $scenario"

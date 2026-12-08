@@ -19,6 +19,22 @@ COMPONENT = ("com.manantra.immichvegatv.mediaprobe.main"
              else "com.manantra.immichvegatv.netprobe.main"
              if os.environ.get("IMMICH_UI_SCENARIO") in ("quality-probe", "scoped-navigation")
              else "com.manantra.immichvegatv.main")
+MINIMAL_NETWORK = os.environ.get("IMMICH_UI_MINIMAL_NETWORK") == "1"
+if MINIMAL_NETWORK:
+    if (os.environ.get("IMMICH_MINIMAL_UI_APPROVED") != "1" or
+        os.environ.get("IMMICH_UI_DEVICE_SERIAL") != "emulator-5554" or
+        os.environ.get("IMMICH_UI_SCENARIO") not in
+        ("full","extended-demo","fullscreen","server-setup-de","server-setup","slideshow","video","quality-main")):
+        raise ValueError("Invalid minimal-network UI admission")
+    COMPONENT = "com.manantra.immichscopedminimalnet.main"
+
+from vvd_minimal_ui_target import read_identity,ensure_identity
+
+EXPECTED_CANDIDATE=None
+def guard_candidate():
+    if MINIMAL_NETWORK:
+        ensure_identity(EXPECTED_CANDIDATE)
+
 SCREENSHOTS = Path(os.environ.get("IMMICH_UI_SCREENSHOTS", "ui-screenshots"))
 DEVICE_SERIAL = os.environ.get("IMMICH_UI_DEVICE_SERIAL", "default")
 VDA_TARGET = [] if DEVICE_SERIAL == "default" else ["-s", DEVICE_SERIAL]
@@ -28,6 +44,7 @@ DEVICE_TARGET = [] if DEVICE_SERIAL == "default" else ["--device", DEVICE_SERIAL
 def screenshot(driver, name):
     if os.environ.get("IMMICH_UI_NO_SCREENSHOTS") == "1":
         return
+    guard_candidate()
     # Only use on the offline synthetic test device; never upload private photos.
     data = base64.b64decode(driver.get_screenshot_as_base64(), validate=True)
     if len(data) < 33 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
@@ -36,7 +53,12 @@ def screenshot(driver, name):
     if not (0 < width <= 8192 and 0 < height <= 8192 and len(data) <= 32 * 1024 * 1024):
         raise ValueError("Unexpected screenshot size")
     SCREENSHOTS.mkdir(parents=True, exist_ok=True)
-    (SCREENSHOTS / (name + ".png")).write_bytes(data)
+    guard_candidate()
+    dest=SCREENSHOTS / (name + ".png")
+    if MINIMAL_NETWORK:
+        with dest.open("xb") as f:f.write(data)
+    else:
+        dest.write_bytes(data)
     print(f"Captured {name}: {width}x{height}, {len(data)} bytes", flush=True)
 
 
@@ -61,9 +83,12 @@ def run(driver):
             if element.is_displayed() and (not enabled or element.is_enabled()):
                 return element
             return False
-        return wait.until(find, message=f"Expected visible element: {test_id}")
+        element=wait.until(find, message=f"Expected visible element: {test_id}")
+        guard_candidate()
+        return element
 
     def key(code):
+        guard_candidate()
         driver.execute_script("jsonrpc: injectInputKeyEvent", [
             {"inputKeyEvent": str(code), "holdDuration": 100}
         ])
@@ -936,7 +961,10 @@ if __name__ == "__main__":
     })
     driver = webdriver.Remote("http://127.0.0.1:4723", options=options)
     try:
+        if MINIMAL_NETWORK:
+            EXPECTED_CANDIDATE=read_identity()
         run(driver)
+        guard_candidate()
     except Exception:
         print("UI scenario failed", flush=True)
         try:

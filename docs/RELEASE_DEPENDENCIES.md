@@ -70,3 +70,33 @@ Verified locally: all three upstream archive digests, pinned CA digest, exact VP
 Resolve three static SDK archives (TurboModuleAPI, JsonContainer, Logger), generated code and compiler runtime rights; include exact c-ares archive and notices in corresponding-source workflow.
 Obtain current complete affected-version advisories, including runtime/JS/SDK dependencies, perform final secret and dependency scan, review least privilege and generate release-specific inventory/provenance.
 This evidence is ARM64 only; missing retail architectures must not be represented as built. Final release source and artifact hashes must be tied to the same reviewed commit.
+
+## Separate ARMv7 build-only candidate — 2026-12-08
+
+Native 0.0.1 SHA-256: 6807a1b223d87563378f434dcde3011fa702ef907a4112ab790357d8d975a10d.
+App package SHA-256: ed75f8f7e19849c1975d25c4e10c3aa17236073780e97afab952635d874ccbb3.
+ELF32 ARM shared object, flags 0x5000400. Explicit native inputs:
+
+| Name | Kind | SHA-256 |
+| --- | --- | --- |
+| libturbomoduleAPI.a | static-archive | 363517c62e613a434e1d75068b8ebb5ed7ea7edb97ea7316823d19e4f46f46aa |
+| libcurl.a | static-archive | 6bd3df13afdaf0f7a27e611acfb9de683adae27ea9d342fb7eb6e124f1ac72c7 |
+| libcares.a | static-archive | 51526f8bb67ddfeac4a574b1ec06cd0fec1004dcff4a263af3fd66ddddb1703d |
+| libssl.a | static-archive | 5a92dfa528fef20ec541571f5cd2d307d02b8cfb654df7b92612e629b276d9f4 |
+| libcrypto.a | static-archive | 95a846c7a6628ab64516d06e16529c5ab29610b8babe771773982e7efa054700 |
+| libkeplerscript.so | shared-link-input | f7e96c9053eb56977e0e1937511351f80f84dce43d5bf1e51df9cacde632c1af |
+| libJsonContainer.a | static-archive | 1e715eda9cdacde2df5802b6888d7d2128a2f3a4ccaf0270c8729f5b22712c8a |
+| libLogger.a | static-archive | 26ebf91a7180a02e655a694e792ced32adc72313ef814aa1afdab4586bac1573 |
+| libapmf.so | shared-link-input | 64c34fcd76e569b43e81ef698c43554e38257e4c7e70fc04780b9dfa05313437 |
+
+Direct ELF NEEDED: ld-linux-armhf.so.3, libapmf.so, libc.so.6, libkeplerscript.so, libm.so.6.
+Driver runtime requests: c++, c++abi, unwind, gcc/compiler-runtime (driver-selected).
+
+Same nine explicit library names, including three SDK static archives,
+as ARM64, with architecture-specific digests. Source-map inventory:
+73 mapped sources, 31 project sources, eight bundled package records
+and five system dependency records, same names and installed versions
+as ARM64. Local complete JSON evidence in .vega-local/license-review/
+scoped-retail-candidate-{native-inventory,bundle-inventory,package-verification}.json.
+Not final SBOM, source provenance attestation, fresh advisory clearance
+or redistribution permission. No physical device or store test.

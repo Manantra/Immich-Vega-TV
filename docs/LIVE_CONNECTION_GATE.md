@@ -1908,3 +1908,51 @@ These responses do not authorize any private API, credential persistence,
 private video playback, live-gate change or distribution. Do not repeat
 already escalated questions without a material new result. No new
 support message sent.
+
+## ARMv7 build-only checkpoint (2026-12-08)
+
+Fresh independent SDK project ImmichScopedTransportRetailCandidate,
+same generated module identity and 0.0.1 interface. All staged shared
+native files byte-identical to the previous ARM64 project; exact
+adapter source staged from repository. SDK 2.0.15159 offline npm,
+codegen, JS compilation and native ARMv7 Release build succeeded.
+OpenSSL 3.5.10, curl 8.23.0, c-ares 1.34.9 pinned archives; existing
+no-DSO and multi/resolver settings retained. CMake outer build
+parallelism 1, upstream OpenSSL make uses its existing -j4.
+Native build elapsed approximately 2:29 per SDK. Library SHA-256:
+6807a1b223d87563378f434dcde3011fa702ef907a4112ab790357d8d975a10d.
+ELF32 ARM shared object verified with SDK readelf. Local npm pack
+SHA-1 3ff3efbbb8bf6c33ffa2e2d1684bd60114f434e7, exact installed native
+library compared. Existing ARM64 package and module hashes unchanged.
+
+Fresh independent consumer prepared with
+scripts/prepare-scoped-candidate-app.sh --retail-build-only.
+Application source matches 3d51f75 (including the latest setup draft
+lifetime and private-video gate changes); SDK full typecheck passed.
+The native scoped factory remains gated, LIVE_CONNECTIONS_ENABLED
+false. Two Metro workers, ARMv7 Release build successful.
+Local VPKG:
+.vega-local/ImmichScopedRetailCandidateApp/build/armv7-release/immichscopedretailcandidateapp_armv7.vpkg
+2759089 bytes; SHA-256
+ed75f8f7e19849c1975d25c4e10c3aa17236073780e97afab952635d874ccbb3.
+Identity com.manantra.immichscopedretailcandidate.main, OS 2.0 min
+and target, generated version 0.1.0/build 1, default icon.
+Not a final app identity, version or release signature.
+
+New verify-scoped-candidate.py checks exact known candidate file list,
+manifest component, permission categories and IDs, native ELF class/
+machine, matching library hash, pinned assets and expected JS/native
+markers using official VPT strict ABI validation. Both existing ARM64
+and new ARMv7 candidates passed; five unit tests cover wrong identity,
+extra permissions/files, wrong ELF and diagnostic markers. This is
+a layout/consistency check, not a complete secret scan or proof of
+runtime gate behavior, permissions necessity, signature trust, rights
+or app-store acceptance. The VPT output still includes default-icon
+and optional network-manager privilege information plus regenerated
+meta-info warning. No additional privileges requested. Final
+least-privilege review remains open.
+
+No package installed, no live request, no retail execution or
+hardware compatibility claim. Normal host pressure (1) at build
+completion; no unrelated processes stopped. No actual release gate
+closed. Do not submit the gated diagnostic/candidate app.

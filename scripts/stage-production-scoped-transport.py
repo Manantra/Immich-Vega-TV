@@ -104,6 +104,6 @@ if __name__=="__main__":
     if len(sys.argv)!=3 or sys.argv[1] not in ("stage","adapter"):
         raise SystemExit("Usage: stage-production-scoped-transport.py stage|adapter PROJECT")
     project=Path(sys.argv[2]).resolve()
-    if project.parent!=(ROOT/".vega-local").resolve() or project.name!="ImmichScopedTransportCandidate":
+    if project.parent!=(ROOT/".vega-local").resolve() or project.name not in ("ImmichScopedTransportCandidate","ImmichScopedTransportRetailCandidate"):
         raise SystemExit("Require the independent local candidate project")
     (stage if sys.argv[1]=="stage" else adapter)(project)

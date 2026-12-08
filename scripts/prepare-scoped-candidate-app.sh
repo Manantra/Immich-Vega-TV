@@ -3,17 +3,23 @@
 # Fresh independently identified main-UI build candidate. Never install here.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-target="$root/.vega-local/ImmichScopedCandidateApp"
+case "${1:-}" in
+  "") name=ImmichScopedCandidateApp; package=com.manantra.immichscopedcandidate ;;
+  --retail-build-only) name=ImmichScopedRetailCandidateApp; package=com.manantra.immichscopedretailcandidate ;;
+  *) echo "Unsupported candidate mode" >&2; exit 2 ;;
+esac
+[[ $# -le 1 ]] || exit 2
+target="$root/.vega-local/$name"
 grep -Fxq 'const LIVE_CONNECTIONS_ENABLED = false;' "$root/src/ImmichApp.tsx"
 [[ ! -e "$target" ]] || { echo "Refusing existing candidate" >&2; exit 1; }
-vega project generate --template helloWorld --name ImmichScopedCandidateApp --packageId com.manantra.immichscopedcandidate --outputDir "$target"
-python3 - "$target" <<'PY'
+vega project generate --template helloWorld --name "$name" --packageId "$package" --outputDir "$target"
+python3 - "$target" "$package" <<'PY'
 import json,sys,tomllib
 from pathlib import Path
 p=Path(sys.argv[1])
 m=tomllib.loads((p/"manifest.toml").read_text())
-assert m["package"]["id"]=="com.manantra.immichscopedcandidate"
-assert [i["id"] for i in m["components"]["interactive"]]==["com.manantra.immichscopedcandidate.main"]
+assert m["package"]["id"]==sys.argv[2]
+assert [i["id"] for i in m["components"]["interactive"]]==[sys.argv[2]+".main"]
 assert m["os"]["version"]["target"]=="2.0" and m["os"]["version"]["min"]=="2.0"
 j=p/"package.json";pkg=json.loads(j.read_text())
 key="@react-native-async-storage/async-storage"

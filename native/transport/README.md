@@ -5866,3 +5866,18 @@ The existing legacy module staging script is unchanged and remains
 offline. Do not copy candidate binaries into version control, or
 substitute this test build for a store release. Detailed build and
 offline runtime evidence/limitations: docs/LIVE_CONNECTION_GATE.md.
+
+### Separate ARMv7 candidate build (2026-12-08)
+
+The production staging script also accepts the exact independent
+ImmichScopedTransportRetailCandidate directory under .vega-local.
+Generate the same official module name and IDL package, stage/codegen/
+adapter as above, build with -t armv7 -b Release and the armv7 CMake
+flags for the same pinned upstream archives. Pack separately; never
+overwrite the earlier ARM64 tarball. Prepare the separate app using
+scripts/prepare-scoped-candidate-app.sh --retail-build-only, install the
+exact local module, typecheck and build --target armv7. For either
+candidate, verify with scripts/verify-scoped-candidate.py PACKAGE
+LIBRARY --arch armv7 (or aarch64). The verifier's explicit identities
+and expected layout are for these gated candidates only, not for
+an arbitrary release. Do not install ARMv7 on the ARM64 VVD.

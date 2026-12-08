@@ -242,3 +242,15 @@ R17 offline evidence checker and deliberately blocked template added,
 with seven host tests and CI integration. R19 operations/support/update
 plan drafted. No deployment, endpoint, actual release candidate,
 public contact or external submission created. R16/R17/R19 remain open.
+
+### ARMv7 build-only checkpoint
+
+Core CI push run 48129515355 at 3d51f75 passed both core and native-https
+jobs. R13/R17: fresh separate scoped ARMv7 module and gated UI candidate
+built and typechecked on SDK 2.0.15159. Actual VPT manifest/ABI checks,
+strict candidate layout verification and native/JS inventory passed.
+Existing ARM64 package unchanged. Five new package-check tests added
+to core CI. R02/R12 remain open: no physical device, no ARMv7 runtime,
+no complete current-device QA. R05/R06 live HTTPS and actual scoped
+photo flow remain open. R03 rights still unresolved. No upload,
+installation or final identity decision.

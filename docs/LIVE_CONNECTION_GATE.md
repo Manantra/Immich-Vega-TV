@@ -2352,3 +2352,41 @@ Existing ARM64/ARMv7 packages predate this native change and
 must not be represented as containing it. SDK builds and exact
 on-device/native successful positive HTTPS transfer remain open.
 The live login gate remains closed.
+
+### Real partial HTTPS image cancellation and active close (2026-12-08)
+
+Extended the scoped TLS host integration from 26 to 31 exact
+authenticated HTTP requests. Separate local TLS handler flushes
+32 bytes of a promised 65536-byte image response, never sends
+the remainder, then observes terminal peer conditions. The
+Python orchestrator acknowledges the exact path and byte count
+on the runner's private stdin; the C++ runner independently
+requires pending before cancellation/close. No sleep-only
+assumption that a request reached the server.
+
+Gallery thumbnail: cancel, exact cancelled envelope, replay
+and release refused, no residual image files, successful new
+image and scope transition deletes that lease.
+Viewer preview: retain an issued valid image, start partial
+preview, close while pending, verify old image path absent,
+old request rejected and no residual image files. Replacement
+synthetic B session obtains its own independently hash-verified
+image; stale token cannot close/cancel it. Release and close
+remove its file.
+
+Independent peer observes terminal socket conditions before
+the configured 4s transport timeout (assert <3.5s, not an
+on-device performance requirement). Both local Homebrew and
+pinned static curl/c-ares host variants passed, measured partial
+thumbnail peer end 0.026s and preview end rounded to 0.000s
+in each run. These are local peer observations, not end-to-end
+JS latency, proof of clean TLS close_notify, retail metrics or
+a guarantee of zero retained RAM. All 31 method/path/key/body
+ledger entries matched, no Cookie or Authorization, redirect
+sink or wrong-host HTTP request. Existing 17 rejection and
+image dimension cases retained. Production source unchanged
+in this extension.
+
+Both f26b736 core CI runs 48183662596 and 48183653030 completed
+successfully (core and native-https). No successful live login,
+public CA Vega transfer or physical-device cancellation claim.

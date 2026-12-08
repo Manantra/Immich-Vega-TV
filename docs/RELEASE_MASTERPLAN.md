@@ -358,3 +358,12 @@ rebuild and real Immich format/renderer tests still required.
 Hosted offline UI run 48181082995 passed all seven scenarios,
 including both image quality labels and preview restoration.
 No live-gate, hardware, license or release approval.
+
+### R06/R08 partial-image cancellation checkpoint
+
+Host real TLS test now verifies partial thumbnail cancellation
+and active preview-session close, server-side peer termination
+before timeout, stale-token rejection, file cleanup, valid
+recovery and replacement account. Both host variants passed
+31 exact requests each. Previous image-admission core CI runs
+at f26b736 fully green. No Vega runtime or retail proof.

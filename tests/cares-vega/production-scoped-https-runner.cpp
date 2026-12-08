@@ -123,6 +123,38 @@ int main(int argc,char** argv){
     noImageFiles(root);
     assert(core.close(next));
     noImageFiles(root);
+    // Wait for the independent TLS peer to report a flushed partial body
+    // before cancelling. No sleeps as proof of network activity.
+    const std::string partial="/assets/12345678-1234-4234-8234-000000000010/thumbnail?size=";
+    auto awaitPartial=[](){
+        std::string command;
+        assert(std::getline(std::cin,command)&&command=="partial-ready");
+    };
+    next=core.open(origin,"/api","synthetic-a","gallery");
+    assert(!next.empty());
+    assert(core.start(next,"immich-1",partial+"thumbnail","GET","",512*1024)=="none");
+    awaitPartial();
+    assert(core.take(next,"immich-1")=="pending");
+    assert(core.cancel(next,"immich-1"));
+    assert(poll(core,next,"immich-1")==s::failure("cancelled"));
+    assert(!core.release(next,"immich-1")&&core.take(next,"immich-1")=="invalid_request");
+    noImageFiles(root);
+    auto afterCancel=filePath(request(core,next,"immich-2",asset+"thumbnail",512*1024),root,hashA);
+    assert(core.switchScope(next,"viewer")&&absent(afterCancel));
+    auto held=filePath(request(core,next,"immich-3",asset+"preview",6*1024*1024),root,hashA);
+    assert(core.start(next,"immich-4",partial+"preview","GET","",6*1024*1024)=="none");
+    awaitPartial();
+    assert(core.take(next,"immich-4")=="pending");
+    assert(core.close(next)&&absent(held));
+    assert(core.take(next,"immich-4")=="invalid_request");
+    noImageFiles(root);
+    auto replacement=core.open(origin,"/api","synthetic-b","gallery");
+    assert(!replacement.empty()&&replacement!=next);
+    assert(!core.close(next)&&!core.cancel(next,"immich-4"));
+    auto afterClose=filePath(request(core,replacement,"immich-1",asset+"thumbnail",512*1024),root,hashB);
+    assert(core.release(replacement,"immich-1")&&absent(afterClose)&&core.close(replacement));
+    noImageFiles(root);
+    std::cout<<"PASS partial image cancellation, active close, scope cleanup and replacement account\n";
     trust=wrong;
     next=core.open(origin,"/api","synthetic-a","gallery");
     assert(!next.empty());

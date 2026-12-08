@@ -10,6 +10,9 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
+from queue import Queue
+from test_managed_worker_https import observe_peer_end
 import zlib
 from test_native_https import cert
 
@@ -23,6 +26,8 @@ def main(executable):
     images={"synthetic-a":png((0,100,255)),"synthetic-b":png((255,100,0))}
     wide=png((0,100,255),1025,1)
     events=[]
+    partial_events=Queue()
+    peer_events=Queue()
     lock=threading.Lock()
     class Server(ThreadingHTTPServer):
         def handle_error(self,request,address):
@@ -44,6 +49,20 @@ def main(executable):
             with lock:
                 events.append((self.server.role,self.command,self.path,key,body,
                                bool(self.headers.get("Cookie") or self.headers.get("Authorization"))))
+            partial="/api/assets/12345678-1234-4234-8234-000000000010/thumbnail?size="
+            if self.server.role=="source" and key=="synthetic-a" and self.path in (partial+"thumbnail",partial+"preview"):
+                data=images[key][:32]
+                self.send_response(200)
+                self.send_header("Content-Type","image/png")
+                self.send_header("Content-Length","65536")
+                self.send_header("Connection","close")
+                self.end_headers()
+                self.wfile.write(data);self.wfile.flush()
+                start=time.monotonic()
+                partial_events.put((self.path,len(data)))
+                self.connection.settimeout(6)
+                peer_events.put((self.path,observe_peer_end(self.connection),time.monotonic()-start))
+                return
             status,data,mime,location=200,b"{}","application/json",None
             if self.server.role!="source" or key not in images:
                 status=403
@@ -102,8 +121,25 @@ def main(executable):
             origin=f"https://127.0.0.1:{servers[0].server_port}"
             mismatch=f"https://127.0.0.1:{servers[1].server_port}"
             sink=f"http://127.0.0.1:{servers[2].server_port}/sink"
-            subprocess.run([executable,str(tmp/"private"),origin,mismatch,str(bundle),str(wrong),
-                            *(hashlib.sha256(v).hexdigest() for v in images.values()),hashlib.sha256(wide).hexdigest()],check=True,timeout=30)
+            partial="/api/assets/12345678-1234-4234-8234-000000000010/thumbnail?size="
+            with subprocess.Popen([executable,str(tmp/"private"),origin,mismatch,str(bundle),str(wrong),
+                            *(hashlib.sha256(v).hexdigest() for v in images.values()),hashlib.sha256(wide).hexdigest()],
+                            stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True) as process:
+                try:
+                    for size in ("thumbnail","preview"):
+                        assert partial_events.get(timeout=12)==(partial+size,32)
+                        process.stdin.write("partial-ready\n");process.stdin.flush()
+                        path,closed,elapsed=peer_events.get(timeout=6)
+                        # Must observe peer end before the 4s transport deadline.
+                        assert path==partial+size and closed and 0<=elapsed<3.5,(path,closed,elapsed)
+                        print(f"PASS independent {size} partial TLS peer closure: {elapsed:.3f}s")
+                    output,error=process.communicate(timeout=10)
+                    assert process.returncode==0,(output,error)
+                    print(output.strip())
+                    assert partial_events.empty() and peer_events.empty()
+                finally:
+                    if process.poll() is None:
+                        process.kill();process.communicate()
             expected=[
                 ("GET","/api/server/version","synthetic-a",b""),
                 ("POST","/api/search/metadata","synthetic-a",b"{}"),
@@ -120,10 +156,15 @@ def main(executable):
                 ("GET","/api/server/version","synthetic-a",b""),
                 ("GET",fixture_asset(9,"preview"),"synthetic-a",b""),
                 ("GET",fixture_asset(8,"preview"),"synthetic-a",b""),
+                ("GET",partial+"thumbnail","synthetic-a",b""),
+                ("GET",asset+"thumbnail","synthetic-a",b""),
+                ("GET",asset+"preview","synthetic-a",b""),
+                ("GET",partial+"preview","synthetic-a",b""),
+                ("GET",asset+"thumbnail","synthetic-b",b""),
             ])
             with lock:
                 assert events==[("source",*event,False) for event in expected],events
-            print("PASS independent HTTPS fixture: 26 exact authenticated requests, no cookies, no redirect sink or wrong-host HTTP request")
+            print("PASS independent HTTPS fixture: 31 exact authenticated requests, no cookies, no redirect sink or wrong-host HTTP request")
         finally:
             for server in servers:server.shutdown();server.server_close()
 if __name__=="__main__":main(sys.argv[1])

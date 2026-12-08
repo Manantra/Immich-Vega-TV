@@ -123,3 +123,21 @@ test('modern permission or authorization errors never retry with less restrictiv
     session.close();
   }
 });
+
+test('native close returns a latched failure and cannot revive its token',async()=>{
+  for(const closeSession of [()=>false,()=>{throw Error('native cleanup');}]){
+    let calls=0;
+    const session=createNativeSession(server,key,mock({closeSession:()=>{calls++;return closeSession();}}));
+    assert.equal(session.close(),false);
+    assert.equal(session.close(),false);
+    await assert.rejects(session.client.version(),{message:'network'});
+    assert.equal(calls,1);
+  }
+});
+test('native successful close is idempotently affirmed',()=>{
+  let calls=0;
+  const session=createNativeSession(server,key,mock({closeSession:()=>{calls++;return true;}}));
+  assert.equal(session.close(),true);
+  assert.equal(session.close(),true);
+  assert.equal(calls,1);
+});

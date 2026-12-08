@@ -133,3 +133,24 @@ No new Fire OS or console inspection in this planning review.
 Several linked pages were available as indexed official excerpts rather
 than full page opens; recheck exact console and packaging requirements
 on the selected release date. No legal opinion or store approval.
+
+## Progress checkpoints (2026-12-08)
+
+- R03 remains open: optional c-ares notice evidence prepared; exact
+  Amazon SDK rights questions documented, not sent or resolved.
+- R04 remains open: four profile attempts documented. Three complete
+  automatically verified phases and a partial A-close observation;
+  live audit confirmed 13 issued image responses at A-close, but
+  window-query failure prevented the post-sample checkpoint.
+  Defer repeated package churn; do not treat this as cache eviction
+  or a completed two-account memory profile.
+- R05 in progress: main-app connection slot now latches unconfirmed
+  native cleanup and blocks new admission, with localized error and
+  251 passing core tests plus SDK typecheck. Scoped native ownership
+  still needs production wiring; legacy image routes remain gated.
+- R01 working scope recommendation (not a public feature commitment):
+  prioritize read-only photos and session-only credentials, HTTPS
+  without trust bypass, DE/EN, currently reviewed Immich 3.4.2
+  admission. Authenticated videos and persistent credentials remain
+  conditional on their independent gates. No feature removal,
+  distribution decision or live-gate change made here.

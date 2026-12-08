@@ -33,7 +33,7 @@ const preferenceStore = createPreferenceStore(AsyncStorage);
 type Copy = typeof strings.en;
 type GallerySource = {kind: 'album'; album: Album} | {kind: 'person'; person: Person} | {kind: 'timeline' | 'favorites'};
 type Session = {client: ImmichClient; major: number; demo: boolean; extendedDemo: boolean};
-export type OpenNativeConnection = (server: string, key: string) => {client: ImmichClient; close: () => void};
+export type OpenNativeConnection = (server: string, key: string) => {client: ImmichClient; close: () => boolean};
 
 function Action({label, onPress, disabled = false, first = false, children, tile = false, testID, width, variant = "default", detail, selected}: {
   label: string; onPress: () => void; disabled?: boolean; first?: boolean;
@@ -263,12 +263,12 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     setBusy(true); setError(null);
     try {await work(active);}
     catch (e) {
-      if (active()) setError(e instanceof ImmichError ? (e.kind === 'server' ? 'serverError' : e.kind) : 'unknown');
+      if (active()) setError(connections.cleanupFailed ? 'cleanup' : e instanceof ImmichError ? (e.kind === 'server' ? 'serverError' : e.kind) : 'unknown');
     } finally {if (active()) setBusy(false);}
   };
   const disconnect = () => {
     generation.current++; session.current = null;
-    connections.clear();
+    const clean = connections.clear();
     setCovers({}); setThumbs({});
     setKey(''); setAlbums([]); setPhotos([]); setSelected(null); setNextPage(null); setAlbumPage(0);
     setLibraryFocus('open-timeline'); setPersonFocus(null);
@@ -276,7 +276,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     setVideos([]); setVideoPage(1); setVideoNext(null); setVideoBlocked(false);
     clearSlideSession(); setFullscreen(false); setPlaying(false); setReady(false); setIndex(0); setPage(0);
     setResetPending(false);
-    setBusy(false); setError(null); setScreen('setup');
+    setBusy(false); setError(clean ? null : 'cleanup'); setScreen('setup');
   };
   const back = () => {
     generation.current++; setBusy(false); setError(null);
@@ -285,7 +285,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       else setScreen(settingsFrom);
     }
     else if (screen === 'server-setup') {
-      connections.clear(); setKey('');
+      if (!connections.clear()) setError('cleanup'); setKey('');
       if (setupStep === 2) setSetupStep(1);
       else {setServer(''); setSetupExample('secure'); setScreen('setup');}
     }
@@ -299,7 +299,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       setPhotos([]); setSelected(null); setNextPage(null); setPage(0); setScreen(selected?.kind === 'person' ? 'people' : 'albums');
     } else if (screen === 'people') {setPeople([]); setPeopleNext(null); setPeoplePage(1); setPersonFocus(null); setScreen('albums');}
     else if (screen === 'albums') disconnect();
-    else {connections.clear(); setKey(''); return false;}
+    else {if (!connections.clear()) setError('cleanup'); setKey(''); return false;}
     return true;
   };
   useEffect(() => {
@@ -337,13 +337,13 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       if (!liveEnabled || !openNative || !foreground.current) throw new ImmichError('unsupported');
       if (checkServer(server).kind !== 'ready' || !validSetupKey(key)) throw new ImmichError('config');
     }
-    connections.clear();
+    if (!connections.clear()) {setKey(''); setError('cleanup'); return;}
     setKey('');
     const connection = demo
       ? {client: new ImmichClient('https://demo.invalid', 'demo-only', extendedDemo ? modernExtendedDemoFetch : demoFetch), close: () => {}}
       : openNative!(server, key);
     const handle: ConnectionHandle = {demo, close: connection.close};
-    connections.replace(handle);
+    if (!connections.replace(handle)) {setError('cleanup'); return;}
     let established = false;
     try {
       const major = await (demo ? connection.client.version() : connection.client.versionForLiveConnection());
@@ -354,7 +354,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       setAlbums(items); setAlbumPage(0); setLibraryFocus('open-timeline'); setPersonFocus(null); setScreen('albums');
       established = true;
     } finally {
-      if (!established) connections.clearIfOwned(handle);
+      if (!established && !connections.clearIfOwned(handle) && active()) setError('cleanup');
     }
   });
   const openVideos = (page:SearchPage = 1) => run(async active => {

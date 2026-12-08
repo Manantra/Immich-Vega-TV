@@ -1569,3 +1569,43 @@ runtime evidence. No actual background event, React renderer eviction,
 physical hardware run, production wiring or safety-gate change.
 The next native investigation must retain existing trust restrictions
 and use an explicitly isolated diagnostic rather than enable real login.
+
+## Main-app cleanup admission hardening (2026-12-08)
+
+The actual ConnectionSlot and existing native-session adapter now
+propagate cleanup results, rather than treating native false/throw as
+success. A live handle must affirm true, while the offline demo may
+still return void. Ownership is invalidated before cleanup; failures
+latch for the lifetime of the slot, preventing replacement/admission.
+A candidate already constructed when replacement fails is disposed
+without acquiring ownership. Retired handles cannot be re-admitted,
+and a reentrant new admission during cleanup fails closed. Native
+close invalidates the local token/queue before native close and
+returns the cached result on repeat. Main app checks the cleanup
+result before calling the connection factory, clears session/UI
+state on disconnect and displays a localized cleanup failure.
+No retry of an uncertain native teardown is represented as success.
+
+Seven additional regression tests cover owner failure/throw, stale
+and reentrant admission, exact native confirmation, idempotent
+successful/failed close and invalidated requests. 251/251 TypeScript
+tests passed. A fresh scratch copy of actual main sources and the
+production native entry passed the SDK TypeScript check using the
+previously installed SDK dependencies. No new main package built,
+installed or launched; no new native-module runtime evidence.
+LIVE_CONNECTIONS_ENABLED remains false. This closes only a
+JS ownership integration gap, not the native production file
+transport, cleanup verification on retail, or renderer gate.
+
+Next main-app work: integrate a reviewed production scoped-file module
+and its lifecycle without exposing login. Existing album cover and
+photo gallery effects still use client.preview(), and people use
+personThumbnail() (base64 legacy image methods). A scoped metadata
+client deliberately rejects thumbnail requests; merely replacing
+the connection factory would therefore break these paths. Asset
+covers and photo cards must use scoped leases with invalidation/
+release; person portraits require a separate reviewed bounded native
+route or a text-only fallback. Do not silently fall back to the
+legacy image transport. Screen transitions within a gallery scope
+must also retire old page ownership, not rely on a same-scope no-op.
+Retain existing metadata/cursor validation and demo independence.

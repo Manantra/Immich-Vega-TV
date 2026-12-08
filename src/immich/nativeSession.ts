@@ -10,7 +10,7 @@ export type SessionModule = {
   closeSession(session:string):boolean;
 };
 export function createNativeSession(server:string,key:string,module:SessionModule):{
-  transport:ImmichTransport; client:ImmichClient; close:()=>void;
+  transport:ImmichTransport; client:ImmichClient; close:()=>boolean;
 }{
   const api=normalizeServer(server);
   const base=readUrl(api);
@@ -30,11 +30,16 @@ export function createNativeSession(server:string,key:string,module:SessionModul
   // The actual key is passed only at native session creation. The existing
   // client header contract uses an internal placeholder, never sent on the wire.
   const client=new ImmichClient(server,'native-session',transport);
+  let closeResult:boolean|null=null;
   return {transport,client,close:()=>{
+    if(closeResult!==null)return closeResult;
+    // Fail closed on reentrant calls while native cleanup is still in progress.
+    closeResult=false;
     const current=token;
     token='';
     transport.closeQueue();
     // Even if the native bridge is shutting down, never reuse the local token.
-    if(current) {try {module.closeSession(current);} catch {}}
+    if(current) {try {closeResult=module.closeSession(current)===true;} catch {}}
+    return closeResult;
   }};
 }

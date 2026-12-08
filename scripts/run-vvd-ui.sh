@@ -100,6 +100,10 @@ echo "Verified simulated Vega TV: $serial"
 if [[ "${1:-}" == "--preflight-only" && $# == 1 ]]; then exit 0; fi
 if [[ $# != 0 ]]; then echo "Usage: run-vvd-ui.sh [--preflight-only]" >&2; exit 1; fi
 if [[ "$candidate" == 1 ]]; then
+  # Stop before installing dependencies if the global test flag is absent.
+  vega exec vda -s "$serial" shell "test -e /tmp/automation-toolkit.enable" || {
+    echo "Automation toolkit must already be enabled for this candidate." >&2; exit 1;
+  }
   # Exclusive local evidence directory and unused Appium port. Never use an
   # already-running server. Candidate screenshots must stay in the local tree.
   export IMMICH_UI_SCREENSHOTS="$root/.vega-local/minimal-ui-$(date -u +%Y%m%dT%H%M%SZ)-$$"

@@ -58,6 +58,7 @@ jobs:
       - run: python3 tests/test_vvd_memory_monitor.py
       - run: python3 tests/test_offline_navigation_profile.py
       - run: python3 tests/test_compare_video_memory.py
+      - run: python3 tests/test_compare_video_frames.py
       - run: bash tests/prepare-vega.test.sh
       - run: bash tests/smoke-vvd.test.sh
       - run: bash tests/runtime-check.test.sh

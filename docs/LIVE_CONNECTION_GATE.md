@@ -2106,3 +2106,66 @@ video or renderer-cache evidence. Manual checkpoint smoke only, not
 an Appium suite pass, full advanced preferences/paging test, media
 release proof or retail certification. Candidate left installed at
 welcome. Host pressure level 1, reserve 44% at final capture.
+
+### Paused-seek pixel evidence and test follow-up
+
+Reanalyzed the six saved synthetic-video PNGs from the previous
+manual run. Each has geometry 2050 x 1060. The manually reviewed
+video-only interior crop (x=450, y=250, width=800, height=430)
+was decoded as RGB24 by FFmpeg with single-thread settings.
+The new compare_video_frames.py compares actual byte equality,
+records source PNG and crop SHA-256 digests, rejects mismatched
+geometry, invalid bounds and invalid inputs. Three tests with
+generated PNGs passed; no new dependencies beyond existing FFmpeg.
+
+| Captured checkpoint | Crop SHA-256 |
+| --- | --- |
+| Ready | 893f0a9181b2b60993184f77106cfe4b2ea687f615a559b35379ea81ea3d7a74 |
+| Playing | 419dd7d4e1aa8f8320d723596339c139d41e462d2ea269bb23208a7944740710 |
+| Paused, paused later, seek ahead, seek back | 9c7e4b7e33cc795b052f29d4b934bebbb6dfa76885fcf4903dc945a6de8175f7 |
+
+The four paused crops are byte-identical; ready/playing are not.
+Forward-seek and backward-seek PNGs as a whole differ from paused
+PNG, consistent with visible clock/focus changes. Paused and
+paused-later full PNGs are identical. This is measured evidence
+from existing captures, not a second runtime reproduction.
+No frame timestamp extraction or proof of behavior between captures.
+The exact bundled fixture hash is
+9d3a106125e5c093c89b9e91ec04eb1e3a340e77c83caf78894e09bae777004d;
+ffprobe reports H.264, 320x180, 24 fps, 480 frames, 20 seconds.
+Full local evidence JSON at
+.vega-local/scoped-minimal-net-seek-followup/paused-frame-comparison.json.
+
+The existing video scenario now explicitly labels seek checks as
+displayed native-clock evidence, saves the paused and resumed
+checkpoints for separate visual inspection, and checks resumed
+clock position against the observed forward target. A changed
+clock is not decoded-frame acceptance. No player implementation
+change, automatic play/pause workaround or support message.
+The full minimal-network runner also now checks the existing
+automation-toolkit flag before provisioning dependencies, with
+stub regression coverage.
+
+At follow-up the exact app PID 592892, instance 972 was still
+VISIBLE. Host pressure initially 2, then 1. Both attempts to
+capture verified Mac window 24012 failed with "could not create
+image from window", including after activating only the existing
+emulator application on the unlocked console. No remote keys
+injected, no new build or restart. Amazon VDA documentation says
+gwsi-tool-screenshooter is unsupported by VVD:
+https://www.developer.amazon.com/docs/vega/latest/vda-tools
+The public currentTime API documents a seek operation, not
+evidence that our paused target frame is presented:
+https://developer.amazon.com/docs/vega-api/2.0/classes.HTMLMediaElement.amazon-devices_react-native-w3cmedia
+
+Next manual verification: capture ready frame, play and pause
+around 2–4s; seek +10 while paused; capture after settling,
+resume immediately and capture both UI position and embedded
+timecode around 12–17s; verify EOS, reopen at zero and repeat
+reverse direction independently. Keep exact process and synthetic
+fixture. Record if clock and embedded timecode disagree. Do not
+admit private video or claim a platform defect without reproducible
+runtime evidence. Extended demo and quality settings remain
+pending on-device because capture is unavailable. Core 262/262,
+frame comparison 3/3, process guard 5/5, and shell preflight/
+hosted orchestration passed. No live gate change.

@@ -22,6 +22,8 @@ case "$*" in
   'exec vda -s emulator-5554 shell vlcm list --app-id com.manantra.immichscopedminimalnet.main')
     printf '%s\n' 'application type pid id state'
     if [[ -n "${TEST_CANDIDATE_STATE:-}" ]]; then printf '%s\n' "$TEST_CANDIDATE_STATE"; fi ;;
+  'exec vda -s emulator-5554 shell test -e /tmp/automation-toolkit.enable')
+    exit 1 ;;
   'device info --device emulator-5556')
     echo '{"simulated":true,"profile":"tv","os":"android","deviceName":"emulator-5556"}' ;;
   *) echo "Unexpected command: $*" >&2; exit 97 ;;
@@ -101,3 +103,10 @@ TEST_DEVICES=$'emulator-5554\tdevice\nemulator-5556\toffline' reject emulator-55
 TEST_INFO='{"simulated":true,"profile":"tv","os":"vega","architecture":"armv7","deviceName":"emulator-5554"}' reject emulator-5554
 reject ""
 echo 'PASS isolated minimal-network candidate preflight and refusal cases'
+
+# A missing toolkit flag must stop before npm/venv/server provisioning.
+if IMMICH_UI_DEVICE_SERIAL=emulator-5554 bash "$root/scripts/run-vvd-ui.sh" > "$scratch/missing-toolkit" 2>&1; then
+  echo 'Missing toolkit accepted' >&2; exit 1
+fi
+grep -Fxq 'Automation toolkit must already be enabled for this candidate.' "$scratch/missing-toolkit"
+echo 'PASS absent toolkit stops before full runner provisioning'

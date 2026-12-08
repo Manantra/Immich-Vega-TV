@@ -292,3 +292,15 @@ Paused video seek changes the UI clock but forward target frame
 was not displayed; decoded-frame seek/resume remains open. No
 automated scenario pass, full preferences/paging/lifecycle or
 retail claim. Prior unexplained process exit remains unresolved.
+
+### R09/R11/R12 paused-seek follow-up
+
+Exact RGB comparison of previous synthetic captures confirms
+identical paused/forward/backward video crops, despite clock changes.
+New bounded local FFmpeg crop verifier and three regression tests;
+video UI scenario separates clock from frame evidence and captures
+resume checkpoint. Early toolkit absence guard tested. Actual
+same-process follow-up blocked by unavailable Mac window capture;
+no remote input or new runtime result. Extended demo and quality
+mode on-device checks remain open, as do video resume/EOS and
+private playback. No player implementation or release gate change.

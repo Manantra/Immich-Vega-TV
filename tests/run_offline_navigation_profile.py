@@ -9,14 +9,14 @@ from pathlib import Path
 import re
 import subprocess
 import select
-import sys
+import stat
 import time
 import threading
 import signal
 
 from vvd_memory_monitor import FIELDS, MemoryMonitor
 
-PACKAGE = "com.manantra.immichofflinenavprofile2"
+PACKAGE = "com.manantra.immichofflinenavprofile3"
 COMPONENT = PACKAGE + ".main"
 SERIAL = "emulator-5554"
 # Each confirmation describes an observed stable UI, not an automated assertion.
@@ -216,6 +216,38 @@ def summarize_run(phases, pid, markers_a, markers_b):
         "limitations": "Raw monitor units, operator-confirmed UI, single process, tiny synthetic images; no cache eviction or erasure proof."
     }
 
+def read_confirmation(path, label):
+    """No blocking terminal input; only a small private regular file is admitted."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return False
+    try:
+        st = os.fstat(fd)
+        expected = (label + "\n").encode("ascii")
+        if (not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid()
+                or st.st_nlink != 1 or stat.S_IMODE(st.st_mode) != 0o600
+                or st.st_size != len(expected)):
+            raise ValueError("Invalid confirmation file")
+        if os.read(fd, len(expected) + 1) != expected:
+            raise ValueError("Wrong phase confirmation")
+        return True
+    finally:
+        os.close(fd)
+
+def confirm_phase(directory, label, timeout=180, health=lambda: None):
+    path = directory / (label + ".ok")
+    if os.path.lexists(path):
+        raise ValueError("Confirmation existed before prompt")
+    print("CONFIRM " + str(path), flush=True)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        health()
+        if read_confirmation(path, label):
+            return
+        time.sleep(.25)
+    raise ValueError("Operator confirmation deadline")
+
 def run(output):
     pid, instance = preflight()
     output = Path(output).resolve()
@@ -227,6 +259,8 @@ def run(output):
     initial = parse_markers(device("shell", "loggingctl log -v " + PACKAGE), pid)
     if initial:
         raise ValueError("Fresh, unused diagnostic process required")
+    confirmations = output / "confirmations"
+    confirmations.mkdir(mode=0o700)
     evidence = []
     markers = {}
     def check():
@@ -246,9 +280,13 @@ def run(output):
             raise ValueError("No matching memory samples")
         for label, instruction, delay in STEPS:
             print(label + ": " + instruction, flush=True)
-            print("Type exact phase label within 90s after verifying the screen (anything else aborts): ", end="", flush=True)
-            if not select.select([sys.stdin], [], [], 90)[0] or sys.stdin.readline().strip() != label:
-                raise ValueError("Operator aborted")
+            def health():
+                stream.snapshot()
+                if monitor.process.poll() is not None:
+                    raise ValueError("Memory monitor exited")
+                if time.monotonic() > run_start + 1800:
+                    raise ValueError("Overall observation deadline")
+            confirm_phase(confirmations, label, health=health)
             check()
             observed = stream.verify(label)
             if label in ("closed-a", "closed-b"):

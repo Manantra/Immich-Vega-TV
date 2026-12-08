@@ -423,3 +423,45 @@ package com.manantra.immichofflinenavprofile2, unchanged native
 0.0.26 module and source workload; do not overwrite or reset existing
 fixture directories. No new runtime or build evidence yet for the
 corrected observer.
+
+## Second profile attempt and bounded operator handshake (2026-12-08)
+
+At 68d859c, reused the exact native 0.0.26 module in a fresh
+com.manantra.immichofflinenavprofile2 ARM64 package (SDK 2.0.15159).
+Whole-consumer typecheck, release build, VPT manifest and ABI checks,
+native library byte identity and audit markers passed.
+Artifact SHA-256 eab776dce2ab249b724eecc09c350762def7835146d1252e5b86fb92fd122eaf,
+2586834 bytes. Exact-device inventory changed only by the new package.
+
+The live stream captured OPEN A; baseline and 12/12 gallery A were
+measured with 15 samples each. Medians in raw monitor units:
+| Phase | TOTAL_Pss | OTHER_Uss | OTHER_Rss | TOTAL_NativeHeap |
+| --- | ---: | ---: | ---: | ---: |
+| baseline | 58517 | 25744 | 139096 | 2694 |
+| gallery-a | 75760 | 40764 | 159256 | 4870 |
+
+The operator confirmed the paused blue preview visually, but the
+remote terminal confirmation was not reliably delivered. The process
+was still waiting after the advertised deadline; select followed
+by buffered readline was not a hard bound on the blocking read.
+Aborted the observer by sending a nonmatching confirmation and
+verified it exited. Partial evidence remains in
+.vega-local/offline-nav-profile-second and profile2-screens; no
+viewer/idle median or full successful measurement claimed.
+After monitor shutdown, exact-instance background/foreground returned
+to B prompt; fresh snapshot yielded AUDITED CLOSE A 13 / CLOSED A.
+This is separate cleanup evidence, not a completed profile.
+B was not opened.
+
+Replace stdin confirmation with a private per-run directory and a
+single exact phase-named .ok file for each announced prompt, written
+atomically by the operator after screen inspection. Check owner,
+mode 0600, regular single-link file, expected small ASCII content,
+no symlink, nonblocking open, and no preexisting confirmation.
+Bound phase wait to 180 seconds and observe stream and monitor health
+during wait; also check a 30-minute overall observation deadline
+during confirmation. No changes to the native/UI workload. Ten
+profile and six monitor tests passed (16/16), including wrong content,
+preexisting files, symlinks, FIFO and timeout. Third attempt uses
+fresh independent package com.manantra.immichofflinenavprofile3;
+no existing app reset/uninstall. Runtime still needs verification.

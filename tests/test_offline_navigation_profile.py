@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-only
 import unittest
 import tempfile
+import os
+import time
 from pathlib import Path
 from run_offline_navigation_profile import (
     COMPONENT, PACKAGE, LABELS, FIELDS, AUDIT, visible_instance, parse_markers,
-    audit_pair, summarize_run, guard, AuditStream, EXPECTED_MARKERS,
+    audit_pair, summarize_run, guard, AuditStream, EXPECTED_MARKERS, read_confirmation, confirm_phase,
 )
 
 def phases():
@@ -55,6 +57,34 @@ class ProfileTest(unittest.TestCase):
                 stream.accept(f"{PACKAGE}[7]: 'IMMICH_OFFLINE_NAV', '{marker}'")
                 with self.assertRaises(ValueError):
                     stream.snapshot()
+
+    def test_confirmation_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/"baseline.ok"
+            self.assertFalse(read_confirmation(p,"baseline"))
+            p.write_text("baseline\n")
+            p.chmod(0o600)
+            self.assertTrue(read_confirmation(p,"baseline"))
+            with self.assertRaises(ValueError):
+                confirm_phase(Path(tmp),"baseline",timeout=0)
+            p.write_text("badlabel\n")
+            with self.assertRaises(ValueError):
+                read_confirmation(p,"baseline")
+            p.unlink()
+            p.symlink_to("missing")
+            with self.assertRaises(OSError):
+                read_confirmation(p,"baseline")
+            p.unlink()
+            os.mkfifo(p,0o600)
+            with self.assertRaises(ValueError):
+                read_confirmation(p,"baseline")
+
+    def test_confirmation_deadline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            before=time.monotonic()
+            with self.assertRaises(ValueError):
+                confirm_phase(Path(tmp),"baseline",timeout=.01)
+            self.assertLess(time.monotonic()-before,1)
 
     def test_bad_audit(self):
         for value in ([], ["AUDITED CLOSE A 0", "CLOSED A"], markers("A")[::-1],

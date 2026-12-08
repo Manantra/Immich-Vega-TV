@@ -26,8 +26,10 @@ class StageTest(unittest.TestCase):
             p=self.fixture(tmp);stage.stage(p);stage.adapter(p)
             deps=p/"scoped-transport"
             expected=set(stage.SHARED)|{"HttpsTransport.h","HttpsTransport.cpp","OpenSSL.cmake","Curl.cmake","Cares.cmake",
-                                      "Session.cpp","Session.h","ScopedTransportCore.h"}
+                                      "Session.cpp","Session.h","ScopedTransportCore.h","ImageDimensions.h"}
             self.assertEqual({f.name for f in deps.iterdir()},expected)
+            for name in ("ScopedTransportCore.h","ImageDimensions.h"):
+                self.assertEqual((deps/name).read_bytes(),(stage.TRANSPORT/"scoped"/name).read_bytes())
             for name in stage.SHARED:
                 self.assertEqual((deps/name).read_bytes(),(stage.CANDIDATE/name).read_bytes())
             for name in ("ImmichScopedTransport.h","ImmichScopedTransport.cpp"):
@@ -57,6 +59,12 @@ class StageTest(unittest.TestCase):
             spec=p/"kepler/turbo-modules/generated/ImmichScopedTransportSpec.h"
             spec.write_text("openSession")
             with self.assertRaises(ValueError):stage.adapter(p)
+            spec.write_text("openSession switchScope startRequest takeRequest releaseImage cancel closeSession")
+            header=p/"scoped-transport/ImageDimensions.h"
+            original=header.read_bytes()
+            header.write_text("modified")
+            with self.assertRaises(ValueError):stage.adapter(p)
+            header.write_bytes(original)
             (p/"scoped-transport/ScopedTransportCore.h").write_text("modified")
             with self.assertRaises(ValueError):stage.adapter(p)
 

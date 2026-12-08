@@ -13,14 +13,15 @@ import threading
 import zlib
 from test_native_https import cert
 
-def png(rgb):
+def png(rgb,width=1,height=1):
     def chunk(kind,data):
         return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data)&0xffffffff)
-    return (b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",1,1,8,2,0,0,0))
-            +chunk(b"IDAT",zlib.compress(b"\0"+bytes(rgb)))+chunk(b"IEND",b""))
+    return (b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",width,height,8,2,0,0,0))
+            +chunk(b"IDAT",zlib.compress((b"\0"+bytes(rgb)*width)*height))+chunk(b"IEND",b""))
 
 def main(executable):
     images={"synthetic-a":png((0,100,255)),"synthetic-b":png((255,100,0))}
+    wide=png((0,100,255),1025,1)
     events=[]
     lock=threading.Lock()
     class Server(ThreadingHTTPServer):
@@ -31,8 +32,8 @@ def main(executable):
             with lock:events.append(("unexpected handler failure",))
             super().handle_error(request,address)
     asset="/api/assets/12345678-1234-4234-8234-000000000002/thumbnail?size="
-    def fixture_asset(suffix):
-        return f"/api/assets/12345678-1234-4234-8234-00000000000{suffix}/thumbnail?size=thumbnail"
+    def fixture_asset(suffix,size="thumbnail"):
+        return f"/api/assets/12345678-1234-4234-8234-00000000000{suffix}/thumbnail?size={size}"
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*_):pass
         def do_GET(self):self.handle_request()
@@ -60,6 +61,17 @@ def main(executable):
                 data,mime=b"x"*(512*1024+1),"image/png"
             elif self.path==fixture_asset(7):
                 status,location=302,origin+asset+"thumbnail"
+            elif self.path==fixture_asset(8):
+                data,mime=b"not a PNG container","image/png"
+            elif self.path in (fixture_asset(9),fixture_asset(9,"preview")):
+                data,mime=wide,"image/png"
+            elif self.path==fixture_asset(8,"preview"):
+                # Header deliberately exceeds the pixel budget without
+                # needing a large decoded fixture. Compressed data is fake.
+                altered=bytearray(images[key])
+                altered[16:24]=struct.pack(">II",4096,2049)
+                altered[29:33]=struct.pack(">I",zlib.crc32(altered[12:29])&0xffffffff)
+                data,mime=bytes(altered),"image/png"
             elif self.path=="/api/people?withHidden=false&size=12&page=1":
                 status,data,mime=403,b"synthetic private metadata error","application/json"
             elif self.path=="/api/people?withHidden=false&size=12&page=2":
@@ -91,7 +103,7 @@ def main(executable):
             mismatch=f"https://127.0.0.1:{servers[1].server_port}"
             sink=f"http://127.0.0.1:{servers[2].server_port}/sink"
             subprocess.run([executable,str(tmp/"private"),origin,mismatch,str(bundle),str(wrong),
-                            *(hashlib.sha256(v).hexdigest() for v in images.values())],check=True,timeout=30)
+                            *(hashlib.sha256(v).hexdigest() for v in images.values()),hashlib.sha256(wide).hexdigest()],check=True,timeout=30)
             expected=[
                 ("GET","/api/server/version","synthetic-a",b""),
                 ("POST","/api/search/metadata","synthetic-a",b"{}"),
@@ -100,16 +112,18 @@ def main(executable):
                 ("GET",asset+"preview","synthetic-a",b""),
                 ("GET",asset+"thumbnail","synthetic-b",b""),
             ]
-            expected.extend(("GET",fixture_asset(3+i%5),"synthetic-a",b"") for i in range(13))
+            expected.extend(("GET",fixture_asset(3+i%7),"synthetic-a",b"") for i in range(14))
             expected.extend([
                 ("GET",asset+"thumbnail","synthetic-a",b""),
                 ("GET","/api/people?withHidden=false&size=12&page=1","synthetic-a",b""),
                 ("GET","/api/people?withHidden=false&size=12&page=2","synthetic-a",b""),
                 ("GET","/api/server/version","synthetic-a",b""),
+                ("GET",fixture_asset(9,"preview"),"synthetic-a",b""),
+                ("GET",fixture_asset(8,"preview"),"synthetic-a",b""),
             ])
             with lock:
                 assert events==[("source",*event,False) for event in expected],events
-            print("PASS independent HTTPS fixture: 23 exact authenticated requests, no cookies, no redirect sink or wrong-host HTTP request")
+            print("PASS independent HTTPS fixture: 26 exact authenticated requests, no cookies, no redirect sink or wrong-host HTTP request")
         finally:
             for server in servers:server.shutdown();server.server_close()
 if __name__=="__main__":main(sys.argv[1])

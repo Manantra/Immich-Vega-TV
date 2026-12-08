@@ -79,7 +79,8 @@ def stage(project):
     (deps/"HttpsTransport.cpp").write_text(multi.candidate((TRANSPORT/"HttpsTransport.cpp").read_text()))
     (deps/"Curl.cmake").write_text(resolver_cmake())
     (deps/"Cares.cmake").write_text(cares_cmake())
-    shutil.copyfile(TRANSPORT/"scoped/ScopedTransportCore.h",deps/"ScopedTransportCore.h")
+    for name in ("ScopedTransportCore.h","ImageDimensions.h"):
+        shutil.copyfile(TRANSPORT/"scoped"/name,deps/name)
     shutil.copyfile(TRANSPORT/"scoped"/(NAME+".ts"),source)
     cmake.write_text(original.rstrip()+'\n\nset(IMMICH_TRANSPORT_TARGET ImmichScopedTransport)\n'
         'include("${CMAKE_CURRENT_SOURCE_DIR}/scoped-transport/Curl.cmake")\n'
@@ -89,8 +90,9 @@ def stage(project):
 def adapter(project):
     project=Path(project)
     deps=project/"scoped-transport"
-    if (deps/"ScopedTransportCore.h").read_bytes()!=(TRANSPORT/"scoped/ScopedTransportCore.h").read_bytes():
-        raise ValueError("Staged candidate mismatch")
+    for name in ("ScopedTransportCore.h","ImageDimensions.h"):
+        if (deps/name).read_bytes()!=(TRANSPORT/"scoped"/name).read_bytes():
+            raise ValueError("Staged candidate mismatch")
     target=project/"kepler/turbo-modules"
     spec=(target/"generated"/(NAME+"Spec.h")).read_text()
     for name in ("openSession","switchScope","startRequest","takeRequest","releaseImage","cancel","closeSession"):

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ScopedTransportCore.h"
+#include "StaticImageFixtures.h"
 #include <cassert>
 #include <chrono>
 #include <iostream>
@@ -73,7 +74,7 @@ int main(){
         }
         if(r.path=="/photos/api/albums")return {t::Error::none,403,"private server error","text/plain"};
         assert(r.path=="/photos/api"+thumbnail||r.path=="/photos/api"+preview);
-        return {t::Error::none,200,r.apiKey=="synthetic-a"?"synthetic-image-a":"synthetic-image-b","image/png"};
+        return {t::Error::none,200,r.apiKey=="synthetic-a"?image_fixture::pngA:image_fixture::pngB,"image/png"};
     };
     {
         s::ScopedTransportCore core(root,performer);
@@ -92,7 +93,7 @@ int main(){
         assert(poll(core,token,"immich-3")=="done:{\"error\":\"none\",\"status\":403,\"mime\":\"\",\"body\":\"\"}");
         assert(core.start(token,"immich-4",thumbnail,"GET","",small)=="none");
         auto firstResult=poll(core,token,"immich-4");auto first=filePath(firstResult);
-        assert(exists(first)&&firstResult.find("synthetic-image-a")==std::string::npos&&firstResult.find("synthetic-a")==std::string::npos);
+        assert(exists(first)&&firstResult.find("image/png")!=std::string::npos&&firstResult.find("synthetic-a")==std::string::npos);
         assert(core.switchScope(token,"viewer")&&!exists(first));
         assert(core.start(token,"immich-5",preview,"GET","",large)=="none");
         auto second=filePath(poll(core,token,"immich-5"));assert(exists(second)&&second!=first);
@@ -112,7 +113,7 @@ int main(){
         assert(exists(third)&&third!=first&&!core.close(token)&&!core.release(token,"immich-1"));
         std::ifstream input(third,std::ios::binary);
         const std::string content((std::istreambuf_iterator<char>(input)),{});
-        assert(content=="synthetic-image-b");input.close();
+        assert(content==image_fixture::pngB);input.close();
         assert(core.release(next,"immich-1")&&!exists(third)&&core.close(next));
     }
     assert(::unlink((root+"/gallery/owner.lock").c_str())==0&&::rmdir((root+"/gallery").c_str())==0);

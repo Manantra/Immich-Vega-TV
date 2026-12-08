@@ -341,3 +341,20 @@ variants. Production code unchanged. No positive public-CA Vega
 runtime test, actual Immich end-to-end scoped transfer, decoded
 pixel limit or retail proof. Both core CI runs at 276925d green;
 corrected hosted quality scenario still in progress at inspection.
+
+### R04/R06 image dimension admission checkpoint
+
+Production scoped source now restricts declared static image
+dimensions before private file ownership: thumbnail 1024 edge/
+1 Mi pixels, preview 4096 edge/8 Mi pixels. Conservative temporary
+policy; animation and unsupported formats rejected, no full codec
+or renderer memory bound. Sanitized parser corpus passed, three
+staging tests and production session test passed. Actual scoped host
+TLS fixture expanded to 26 exact requests and 17 rejected/suppressed
+responses, including format mismatch and dimension limits. Valid
+wide preview accepted and released; same valid PNG rejected as
+thumbnail. Both host transport variants passed. Native device
+rebuild and real Immich format/renderer tests still required.
+Hosted offline UI run 48181082995 passed all seven scenarios,
+including both image quality labels and preview restoration.
+No live-gate, hardware, license or release approval.

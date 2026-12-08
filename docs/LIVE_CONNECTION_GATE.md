@@ -2275,3 +2275,80 @@ behavior. No production source, DNS, Docker or device changes.
 Both core runs 48181093832 and 48181083301 at 276925d passed.
 Corrected hosted UI run 48181082995 was still in progress at
 inspection; do not claim the new quality route passed yet.
+
+### Production scoped static-image dimension admission
+
+Added ImageDimensions.h and a production-only performer wrapper in
+ScopedTransportCore, before the shared owner can write or publish
+any successful thumbnail/preview response. Existing transport byte
+limits, account/scope ownership and API response handling remain.
+Malformed/unsupported image containers use the existing response
+error; excessive declared dimensions use the existing limit error.
+Neither supplies a private image path. No new bridge interface,
+dependency, decoder or diagnostic root is introduced.
+
+| Route | Maximum declared edge | Maximum declared pixels |
+| --- | ---: | ---: |
+| thumbnail (gallery or viewer) | 1024 | 1048576 |
+| preview (viewer) | 4096 | 8388608 |
+
+These are conservative development policy choices, not measured
+retail memory budgets or Immich-server configuration limits.
+At four bytes per pixel the maximum single decoded RGBA surface
+would nominally be 4 MiB or 32 MiB respectively. Actual allocation,
+stride, color conversion, temporary buffers, GPU resources and
+cached/duplicate surfaces are not bounded by that calculation.
+Existing compressed-byte, gallery-count and lease limits still apply.
+
+The bounded parser inspects static PNG (up to 8 bits per channel,
+checks chunk boundaries and rejects APNG), 8-bit sequential and
+progressive JPEG (walks scans, rejects deferred height, unsupported
+SOF modes and multiple frames), and static simple/extended WebP
+(checks RIFF sizes, image dimensions against extended canvas,
+rejects animation and unsupported chunks). Malformed MIME/format
+combinations and trailing container bytes are rejected. This is a
+deliberately restricted format subset, not a fully conformant
+codec validator. In particular no full PNG CRC or compressed
+stream validation, complete metadata/ICC/EXIF validation,
+decoder resource/cpu bound, pixel-content verification or decoder
+security guarantee. Some otherwise valid files are intentionally
+unsupported, including 16-bit PNG and animated images. Verify
+real Immich thumbnail/preview variants and user-facing failures
+before accepting this policy for release. No change to old
+diagnostic shared owners. Existing staging and adapter revalidation
+now include the exact new header.
+
+Host checks: six synthetic real static image fixtures (two PNG,
+baseline/progressive JPEG, lossy/lossless WebP), encoded locally
+using Python/cjpeg/cwebp and checked with host decoders for JPEG/WebP.
+All 1403 proper truncations and 4209 deterministic single-byte
+mutations of these fixture bytes, plus explicit limits, animation,
+duplicate-frame/container, MIME and size cases passed with
+AddressSanitizer and UndefinedBehaviorSanitizer, configured to
+fail on sanitizer errors. Header-only dimension mutation fixtures
+are not claimed decodable. This finite corpus is not exhaustive
+fuzzing. Three staging tests and production host route/session
+test passed with actual synthetic PNG bytes replacing prior fake
+PNG strings. Added sanitizer suite to native HTTPS CI.
+
+Expanded actual scoped TLS fixture to 26 exact HTTP requests,
+17 rejected/suppressed responses. Valid 1025x1 PNG rejected on
+thumbnail route but admitted, byte-hash verified and released on
+preview route. Preview header 4096x2049 rejected on pixel budget
+despite acceptable edge lengths and small compressed body; that
+fixture intentionally has synthetic inconsistent compressed data.
+MIME-matching invalid PNG also rejected. Independent root inspection
+finds no residual image files at rejection checkpoints. Both
+Homebrew and pinned static curl/c-ares host variants passed;
+duplicate host link library warning remains. No public trust bypass,
+real credentials, production Immich server or new VVD test.
+
+Actual hosted UI run 48181082995 at 276925d also completed with
+all seven scenarios successful, including thumbnail/preview labels
+and readiness in the same process, preview restored. This is
+offline x86_64 UI evidence without native libraries, not evidence
+of the new image header policy or native rendering quality.
+Existing ARM64/ARMv7 packages predate this native change and
+must not be represented as containing it. SDK builds and exact
+on-device/native successful positive HTTPS transfer remain open.
+The live login gate remains closed.

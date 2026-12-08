@@ -49,8 +49,8 @@ static std::string filePath(const std::string& result,const std::string& root,co
     assert(actual==digest);
     return path;
 }
-static std::string fixtureAsset(int suffix){
-    return "/assets/12345678-1234-4234-8234-00000000000"+std::to_string(suffix)+"/thumbnail?size=thumbnail";
+static std::string fixtureAsset(int suffix,const std::string& size="thumbnail"){
+    return "/assets/12345678-1234-4234-8234-00000000000"+std::to_string(suffix)+"/thumbnail?size="+size;
 }
 static void noImageFiles(const std::string& root){
     for(const auto& item:std::filesystem::recursive_directory_iterator(root)){
@@ -65,8 +65,8 @@ static bool absent(const std::string& path){
     struct stat st{};return ::lstat(path.c_str(),&st)==-1&&errno==ENOENT;
 }
 int main(int argc,char** argv){
-    if(argc!=8)return 2;
-    const std::string root=argv[1],origin=argv[2],mismatch=argv[3],ca=argv[4],wrong=argv[5],hashA=argv[6],hashB=argv[7];
+    if(argc!=9)return 2;
+    const std::string root=argv[1],origin=argv[2],mismatch=argv[3],ca=argv[4],wrong=argv[5],hashA=argv[6],hashB=argv[7],hashWide=argv[8];
     // This runner may only connect to a loopback fixture.
     for(const auto& url:{origin,mismatch})
         assert(std::regex_match(url,std::regex("^https://127[.]0[.]0[.]1:[0-9]{1,5}$")));
@@ -96,25 +96,31 @@ int main(int argc,char** argv){
     assert(first!=third&&second!=third);
     assert(core.release(next,"immich-1")&&absent(third)&&core.close(next));
     // Actual TLS failures must not produce leases or consume gallery slots.
-    // Thirteen rejected requests exceed the number of simultaneous gallery files.
+    // Fourteen rejected requests exceed the number of simultaneous gallery files.
     next=core.open(origin,"/api","synthetic-a","gallery");
     assert(!next.empty());
     const std::string denied="done:{\"error\":\"none\",\"status\":403,\"mime\":\"\",\"body\":\"\"}";
-    const std::array<std::string,5> outcomes={denied,s::failure("response"),
-        s::failure("response"),s::failure("limit"),s::failure("redirect")};
-    for(int i=0;i<13;++i){
+    const std::array<std::string,7> outcomes={denied,s::failure("response"),
+        s::failure("response"),s::failure("limit"),s::failure("redirect"),s::failure("response"),s::failure("limit")};
+    for(int i=0;i<14;++i){
         const auto id="immich-"+std::to_string(i+1);
-        assert(request(core,next,id,fixtureAsset(3+i%5),512*1024)==outcomes[i%5]);
+        assert(request(core,next,id,fixtureAsset(3+i%7),512*1024)==outcomes[i%7]);
         assert(!core.release(next,id));
         assert(core.take(next,id)=="invalid_request");
         noImageFiles(root);
     }
-    const auto recovered=filePath(request(core,next,"immich-14",asset+"thumbnail",512*1024),root,hashA);
-    assert(core.release(next,"immich-14")&&absent(recovered));
-    assert(request(core,next,"immich-15","/people?withHidden=false&size=12&page=1")==denied);
-    assert(request(core,next,"immich-16","/people?withHidden=false&size=12&page=2")==s::failure("response"));
-    assert(request(core,next,"immich-17","/server/version")==
+    const auto recovered=filePath(request(core,next,"immich-15",asset+"thumbnail",512*1024),root,hashA);
+    assert(core.release(next,"immich-15")&&absent(recovered));
+    assert(request(core,next,"immich-16","/people?withHidden=false&size=12&page=1")==denied);
+    assert(request(core,next,"immich-17","/people?withHidden=false&size=12&page=2")==s::failure("response"));
+    assert(request(core,next,"immich-18","/server/version")==
         "done:{\"error\":\"none\",\"status\":200,\"mime\":\"application/json\",\"body\":\"e30=\"}");
+    assert(core.switchScope(next,"viewer"));
+    auto wide=filePath(request(core,next,"immich-19",fixtureAsset(9,"preview"),6*1024*1024),root,hashWide);
+    assert(core.release(next,"immich-19")&&absent(wide));
+    assert(request(core,next,"immich-20",fixtureAsset(8,"preview"),6*1024*1024)==s::failure("limit"));
+    assert(!core.release(next,"immich-20"));
+    noImageFiles(root);
     assert(core.close(next));
     noImageFiles(root);
     trust=wrong;
@@ -125,5 +131,5 @@ int main(int argc,char** argv){
     next=core.open(mismatch,"/api","synthetic-a","gallery");
     assert(!next.empty());
     assert(request(core,next,"immich-1","/server/version")==s::failure("tls")&&core.close(next));
-    std::cout<<"PASS scoped core real HTTPS metadata, files, account replacement, redirect, trust rejection and recovery after 15 rejected responses\n";
+    std::cout<<"PASS scoped core real HTTPS metadata, files, account replacement, redirect, trust rejection and recovery after 17 rejected responses\n";
 }

@@ -2,6 +2,7 @@
 // Production candidate: no diagnostic identities, fixture routes or CA overrides.
 #pragma once
 #include "ScopedImageSession.h"
+#include "ImageDimensions.h"
 #include <openssl/evp.h>
 #include <regex>
 #include <stdexcept>
@@ -60,7 +61,28 @@ public:
     // Root and performer are compile-time adapter choices, never bridge inputs.
     // Host tests supply a disposable root and synthetic performer.
     ScopedTransportCore(std::string root,candidate::ManagedSession::Perform perform)
-        :root_(std::move(root)),session_(root_,std::move(perform)){}
+        :root_(std::move(root)),session_(root_,[perform=std::move(perform)](
+            const transport::Request& r,const std::atomic_bool& stop){
+            auto response=perform(r,stop);
+            if(stop.load())return transport::Response{transport::Error::cancelled,0,{}};
+            constexpr std::string_view thumb="/thumbnail?size=thumbnail",preview="/thumbnail?size=preview";
+            const std::string_view path=r.path;
+            const auto ends=[&](std::string_view suffix){
+                return path.size()>=suffix.size()&&path.substr(path.size()-suffix.size())==suffix;
+            };
+            // Only successful photo routes; HTTP failures and metadata keep
+            // their existing suppression/admission behavior in the owner.
+            if(response.error==transport::Error::none&&response.status>=200&&response.status<300&&
+               response.status!=204&&response.status!=205&&(ends(thumb)||ends(preview))){
+                if(response.body.size()>r.maxBytes)return transport::Response{transport::Error::limit,0,{}};
+                const auto admission=admitImage(response.mime,response.body,ends(preview));
+                if(admission==ImageAdmission::limit)return transport::Response{transport::Error::limit,0,{}};
+                // Owner maps this to its existing invalid-response envelope;
+                // do not hand any rejected bytes to a private file owner.
+                if(admission==ImageAdmission::invalid)return transport::Response{transport::Error::none,response.status,{}};
+            }
+            return response;
+        }){}
     std::string open(std::string origin,std::string prefix,std::string key,std::string_view scope){
         struct Wipe {std::string& value;~Wipe(){if(!value.empty())OPENSSL_cleanse(value.data(),value.size());}} wipe{key};
         const auto selected=scopeFor(scope);

@@ -426,3 +426,13 @@ the draft source archive as complete, accept terms, relicense, add a
 linking exception or assume that a photo-only scope eliminates SDK
 linkage. Obtain the actual final link inventory and rights determination.
 Questions prepared only; no external message submitted.
+
+## Actual scoped candidate link review (2026-12-08)
+
+The previous c-ares candidate note predates the new 0.0.1 build.
+The actual scoped module now explicitly links libcares.a along with
+curl, OpenSSL and the three SDK static archives. See
+RELEASE_DEPENDENCIES.md for exact ARM64 linkage and bundled/system
+dependency evidence. Existing c-ares source/notice draft is relevant
+but must be integrated into the final corresponding-source process.
+The three SDK static inputs remain unresolved; no legal clearance.

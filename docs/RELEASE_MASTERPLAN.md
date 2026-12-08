@@ -215,3 +215,18 @@ no external service, Docker, DNS or certificate change made.
   Final legal/publisher review and actual device verification open.
 - 262 core tests, SDK source typecheck and four identity tests passed.
   No new package built/installed due to elevated host memory pressure.
+
+### R13/R15 dependency and storefront preparation
+
+R13: native inventory now supports explicit scoped-module and architecture
+selection, preserving legacy defaults. Six inventory tests passed.
+Actual existing ARM64 candidate inventory recorded (9 explicit link
+inputs, 8 bundled packages, 5 system dependency records). Three
+upstream archive hashes, public CA and exact package verified. Official
+indexed advisory review preliminary; stale/unavailable full pages,
+JS/SDK vulnerabilities, rights and retail build still open.
+R15: conditional DE/EN photo-first listing draft, original artwork and
+native screenshot plan in STORE_LISTING_DRAFT.md. Naming/rights,
+actual supported devices, final public URLs, real live functionality,
+assets, legal declarations and console remain open. No external
+submission or new build. Host memory pressure level 2.

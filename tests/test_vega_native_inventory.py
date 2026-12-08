@@ -52,6 +52,21 @@ class NativeInventoryTest(unittest.TestCase):
             self.assertEqual(len(entry["module_sha256"]), 64)
         self.assertNotIn(str(self.root), json.dumps(result))
 
+    def test_exact_scoped_module_single_architecture(self):
+        folder = self.project / "build/private/vodka/aarch64-release/root_fixture"
+        n = folder / "build.ninja"
+        n.write_text(n.read_text().replace("libImmichTransport.so", "libImmichScopedTransport.so"))
+        b = self.project / "build/aarch64-release/lib/libImmichTransport.so"
+        b.rename(b.with_name("libImmichScopedTransport.so"))
+        result = module.inventory(self.project,self.readelf,"ImmichScopedTransport",["aarch64"])
+        self.assertEqual(result["module"],"ImmichScopedTransport")
+        self.assertEqual(set(result["architectures"]),{"aarch64"})
+        for arches in ([],["aarch64","aarch64"],["invalid"],["armv7"]):
+            with self.assertRaises(ValueError):
+                module.inventory(self.project,self.readelf,"ImmichScopedTransport",arches)
+        with self.assertRaises(ValueError):
+            module.inventory(self.project,self.readelf,"../fixture",["aarch64"])
+
     def test_missing_and_duplicate_elf_dependencies_rejected(self):
         for output in ("", "(NEEDED) [libc.so.6]\n(NEEDED) [libc.so.6]"):
             with self.assertRaises(ValueError):

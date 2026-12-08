@@ -15,3 +15,9 @@ export function demoVideoSource(demoSession: boolean, videoId: string, demoId: s
   // Do not hand a private URL or credentials to an unverified native player.
   return demoSession && videoId === demoId ? DEMO_VIDEO_URI : null;
 }
+
+// The private playback gate is closed. Even metadata browsing stays demo-only
+// until the shipped product scope and native playback are approved.
+export function mayBrowseVideos(demoSession:boolean):boolean {
+  return demoSession===true;
+}

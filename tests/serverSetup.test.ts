@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {checkServer, setupExamples, validSetupKey, mayConnect, SETUP_READ_PERMISSIONS} from '../src/ui/serverSetup.ts';
+import {checkServer, setupExamples, validSetupKey, mayConnect, mayEditSetup, SETUP_READ_PERMISSIONS} from '../src/ui/serverSetup.ts';
 import {normalizeServer} from '../src/immich/client.ts';
 
 test('local address check agrees with the existing API normalizer on admitted syntax',()=>{
@@ -46,4 +46,12 @@ test('connection admission remains fail closed and requires valid inputs and for
 
 test('setup guidance lists exactly the four reviewed read permissions',()=>{
   assert.deepEqual([...SETUP_READ_PERMISSIONS],['album.read','asset.read','asset.view','person.read']);
+});
+
+test('discarded setup callbacks and inactive input cannot restore a session draft',()=>{
+  assert.equal(mayEditSetup(true,true,false,5,5),true);
+  assert.equal(mayEditSetup(true,true,false,4,5),false);
+  assert.equal(mayEditSetup(false,true,false,5,5),false);
+  assert.equal(mayEditSetup(true,false,false,5,5),false);
+  assert.equal(mayEditSetup(true,true,true,5,5),false);
 });

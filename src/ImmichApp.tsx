@@ -16,7 +16,7 @@ import {demoFetch, DEMO_VIDEO_ID} from './immich/demo';
 import {modernExtendedDemoFetch, extendedAlbumName} from './immich/extendedDemo';
 import VideoScreen from './ui/VideoScreen';
 import PhotoViewer from './ui/PhotoViewer';
-import {demoVideoSource} from './ui/video';
+import {demoVideoSource, mayBrowseVideos} from './ui/video';
 import {galleryPage, pageRange, stepPhoto, SLIDE_SECONDS, mergePhotoPage} from './ui/gallery';
 import {adjacentLoadedPage, libraryFocusTarget, loadedPagePosition, preferredCardIndex} from './ui/browseFocus';
 import type {LibraryFocus} from './ui/browseFocus';
@@ -26,7 +26,7 @@ import {tvColors as colors, tvLayout} from './ui/tvTheme';
 import WelcomeArtwork from './ui/WelcomeArtwork';
 import {viewerPresentation} from './ui/viewerPresentation';
 import {shuffledSlides, nextSlide} from './ui/slideshow';
-import {checkServer, validSetupKey, mayConnect, setupExamples, SERVER_INPUT_LIMIT, KEY_INPUT_LIMIT, SETUP_READ_PERMISSIONS} from './ui/serverSetup';
+import {checkServer, validSetupKey, mayConnect, mayEditSetup, setupExamples, SERVER_INPUT_LIMIT, KEY_INPUT_LIMIT, SETUP_READ_PERMISSIONS} from './ui/serverSetup';
 import type {SetupExample} from './ui/serverSetup';
 
 // Release gate: keep disabled until actual Immich and lifecycle tests pass.
@@ -126,6 +126,13 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   };
   const [server, setServer] = useState('');
   const [key, setKey] = useState('');
+  const setupEpoch=useRef(0);
+  const setupEditEpoch=setupEpoch.current;
+  const clearSetupDraft=(keepServer=false)=>{
+    setupEpoch.current++;
+    setKey('');
+    if(!keepServer)setServer('');
+  };
   const [setupStep, setSetupStep] = useState<1|2>(1);
   const [setupExample, setSetupExample] = useState<SetupExample>('secure');
   const [screen, setScreen] = useState<Screen>('setup');
@@ -291,7 +298,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     generation.current++; session.current = null;
     const clean = connections.clear();
     setCovers({}); setThumbs({});
-    setKey(''); setAlbums([]); setPhotos([]); setSelected(null); setNextPage(null); setAlbumPage(0);
+    clearSetupDraft(); setSetupStep(1); setSetupExample('secure'); setAlbums([]); setPhotos([]); setSelected(null); setNextPage(null); setAlbumPage(0);
     setLibraryFocus('open-timeline'); setPersonFocus(null);
     setPeople([]); setPeoplePage(1); setPeopleNext(null); setPortraits({});
     setVideos([]); setVideoPage(1); setVideoNext(null); setVideoBlocked(false);
@@ -306,9 +313,10 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       else setScreen(settingsFrom);
     }
     else if (screen === 'server-setup') {
-      if (!connections.clear()) setError('cleanup'); setKey('');
+      if (!connections.clear()) setError('cleanup');
+      clearSetupDraft(setupStep===2);
       if (setupStep === 2) setSetupStep(1);
-      else {setServer(''); setSetupExample('secure'); setScreen('setup');}
+      else {setSetupExample('secure'); setScreen('setup');}
     }
     else if (screen === 'video') {setScreen('videos');}
     else if (screen === 'videos') {setVideos([]); setVideoPage(1); setVideoNext(null); setVideoBlocked(false); setScreen('albums');}
@@ -320,7 +328,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       setPhotos([]); setSelected(null); setNextPage(null); setPage(0); setScreen(selected?.kind === 'person' ? 'people' : 'albums');
     } else if (screen === 'people') {setPeople([]); setPeopleNext(null); setPeoplePage(1); setPersonFocus(null); setScreen('albums');}
     else if (screen === 'albums') disconnect();
-    else {if (!connections.clear()) setError('cleanup'); setKey(''); return false;}
+    else {if (!connections.clear()) setError('cleanup'); clearSetupDraft(); return false;}
     return true;
   };
   useEffect(() => {
@@ -337,7 +345,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       if (!foreground.current) {
         setResetPending(false);
         pendingFullscreen.current = false;
-        setFullscreen(previous => viewerPresentation(previous, 'background')); setPlaying(false); setKey('');
+        setFullscreen(previous => viewerPresentation(previous, 'background')); setPlaying(false); clearSetupDraft(); setSetupStep(1);
         if (connections.hasLiveConnection) disconnectRef.current();
       }
     };
@@ -348,40 +356,46 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   }, [connections]);
   useEffect(() => () => {
     generation.current++;
+    setupEpoch.current++;
+    foreground.current=false;
     session.current = null;
     connections.clear();
   }, [connections]);
 
-  const connect = (demo = false, extendedDemo = false) => run(async active => {
-    if (!demo) {
-      if (!liveEnabled || !openNative || !foreground.current) throw new ImmichError('unsupported');
-      if (checkServer(server).kind !== 'ready' || !validSetupKey(key)) throw new ImmichError('config');
-    }
-    if (!connections.clear()) {setKey(''); setError('cleanup'); return;}
-    setKey('');
-    const scoped=demo?null:openNative!(server,key);
-    const images:ScreenImageOwner|null=scoped?createScreenImageOwner(scoped,()=>{
-      if(session.current?.images===images)disconnectRef.current();
-    }):null;
-    const connection=scoped??{client:new ImmichClient('https://demo.invalid','demo-only',extendedDemo?modernExtendedDemoFetch:demoFetch),close:()=>{}};
-    const handle: ConnectionHandle = {demo, close: images?images.close:connection.close};
-    if (!connections.replace(handle)) {setError('cleanup'); return;}
-    let established = false;
-    try {
-      const major = await (demo ? connection.client.version() : connection.client.versionForLiveConnection());
-      if (!active() || !connections.owns(handle)) return;
-      const items = await connection.client.albums();
-      if (!active() || !connections.owns(handle)) return;
-      session.current = {client: connection.client, major, demo, extendedDemo: demo && extendedDemo, images};
-      setAlbums(items); setAlbumPage(0); setLibraryFocus('open-timeline'); setPersonFocus(null); setScreen('albums');
-      established = true;
-    } finally {
-      if (!established && !connections.clearIfOwned(handle) && active()) setError('cleanup');
-    }
-  });
+  const mayEditDraft=()=>mayEditSetup(liveEnabled,foreground.current,busy,setupEditEpoch,setupEpoch.current);
+  const connect = (demo = false, extendedDemo = false) => {
+    if(!demo&&!mayEditDraft())return;
+    return run(async active => {
+      if (!demo) {
+        if (!liveEnabled || !openNative || !foreground.current) throw new ImmichError('unsupported');
+        if (checkServer(server).kind !== 'ready' || !validSetupKey(key)) throw new ImmichError('config');
+      }
+      if (!connections.clear()) {clearSetupDraft(); setError('cleanup'); return;}
+      clearSetupDraft(); setSetupStep(1);
+      const scoped=demo?null:openNative!(server,key);
+      const images:ScreenImageOwner|null=scoped?createScreenImageOwner(scoped,()=>{
+        if(session.current?.images===images)disconnectRef.current();
+      }):null;
+      const connection=scoped??{client:new ImmichClient('https://demo.invalid','demo-only',extendedDemo?modernExtendedDemoFetch:demoFetch),close:()=>{}};
+      const handle: ConnectionHandle = {demo, close: images?images.close:connection.close};
+      if (!connections.replace(handle)) {setError('cleanup'); return;}
+      let established = false;
+      try {
+        const major = await (demo ? connection.client.version() : connection.client.versionForLiveConnection());
+        if (!active() || !connections.owns(handle)) return;
+        const items = await connection.client.albums();
+        if (!active() || !connections.owns(handle)) return;
+        session.current = {client: connection.client, major, demo, extendedDemo: demo && extendedDemo, images};
+        setAlbums(items); setAlbumPage(0); setLibraryFocus('open-timeline'); setPersonFocus(null); setScreen('albums');
+        established = true;
+      } finally {
+        if (!established && !connections.clearIfOwned(handle) && active()) setError('cleanup');
+      }
+    });
+  };
   const openVideos = (page:SearchPage = 1) => run(async active => {
     const s = session.current;
-    if (!s) return;
+    if (!s||!mayBrowseVideos(s.demo)) return;
     const result = await s.client.libraryVideos(page);
     if (!active()) return;
     setVideos(result.videos.slice(0,12)); setVideoPage(page); setVideoNext(result.nextPage); setVideoBlocked(false); setLibraryFocus('open-videos'); setScreen('videos');
@@ -496,7 +510,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       </View>
       <View style={styles.controls}>
         {screen !== 'settings' && screen !== 'preview' && screen !== 'video' && <Action testID="open-settings" label={copy.settings} disabled={busy || !preferencesReady}
-          onPress={() => {setResetPending(false); setSettingsFrom(screen); setScreen('settings');}}/>}
+          onPress={() => {setResetPending(false); if(screen==='server-setup'){clearSetupDraft();setSetupStep(1);} setSettingsFrom(screen); setScreen('settings');}}/>}
         {screen !== 'setup' && screen !== 'video' && <Action testID={screen === 'albums' ? 'disconnect' : 'back'} label={screen === 'albums' ? copy.disconnect : copy.back}
           first={(screen === 'photos' && !photos.length) || (screen === 'people' && !people.length) || (screen === 'videos' && !videos.length)} onPress={back}/>}
       </View>
@@ -570,7 +584,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
           </View>
           <View style={styles.welcomeActions}>
             <Action testID="open-server-setup" label={copy.setupOpen} onPress={() => {
-              setServer(''); setKey(''); setSetupStep(1); setSetupExample('secure'); setError(null); setScreen('server-setup');
+              clearSetupDraft(); setSetupStep(1); setSetupExample('secure'); setError(null); setScreen('server-setup');
             }} disabled={busy}/>
           </View>
           {!liveEnabled && <Text testID="login-disabled-note" style={styles.muted}>{copy.disabled}</Text>}
@@ -586,10 +600,10 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       <View style={styles.setupCard}>
         {setupStep === 1 ? <>
           <Text style={styles.body}>{copy.setupAddressHelp}</Text>
-          {liveEnabled ? <TextInput testID="setup-server-input" accessibilityLabel={copy.server}
+          {liveEnabled ? <TextInput key={"server-"+setupEditEpoch} testID="setup-server-input" accessibilityLabel={copy.server}
             autoCapitalize="none" autoCorrect={false} keyboardType="url" maxLength={SERVER_INPUT_LIMIT}
             placeholder="https://photos.example.com" placeholderTextColor={colors.muted}
-            value={server} onChangeText={value => {setServer(value); setError(null);}} editable={!busy} style={styles.input}/>
+            value={server} onChangeText={value => {if(mayEditDraft()){setServer(value); setError(null);}}} editable={!busy&&isForeground} style={styles.input}/>
             : <>
               <Text style={styles.muted}>{copy.setupChooseExample}</Text>
               <View style={styles.controls}>
@@ -604,7 +618,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
           {setupCheck.kind==='ready' && <Text testID="setup-api-root" style={styles.muted}>{copy.setupApiRoot}: {setupCheck.api}</Text>}
           <Text style={styles.muted}>{copy.setupNotVerified}</Text>
           <View style={styles.controls}>
-            <Action testID="setup-next" variant="primary" label={copy.setupNext} disabled={busy || setupCheck.kind!=='ready'} onPress={() => {setSetupStep(2); setError(null);}}/>
+            <Action testID="setup-next" variant="primary" label={copy.setupNext} disabled={busy || setupCheck.kind!=='ready'} onPress={() => {if(liveEnabled&&!mayEditDraft())return; clearSetupDraft(true); setSetupStep(2); setError(null);}}/>
             <Action testID="setup-cancel" label={copy.back} onPress={back}/>
           </View>
         </> : <>
@@ -616,15 +630,15 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
           </View>
           <Text style={styles.muted}>{copy.setupKeyPrivacy}</Text>
           {liveEnabled ? <>
-            <TextInput testID="setup-key-input" accessibilityLabel={copy.key} autoCapitalize="none" autoCorrect={false}
-              secureTextEntry maxLength={KEY_INPUT_LIMIT} placeholder={copy.key} placeholderTextColor={colors.muted}
-              value={key} onChangeText={value => {setKey(value); setError(null);}} editable={!busy} style={styles.input}/>
+            <TextInput key={"key-"+setupEditEpoch} testID="setup-key-input" accessibilityLabel={copy.key} autoCapitalize="none" autoCorrect={false}
+              secureTextEntry autoComplete="off" textContentType="none" maxLength={KEY_INPUT_LIMIT} placeholder={copy.key} placeholderTextColor={colors.muted}
+              value={key} onChangeText={value => {if(mayEditDraft()){setKey(value); setError(null);}}} editable={!busy&&isForeground} style={styles.input}/>
             {!!key && !validSetupKey(key) && <Text testID="setup-key-invalid" style={styles.error}>{copy.setupInvalidKey}</Text>}
             <Action testID="setup-connect" variant="primary" label={copy.connect} disabled={!mayConnect(liveEnabled,isForeground,busy,server,key)} onPress={() => connect()}/>
           </> : <>
             <Text testID="setup-login-locked" style={styles.statusLabel}>{copy.setupLocked}</Text>
             <Text style={styles.muted}>{copy.setupLockedHelp}</Text>
-            <Action testID="setup-demo" variant="primary" label={copy.demo} first onPress={() => {setServer(''); setKey(''); connect(true);}} disabled={busy}/>
+            <Action testID="setup-demo" variant="primary" label={copy.demo} first onPress={() => {clearSetupDraft(); connect(true);}} disabled={busy}/>
           </>}
           <View style={styles.controls}>
             <Action testID="setup-previous" label={copy.setupPrevious} onPress={back}/>
@@ -638,7 +652,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
         <Action testID="open-timeline" variant="category" width={layout.tileWidth} detail={copy.timelineDetail} label={copy.timeline} first={libraryTarget === "open-timeline"} onPress={() => openGallery({kind: 'timeline'})} disabled={busy}/>
         <Action testID="open-favorites" variant="category" width={layout.tileWidth} detail={copy.favoritesDetail} label={copy.favorites} first={libraryTarget === "open-favorites"} onPress={() => openGallery({kind: 'favorites'})} disabled={busy}/>
         <Action testID="open-people" variant="category" width={layout.tileWidth} detail={copy.peopleDetail} label={copy.people} first={libraryTarget === "open-people"} onPress={() => openPeople()} disabled={busy}/>
-        <Action testID="open-videos" variant="category" width={layout.tileWidth} detail={copy.videosDetail} label={copy.videos} first={libraryTarget === "open-videos"} onPress={() => openVideos()} disabled={busy}/>
+        {mayBrowseVideos(session.current?.demo===true)&&<Action testID="open-videos" variant="category" width={layout.tileWidth} detail={copy.videosDetail} label={copy.videos} first={libraryTarget === "open-videos"} onPress={() => openVideos()} disabled={busy}/>}
       </View>
       <View style={styles.sectionBar}>
         <View style={styles.controls}>

@@ -199,3 +199,19 @@ Vega endpoint and actual main-UI live integration. R08 real Immich
 server on exact native app, R04 renderer, R02 retail hardware and
 R03 rights still open. Need approved synthetic HTTPS test endpoint;
 no external service, Docker, DNS or certificate change made.
+
+### R06/R07/R09/R14 preparation checkpoint
+
+- R06: offline pinned-public-CA certificate preflight implemented and
+  four tests passed; actual controlled public-trust identity and
+  reachable endpoint still missing. No DNS/service/issuance changes.
+- R07: session draft clearing, stale input rejection, foreground
+  admission and requested no-autocomplete added; no persistent
+  credential storage. Target input/privacy behavior remains open.
+- R09: private video listing also gated off in future live UI; local
+  demo remains. Photo-first working scope, not final product decision.
+- R14: data-flow and retention draft updated for scoped photos,
+  metadata, credentials, preferences and OS/media boundaries.
+  Final legal/publisher review and actual device verification open.
+- 262 core tests, SDK source typecheck and four identity tests passed.
+  No new package built/installed due to elevated host memory pressure.

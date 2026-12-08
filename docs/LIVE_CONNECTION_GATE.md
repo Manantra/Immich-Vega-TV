@@ -1830,3 +1830,60 @@ proxy and private LAN controls. Do not send dummy API keys to
 unrelated public sites, reuse personal Immich data, change DNS,
 issue certificates or expose services without specific approval.
 Docker remains stopped. No live gate change.
+
+## R07 setup lifetime and private video admission (2026-12-08)
+
+Main UI now clears both server/key draft when a connection attempt
+consumes them, on disconnect, non-active lifecycle and setup exit to
+settings. Back from step 2 retains only the server for correction,
+clears key, and retires the prior input generation. Advancing to
+step 2 retires prior callbacks. Draft generation checks plus input
+remount keys reject callbacks from retired fields, and foreground/
+busy/gate checks restrict editing and live connect. Unmount invalidates
+generation and foreground. The secure key field requests disabled
+autocomplete and no text-content type; actual platform keyboard
+behavior needs a test on the target device. This is logical input
+lifetime control, not a memory-erasure claim. Private video listing
+is gated demo-only in both navigation and action; local demo playback
+remains independent. No change to native playback support or
+public feature promise. 262 core tests and complete scratch SDK
+typecheck passed. No rebuilt package, device input test or live login.
+
+## R06 public-CA identity preflight (2026-12-08)
+
+New scripts/check-public-https-identity.py checks a proposed endpoint
+offline before runtime authorization. Requires canonical nonreserved
+DNS hostname (not IP), exact pinned public CA, certificate-only leaf
+and optional intermediate bundle, bounded regular no-follow input
+files. OpenSSL 3 verifies SSL-server purpose and hostname, chain
+against only the supplied pinned trust bundle (no system CA path/
+store) at present and +24h. No certificate issuance, private key
+read, DNS resolution or network connection. Four tests passed
+including untrusted/incorrect-name/expired synthetic cert rejection,
+pin mismatch and unsafe input file rejection. Added to native HTTPS CI.
+The CLI has no alternate-trust option; only the internal chain
+function is tested with disposable local certs.
+
+After a controlled domain/certificate and fixture are specifically
+authorized, the local command is:
+
+```bash
+python3 scripts/check-public-https-identity.py \
+  --hostname CONTROLLED_DNS_NAME \
+  --ca .vega-local/ImmichScopedCandidateApp/assets/immich-public-ca.pem \
+  --leaf LOCAL_PUBLIC_LEAF_PEM --chain LOCAL_PUBLIC_INTERMEDIATES_PEM
+```
+
+Use the local OpenSSL 3 executable via --openssl if necessary.
+No actual endpoint identity admitted yet. Certificate verification is
+not proof of control of a domain, deployment of that certificate,
+private key possession, routing/reachability, revocation status or
+the fixture being safe. Before runtime: explicit endpoint owner
+approval, isolated synthetic source/sinks, no personal data, verified
+local-only network/routing boundary where practical, bounded lifetime
+and independent exact-request ledger. A DNS-01 issuance for an
+operator-controlled name with private resolution can avoid a public
+HTTP listener, but issuance and DNS changes are not performed or
+authorized here. Prefer an existing dedicated controlled test
+identity if one is available and appropriate. Never copy production
+keys to the app or repository. Keep main login gate closed.

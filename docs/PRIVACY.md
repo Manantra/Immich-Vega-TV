@@ -30,3 +30,38 @@ Amazon und das Betriebssystem können unabhängig davon Daten nach eigenen Richt
 The experimental native video player requests documented Vega media services, including the OS media metrics service. Its actual data flows have not yet been verified. No project-operated telemetry is implemented; do not claim that the operating system or native player never transmits diagnostic data. Review this before publication.
 
 Der experimentelle native Videoplayer benötigt dokumentierte Vega-Mediendienste, einschließlich des systemeigenen Media-Metrics-Dienstes. Dessen tatsächliche Datenflüsse sind noch nicht überprüft. Eigene Telemetrie der App ist nicht implementiert; daraus folgt nicht, dass Betriebssystem oder nativer Player niemals Diagnosedaten übertragen. Vor Veröffentlichung prüfen.
+
+## Scoped photo candidate: data-flow review / Datenflussprüfung (2026-12-08)
+
+Development evidence, not final privacy notice. The login gate is still
+closed and the installed gated candidate predates the latest form hardening.
+
+| Data | Intended live-photo processing and retention |
+| --- | --- |
+| Server address and API key | User input for a session, in React/native memory; direct HTTPS to selected server. No preference write. UI draft cleared on connection attempt, disconnect, non-active lifecycle, leaving setup for settings, and relevant back actions. Old draft callbacks invalidated; secret input requests masking and no autocomplete. No guarantee that keyboard, JS, native or OS copies are physically erased. |
+| Server/version, albums, visible people, asset metadata | Authenticated bounded requests; metadata held in client/UI memory. Some filenames, dates, people names and album relationships are personal data. Not sent to project-operated relay or analytics by this code. UI metadata discarded on disconnect, without a secure-memory-erasure claim. |
+| Thumbnail and preview files | Native app-private candidate root /tmp/immich-image-store-v1; bounded per-region leases, path removal on release/scope/close and recovery on next admission. Host tests and limited direct Vega policy tests support parts of this design; actual successful transfer and cleanup on retail Vega are not established. Decoded renderer/GPU retention remains unresolved. |
+| Preferences | Seven allowlisted display/language/slideshow fields in unencrypted local storage; reset removes the preference record, not an external Immich account or server data. |
+| Video | Private video listing/playback unavailable in future live UI until separately admitted; local synthetic video still uses native media services and diagnostic lifecycle logging. |
+| Network/OS | The selected server, its reverse proxy and network/DNS infrastructure can observe appropriate connection information. Server operator may log requests. Amazon OS, media metrics, keyboard/input and crash-report behavior require target-device review. |
+
+**Deutsch:** Die geplante Foto-Anwendung soll ausschließlich während
+einer Sitzung direkt per HTTPS mit dem ausgewählten Immich-Server
+kommunizieren. Der Schlüssel und die Serveradresse werden nicht in den
+App-Einstellungen gespeichert. Bildvorschauen werden zur Darstellung
+vorübergehend im privaten App-Dateibereich abgelegt. Die App soll diese
+Dateien beim Bereichswechsel und Sitzungsende kontrolliert freigeben.
+Das ist keine Zusicherung einer physischen Löschung aus Arbeitsspeicher,
+GPU, Betriebssystemcaches oder Datenträgern. Metadaten wie Dateinamen,
+Zeitangaben und Personennamen können personenbezogene Daten sein.
+Die App erstellt oder löscht keine Immich-Benutzerkonten auf dem Server.
+Die lokale Einstellungsrücksetzung betrifft nur die gespeicherten
+Anzeige- und Wiedergabepräferenzen. Systemdienste und der Betreiber
+des ausgewählten Servers können Daten eigenständig verarbeiten.
+
+Before publication: inspect actual release build and manifest, verify
+real device input behavior, network and retention, private file recovery,
+OS services, crash/reporting behavior and local reset. Confirm final
+publisher/contact and applicable legal disclosures. Do not treat the
+draft table as a completed legal assessment, verified data-safety
+declaration or promise of no system telemetry.

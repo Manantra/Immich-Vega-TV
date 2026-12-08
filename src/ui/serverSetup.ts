@@ -56,3 +56,10 @@ export function mayConnect(liveEnabled: boolean, foreground: boolean, busy: bool
   // Always fail closed when disabled, even with valid example inputs.
   return liveEnabled && foreground && !busy && checkServer(server).kind === 'ready' && validSetupKey(key);
 }
+
+// A callback from a discarded input field must not restore a cleared draft.
+// This is logical lifetime control, not a guarantee of JS/keyboard memory erasure.
+export function mayEditSetup(liveEnabled:boolean,foreground:boolean,busy:boolean,
+  capturedEpoch:number,currentEpoch:number):boolean {
+  return liveEnabled && foreground && !busy && capturedEpoch===currentEpoch;
+}

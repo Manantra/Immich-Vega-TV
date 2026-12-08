@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {ImmichClient} from '../src/immich/client.ts';
 import {demoFetch,DEMO_VIDEO_ID} from '../src/immich/demo.ts';
-import {demoVideoSource,DEMO_VIDEO_URI,formatTime,seekTarget} from '../src/ui/video.ts';
+import {demoVideoSource,mayBrowseVideos,DEMO_VIDEO_URI,formatTime,seekTarget} from '../src/ui/video.ts';
 test('video search is paginated, visible-only and filters photos',async()=>{
   const client=new ImmichClient('https://example.test','dummy',async(input,init)=>{
     assert.equal(input,'https://example.test/api/search/metadata');
@@ -40,4 +40,9 @@ test('time formatting handles unknown values and long videos',()=>{
   assert.equal(formatTime(NaN),'--:--');
   assert.equal(formatTime(65.8),'01:05');
   assert.equal(formatTime(3661),'1:01:01');
+});
+
+test('private video metadata navigation stays gated while the demo remains accessible',()=>{
+  assert.equal(mayBrowseVideos(false),false);
+  assert.equal(mayBrowseVideos(true),true);
 });

@@ -443,3 +443,103 @@ test('failed native close hides logical viewer and prevents reuse without claimi
   assert.equal(nav.snapshot().kind,'failed');
   assert.equal(f.calls.filter(c=>c==='close failed').length,1);
 });
+
+test('same gallery scope renewal retires all prior page capabilities before admitting a fresh page',async()=>{
+  const f=fixture(),s=f.session(),old=s.source();
+  const first=old.viewerImage(page[0],undefined,'thumbnail');f.file();const lease=await first;
+  const active=assert.rejects(old.viewerImage(page[1],undefined,'thumbnail'),{message:'network'});
+  const queued=assert.rejects(old.viewerImage(page[2],undefined,'thumbnail'),{message:'network'});
+  let notices=0;old.subscribeInvalidation(()=>{notices++;f.calls.push('invalidate');});
+  const renewal=s.refreshScope();
+  assert.throws(()=>s.source(),{message:'network'});
+  assert.equal(await s.refreshScope(),false);
+  await assert.rejects(s.client.version(),{message:'network'});
+  assert.equal(f.calls.filter(c=>c.startsWith('switch ')).length,0);
+  f.file();await Promise.all([active,queued]);assert.equal(await renewal,true);
+  assert.equal(notices,1);assert.equal(f.files.size,0);
+  assert.deepEqual(f.calls.filter(c=>c.startsWith('switch ')),['switch viewer','switch gallery']);
+  assert.equal(lease.release(),'inactive');
+  await assert.rejects(old.viewerImage(page[0],undefined,'thumbnail'),{message:'network'});
+  const fresh=s.source();const pending=fresh.viewerImage(page[0],undefined,'thumbnail');f.file();
+  const next=await pending;assert.notEqual(next.uri,lease.uri);
+  assert.equal(next.release(),'released');assert.equal(s.close(),true);
+});
+test('failed intermediate or final renewal closes session with no source in either scope',async()=>{
+  for(const failureAt of [1,2]){
+    const f=fixture(),s=f.session(),old=s.source();
+    const pending=old.viewerImage(page[0],undefined,'thumbnail');f.file();const lease=await pending;
+    const change=f.module.switchScope;let changes=0,notices=0;
+    f.module.switchScope=(...args)=>++changes===failureAt?false:change(...args);
+    old.subscribeInvalidation(()=>notices++);
+    assert.equal(await s.refreshScope(),false);
+    assert.equal(notices,1);assert.equal(changes,failureAt);
+    assert.throws(()=>s.source(),{message:'network'});
+    assert.equal(lease.release(),'inactive');
+    assert.equal(f.files.size,0);assert.equal(f.calls.filter(c=>c==='close').length,1);
+  }
+});
+test('same-scope viewer renewal keeps metadata identity and invalidates only old image generation',async()=>{
+  const f=fixture('viewer'),s=f.session(),old=s.source();
+  const first=old.viewerImage(page[0]);f.file();const lease=await first;
+  const versionPending=s.client.version();
+  const renewal=s.refreshScope();f.complete(version);
+  assert.equal(await versionPending,2);assert.equal(await renewal,true);
+  assert.deepEqual(f.calls.filter(c=>c.startsWith('switch ')),['switch gallery','switch viewer']);
+  assert.equal(lease.release(),'inactive');
+  const next=s.source().viewerImage(page[0]);f.file();const fresh=await next;
+  assert.notEqual(fresh.uri,lease.uri);assert.equal(fresh.quality,'preview');
+  const again=s.client.version();f.complete(version);assert.equal(await again,2);assert.equal(s.close(),true);
+});
+
+test('screen owner retires cover and gallery generations, then viewer, without changing metadata client',async()=>{
+  const {createScreenImageOwner}=await import('../src/immich/screenImageOwner.ts');
+  const f=fixture(),s=f.session(),owner=createScreenImageOwner(s,()=>assert.fail('failure'));
+  const cover=await owner.select('gallery');if(cover.kind!=='ready')assert.fail('cover');
+  const req=cover.source.viewerImage(page[0],new AbortController().signal,'thumbnail');f.file();
+  const old=await req;
+  const gallery=await owner.select('gallery');if(gallery.kind!=='ready')assert.fail('gallery');
+  assert.equal(f.files.size,0);assert.equal(old.release!(),'inactive');
+  await assert.rejects(cover.source.viewerImage(page[0],new AbortController().signal,'thumbnail'),{message:'network'});
+  const next=gallery.source.viewerImage(page[0],new AbortController().signal,'thumbnail');f.file();
+  const newImage=await next;assert.notEqual(newImage.uri,old.uri);
+  const viewer=await owner.select('viewer');if(viewer.kind!=='ready')assert.fail('viewer');
+  assert.equal(newImage.release!(),'inactive');
+  const view=viewer.source.viewerImage(page[0],new AbortController().signal,'preview');f.file();const image=await view;
+  assert.equal((await owner.select(null)).kind,'empty');assert.equal(image.release!(),'inactive');
+  const versionPending=s.client.version();f.complete(version);assert.equal(await versionPending,2);
+  assert.equal(owner.close(),true);
+});
+test('screen owner coalesces rapid transitions, never publishes an intermediate stale source',async()=>{
+  const {createScreenImageOwner}=await import('../src/immich/screenImageOwner.ts');
+  const f=fixture(),s=f.session(),owner=createScreenImageOwner(s,()=>assert.fail('failure'));
+  const first=await owner.select('gallery');if(first.kind!=='ready')assert.fail('gallery');
+  const pending=assert.rejects(first.source.viewerImage(page[0],new AbortController().signal,'thumbnail'),{message:'network'});
+  const toViewer=owner.select('viewer'),settings=owner.select(null),latest=owner.select('gallery');
+  assert.equal((await settings).kind,'superseded');
+  f.file();await pending;
+  assert.equal((await toViewer).kind,'superseded');
+  const current=await latest;assert.equal(current.kind,'ready');
+  assert.equal(f.files.size,0);assert.equal(f.starts.length,1);assert.equal(owner.close(),true);
+});
+test('screen owner closes on unexpected source invalidation and never admits another region',async()=>{
+  const {createScreenImageOwner}=await import('../src/immich/screenImageOwner.ts');
+  const f=fixture(),s=f.session();let failures=0;
+  const owner=createScreenImageOwner(s,()=>failures++);
+  const first=await owner.select('gallery');if(first.kind!=='ready')assert.fail('gallery');
+  const p=first.source.viewerImage(page[0],new AbortController().signal,'thumbnail');f.file();const image=await p;
+  f.module.releaseImage=()=>false;
+  assert.equal(image.release!(),'failed');assert.equal(failures,1);
+  assert.equal((await owner.select('viewer')).kind,'closed');
+  assert.equal(owner.close(),true);assert.equal(f.calls.filter(c=>c==='close').length,1);
+});
+test('screen owner shutdown during worker handoff never admits queued selection',async()=>{
+  const {createScreenImageOwner}=await import('../src/immich/screenImageOwner.ts');
+  const f=fixture(),s=f.session();let failures=0;
+  const owner=createScreenImageOwner(s,()=>failures++);
+  const first=await owner.select('gallery');if(first.kind!=='ready')assert.fail('gallery');
+  const p=assert.rejects(first.source.viewerImage(page[0],new AbortController().signal,'thumbnail'),{message:'network'});
+  const switching=owner.select('viewer'),waiting=owner.select('gallery');
+  assert.equal(owner.close(),true);await p;
+  assert.equal((await switching).kind,'closed');assert.equal((await waiting).kind,'closed');
+  assert.equal(failures,0);assert.equal(f.timers.size,0);
+});

@@ -66,10 +66,19 @@ static void offlineNavigation(){
         fixture::IssuedImageAudit duplicate(root);
         assert(duplicate.record(firstFile,first.file->bytes)&&!duplicate.record(firstFile,first.file->bytes));
         assert(firstHash=="d4990e4511b1b59cfa78a91e05eb1e74247449df7342966a9407585b92588b5c");
+        // A gallery-to-gallery renewal uses two real scope transitions,
+        // never the native same-scope no-op. No intermediate image issued.
         assert(s.switchScope(a,Scope::viewer)&&!exists(firstFile)&&audit.absent()&&audit.count()==1);
-        assert(s.start(a,id(2),preview,"GET","",6*1024*1024)==std::string("none"));
-        auto view=wait(s,a,2);assert(view.file&&view.file->sha256==firstHash);
-        assert(audit.record(view.file->path,view.file->bytes)&&audit.count()==2);
+        assert(s.switchScope(a,Scope::gallery)&&audit.absent());
+        assert(s.start(a,id(2),thumbnail,"GET","",B::maxFileBytes)==std::string("none"));
+        auto renewed=wait(s,a,2);
+        assert(renewed.file&&renewed.file->path!=firstFile&&renewed.file->sha256==firstHash);
+        assert(audit.record(renewed.file->path,renewed.file->bytes)&&audit.count()==2);
+        assert(!s.releaseImage(a,id(1))&&exists(renewed.file->path));
+        assert(s.switchScope(a,Scope::viewer)&&audit.absent());
+        assert(s.start(a,id(3),preview,"GET","",6*1024*1024)==std::string("none"));
+        auto view=wait(s,a,3);assert(view.file&&view.file->sha256==firstHash);
+        assert(audit.record(view.file->path,view.file->bytes)&&audit.count()==3);
         assert(s.close(a)&&!exists(view.file->path)&&audit.finish()&&audit.count()==0);
         assert(!retained.finish());
         auto b=s.open(fixture::origin,"/api",fixture::secondKey,Scope::gallery);

@@ -8,6 +8,9 @@ import {ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet
 import {ImmichClient, ImmichError, searchPageNumber} from './immich/client';
 import type {Album, Photo, Person, VideoAsset, SearchPage} from './immich/client';
 import {ConnectionSlot} from './immich/connectionSlot';
+import {createScreenImageOwner} from './immich/screenImageOwner';
+import type {ScopedScreenSession,ScreenImageOwner} from './immich/screenImageOwner';
+import {useScopedRegion,useScopedThumbnails} from './ui/useScopedImages';
 import type {ConnectionHandle} from './immich/connectionSlot';
 import {demoFetch, DEMO_VIDEO_ID} from './immich/demo';
 import {modernExtendedDemoFetch, extendedAlbumName} from './immich/extendedDemo';
@@ -32,8 +35,8 @@ type Screen = 'setup' | 'server-setup' | 'albums' | 'photos' | 'preview' | 'sett
 const preferenceStore = createPreferenceStore(AsyncStorage);
 type Copy = typeof strings.en;
 type GallerySource = {kind: 'album'; album: Album} | {kind: 'person'; person: Person} | {kind: 'timeline' | 'favorites'};
-type Session = {client: ImmichClient; major: number; demo: boolean; extendedDemo: boolean};
-export type OpenNativeConnection = (server: string, key: string) => {client: ImmichClient; close: () => boolean};
+type Session = {client: ImmichClient; major: number; demo: boolean; extendedDemo: boolean; images:ScreenImageOwner|null};
+export type OpenNativeConnection = (server: string, key: string) => ScopedScreenSession & {client:ImmichClient};
 
 function Action({label, onPress, disabled = false, first = false, children, tile = false, testID, width, variant = "default", detail, selected}: {
   label: string; onPress: () => void; disabled?: boolean; first?: boolean;
@@ -51,14 +54,15 @@ function Action({label, onPress, disabled = false, first = false, children, tile
   </Pressable>;
 }
 
-function PhotoCard({photo, uri, label, first, onPress, date, disabled, testID, width}: {
-  photo: Photo; uri?: string | null; label: string; first: boolean; onPress: () => void; date?: string; disabled?: boolean; testID?: string; width: number;
+function PhotoCard({photo, uri, label, first, onPress, date, disabled, testID, width,onImageError}: {
+  photo: Photo; uri?: string | null; label: string; first: boolean; onPress: () => void; date?: string; disabled?: boolean; testID?: string; width: number; onImageError?:(uri:string)=>void;
 }) {
-  const [failed, setFailed] = useState(false);
+  const [failedUri, setFailedUri] = useState<string|null>(null);
+  const failed=!!uri&&failedUri===uri;
   return <Action tile width={width} testID={testID} label={photo.originalFileName} first={first} onPress={onPress} disabled={disabled}>
     <View style={styles.thumbnail}>
-      {uri && !failed ? <Image source={{uri}} resizeMode="cover" style={styles.thumbImage}
-        onError={() => setFailed(true)}/> : uri === undefined && !failed ?
+      {uri && !failed ? <Image key={uri} source={{uri}} resizeMode="cover" style={styles.thumbImage}
+        onError={() => {setFailedUri(uri);onImageError?.(uri);}}/> : uri === undefined && !failed ?
         <ActivityIndicator color="#93c5fd"/> : <Text style={styles.body}>{label}</Text>}
     </View>
     {!!date && <Text style={styles.muted}>{date}</Text>}
@@ -159,15 +163,32 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   const foreground = useRef(appStateManager.getCurrentState() === 'active');
   const [isForeground, setIsForeground] = useState(foreground.current);
   const [ready, setReady] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [requestBusy, setBusy] = useState(false);
   const [error, setError] = useState<keyof Copy | null>(null);
   const [thumbs, setThumbs] = useState<Record<string, string | null>>({});
   const session = useRef<Session | null>(null);
   const connections = useRef(new ConnectionSlot()).current;
+  const disconnectRef=useRef<()=>void>(()=>{});
   const generation = useRef(0);
   const range = pageRange(page, photos.length);
   const albumRange = pageRange(albumPage, albums.length);
   const photo = photos[index];
+  // The actual live owner is never the legacy metadata/image client.
+  const scopedOwner=session.current?.images??null;
+  const coverPage=albums.slice(albumRange.start,albumRange.end);
+  const photoPage=photos.slice(range.start,range.end);
+  const regionKey=screen==='albums'?'covers:'+albumRange.start+':'+coverPage.map(a=>a.id+':'+(a.coverId??'')).join(',')
+    :screen==='photos'?'photos:'+range.start+':'+(selected?.kind==='album'?selected.album.id:selected?.kind==='person'?selected.person.id:selected?.kind)+':'+photoPage.map(p=>p.id).join(',')
+    :screen==='preview'?'viewer':'empty';
+  const region=useScopedRegion(scopedOwner,regionKey,
+    screen==='albums'||screen==='photos'?'gallery':screen==='preview'?'viewer':null);
+  const cleanupScoped=()=>{if(scopedOwner&&session.current?.images===scopedOwner)disconnectRef.current();};
+  const imageIds=screen==='albums'?[...new Set(coverPage.flatMap(a=>a.coverId?[a.coverId]:[]))]
+    :screen==='photos'?photoPage.map(p=>p.id):[];
+  const managedTiles=useScopedThumbnails(screen==='albums'||screen==='photos'?region.source:undefined,imageIds,cleanupScoped);
+  const busy=requestBusy||region.pending;
+  const viewerSource=session.current?.demo?session.current.client:region.source;
+
   const libraryTarget = libraryFocusTarget(libraryFocus, albums.map(a => a.id), albumPage);
   const peopleTarget = preferredCardIndex(people.map(p => p.id), 0, personFocus);
   const albumPosition = loadedPagePosition(albumPage, albums.length);
@@ -187,7 +208,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   useEffect(() => {
     const s = session.current;
     setPortraits({});
-    if (screen !== 'people' || !s) return;
+    if (screen !== 'people' || !s?.demo) return;
     let active = true;
     const controller = new AbortController();
     const load = async () => {
@@ -206,7 +227,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   useEffect(() => {
     const s = session.current;
     setCovers({});
-    if (screen !== 'albums' || !s) return;
+    if (screen !== 'albums' || !s?.demo) return;
     let active = true;
     const controller = new AbortController();
     const load = async () => {
@@ -227,7 +248,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
   useEffect(() => {
     const s = session.current;
     setThumbs({});
-    if (screen !== 'photos' || !s) return;
+    if (screen !== 'photos' || !s?.demo) return;
     let active = true;
     const controller = new AbortController();
     const load = async () => {
@@ -307,7 +328,6 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     return () => subscription.remove();
   }, [screen, index, photos.length, settingsFrom, selected, fullscreen, setupStep]);
   // Keep the latest disconnect callback without repeatedly registering listeners.
-  const disconnectRef = useRef(disconnect);
   disconnectRef.current = disconnect;
   useEffect(() => {
     const updateLifecycle = (state: unknown) => {
@@ -339,10 +359,12 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     }
     if (!connections.clear()) {setKey(''); setError('cleanup'); return;}
     setKey('');
-    const connection = demo
-      ? {client: new ImmichClient('https://demo.invalid', 'demo-only', extendedDemo ? modernExtendedDemoFetch : demoFetch), close: () => {}}
-      : openNative!(server, key);
-    const handle: ConnectionHandle = {demo, close: connection.close};
+    const scoped=demo?null:openNative!(server,key);
+    const images:ScreenImageOwner|null=scoped?createScreenImageOwner(scoped,()=>{
+      if(session.current?.images===images)disconnectRef.current();
+    }):null;
+    const connection=scoped??{client:new ImmichClient('https://demo.invalid','demo-only',extendedDemo?modernExtendedDemoFetch:demoFetch),close:()=>{}};
+    const handle: ConnectionHandle = {demo, close: images?images.close:connection.close};
     if (!connections.replace(handle)) {setError('cleanup'); return;}
     let established = false;
     try {
@@ -350,7 +372,7 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       if (!active() || !connections.owns(handle)) return;
       const items = await connection.client.albums();
       if (!active() || !connections.owns(handle)) return;
-      session.current = {client: connection.client, major, demo, extendedDemo: demo && extendedDemo};
+      session.current = {client: connection.client, major, demo, extendedDemo: demo && extendedDemo, images};
       setAlbums(items); setAlbumPage(0); setLibraryFocus('open-timeline'); setPersonFocus(null); setScreen('albums');
       established = true;
     } finally {
@@ -458,6 +480,11 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     : setupCheck.kind === 'path' ? copy.setupInvalidPath
     : setupCheck.kind === 'empty' ? copy.setupEnterAddress : copy.setupInvalidAddress;
   const full = screen === "preview" && fullscreen;
+  const coverUri=(a:Album)=>session.current?.demo?covers[a.id]:a.coverId?managedTiles.images[a.coverId]:null;
+  const failCover=(a:Album,uri:string)=>{
+    if(session.current?.demo)setCovers(previous=>previous[a.id]===uri?{...previous,[a.id]:null}:previous);
+    else if(a.coverId)managedTiles.loadFailed(a.coverId,uri);
+  };
   return <View style={[styles.root, {paddingHorizontal: layout.gutter}, layout.compact && styles.compactRoot, full && styles.fullscreenRoot]}>
     {!full && <View style={styles.header}>
       <View style={styles.brand}>
@@ -626,16 +653,18 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     </>}>
       {!albums.length && <Text style={styles.body}>{copy.noAlbums}</Text>}
       <View style={gridLayout}>
-        {albums.slice(albumRange.start, albumRange.end).map((a,i) => <Action key={a.id} testID={`album-card-${albumRange.start+i}`} first={libraryTarget === `album-card-${albumRange.start+i}`} tile width={layout.tileWidth} label={albumName(a)}
+        {coverPage.map((a,i) => {
+          const uri=coverUri(a);
+          return <Action key={a.id} testID={`album-card-${albumRange.start+i}`} first={libraryTarget === `album-card-${albumRange.start+i}`} tile width={layout.tileWidth} label={albumName(a)}
           onPress={() => openGallery({kind: 'album', album: a})} disabled={busy}>
           <View style={styles.thumbnail}>
-            {covers[a.id] ? <Image source={{uri: covers[a.id]!}} resizeMode="cover" style={styles.thumbImage}
-              onError={() => setCovers(previous => ({...previous, [a.id]: null}))}/> :
-              a.coverId && covers[a.id] === undefined ? <ActivityIndicator color="#93c5fd"/> :
+            {uri ? <Image key={uri} source={{uri}} resizeMode="cover" style={styles.thumbImage}
+              onError={()=>failCover(a,uri)}/> :
+              a.coverId && uri === undefined ? <ActivityIndicator color="#93c5fd"/> :
               <Text style={styles.hero}>{a.assetCount}</Text>}
           </View>
           <Text style={styles.muted}>{a.assetCount} · {copy.mediaCount}</Text>
-        </Action>)}
+        </Action>;})}
       </View>
     </BrowsePane>}
     {screen === 'videos' && <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
@@ -660,9 +689,9 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
       {!people.length && <Text style={styles.body}>{copy.noPeople}</Text>}
       <View style={gridLayout}>{people.map((p, i) => <Action key={p.id} testID={`person-card-${i}`} tile width={layout.tileWidth} label={personName(p)} first={i === peopleTarget}
         onPress={() => openGallery({kind:'person', person:p})} disabled={busy}>
-        <View style={styles.thumbnail}>{portraits[p.id] ? <Image source={{uri:portraits[p.id]!}} resizeMode="contain" style={styles.thumbImage}
+        <View style={styles.thumbnail}>{session.current?.demo&&portraits[p.id] ? <Image source={{uri:portraits[p.id]!}} resizeMode="contain" style={styles.thumbImage}
           onError={() => setPortraits(previous => ({...previous,[p.id]:null}))}/> :
-          portraits[p.id] === undefined ? <ActivityIndicator color="#93c5fd"/> :
+          session.current?.demo&&portraits[p.id] === undefined ? <ActivityIndicator color="#93c5fd"/> :
           <Text style={styles.hero}>{personName(p).slice(0,1).toUpperCase()}</Text>}</View>
       </Action>)}</View>
       <View style={styles.controls}>
@@ -690,16 +719,18 @@ export default function ImmichApp({openNative}: {openNative?: OpenNativeConnecti
     </>}>
       {!photos.length && <Text style={styles.body}>{copy.empty}</Text>}
       <View style={gridLayout}>
-        {photos.slice(range.start, range.end).map((p, i) => <PhotoCard key={p.id} testID={`photo-card-${range.start+i}`} photo={p} uri={thumbs[p.id]} width={layout.tileWidth}
+        {photos.slice(range.start, range.end).map((p, i) => <PhotoCard key={p.id} testID={`photo-card-${range.start+i}`} photo={p} uri={session.current?.demo?thumbs[p.id]:managedTiles.images[p.id]} width={layout.tileWidth}
+          onImageError={uri=>managedTiles.loadFailed(p.id,uri)}
           label={copy.unavailable} disabled={busy} date={dateLabel(p)} first={range.start + i === index || (i === 0 && (index < range.start || index >= range.end))}
           onPress={() => openPhoto(range.start + i)}/>)}
       </View>
     </BrowsePane>}
     {screen === 'preview' && photo && session.current && <View testID={ready ? "viewer-image-ready" : "viewer-image-pending"} style={styles.viewer}>
       <View style={[styles.photoStage, full && styles.fullscreenStage]}>
-        <PhotoViewer key={photo.id+":"+viewerQuality} source={session.current.client} photoId={photo.id} copy={copy} quality={viewerQuality}
-          hideQualityLabel={full} onReady={viewerReady}
-          onFailed={() => {pendingFullscreen.current = false; setFullscreen(previous => viewerPresentation(previous, 'failed')); setReady(false); setPlaying(false);}}/>
+        {viewerSource?<PhotoViewer key={photo.id+":"+viewerQuality} source={viewerSource} photoId={photo.id} copy={copy} quality={viewerQuality}
+          hideQualityLabel={full} onReady={viewerReady} onCleanupFailed={cleanupScoped}
+          onFailed={() => {pendingFullscreen.current = false; setFullscreen(previous => viewerPresentation(previous, 'failed')); setReady(false); setPlaying(false);}}/>:
+          <ActivityIndicator accessibilityLabel={copy.loading} color="#93c5fd"/>}
         {full && <Pressable testID="fullscreen-reveal" accessibilityRole="button" accessibilityLabel={copy.showControls + ' · ' + (index+1) + '/' + photos.length}
           hasTVPreferredFocus onPress={() => setFullscreen(previous => viewerPresentation(previous, 'reveal'))}
           style={styles.fullscreenTarget}>

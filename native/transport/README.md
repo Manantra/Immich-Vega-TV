@@ -5833,3 +5833,13 @@ official newer runtime is available or physical-device
 testing is authorized. No SDK installation, emulator
 restart, production change or additional memory test
 performed. Existing release/login gates remain unchanged.
+
+### Scoped UI integration update (2026-12-08)
+
+The earlier legacy factory description is historical: the main UI
+now requires a scoped-file session and the legacy response-body
+entry renders the offline app without a native connection factory.
+The legacy module remains available for explicitly staged isolated
+transport diagnostics. Production scoped module integration and
+release-gate review are still required; no diagnostic native module
+may be substituted for production. See docs/LIVE_CONNECTION_GATE.md.

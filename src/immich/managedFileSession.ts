@@ -40,7 +40,7 @@ export function createScopedFileSession(server:string,key:string,module:ScopedFi
     releaseImage:(...args)=>module.releaseImage(...args),
   };
   const engine=createEngine(server,key,bridge,clock,{initial,switchScope:(token,scope)=>module.switchScope(token,scope)});
-  return {client:engine.client,source:engine.source,switchScope:engine.switchScope,close:engine.close};
+  return {client:engine.client,source:engine.source,switchScope:engine.switchScope,refreshScope:engine.refreshScope,close:engine.close};
 }
 function createEngine(server:string,key:string,module:ManagedFileModule,clock:PollClock,
     scoped?:{initial:ImageScope;switchScope:(token:string,scope:ImageScope)=>boolean}){
@@ -227,9 +227,9 @@ function createEngine(server:string,key:string,module:ManagedFileModule,clock:Po
       },
     });
   }
-  async function switchScope(next:ImageScope):Promise<boolean>{
+  async function transition(next:ImageScope,renew:boolean):Promise<boolean>{
     if(!scoped||(next!=='gallery'&&next!=='viewer')||closed||switching)return false;
-    if(next===scope)return true;
+    if(next===scope&&!renew)return true;
     switching=true;
     // Abort old image work and notify consumers BEFORE native removal.
     // The shared queue waits for all admitted workers to reach terminal.
@@ -238,12 +238,23 @@ function createEngine(server:string,key:string,module:ManagedFileModule,clock:Po
       if(closed)return false;
       const ok=await queue.run(true,undefined,async()=>{
         if(closed||active)return false;
-        return owner.switchProfile(next==='gallery'?'scoped-gallery':'scoped-viewer',()=>scoped.switchScope(token,next));
+        const change=(target:ImageScope)=>owner.switchProfile(
+          target==='gallery'?'scoped-gallery':'scoped-viewer',()=>scoped.switchScope(token,target));
+        // Existing native modules treat a same-scope switch as a no-op.
+        // Renew via two real transitions inside the same queue slot, with no
+        // new source or requests admitted between the intermediate stores.
+        if(next===scope){
+          const intermediate=scope==='gallery'?'viewer':'gallery';
+          if(!change(intermediate)||closed)return false;
+        }
+        return change(next);
       });
       if(!ok||closed){close();return false;}
       scope=next;generation=fresh();return true;
     }catch{close();return false;}
     finally{switching=false;}
   }
-  return {client,viewerImage,close,subscribeInvalidation,source,switchScope};
+  function switchScope(next:ImageScope){return transition(next,false);}
+  function refreshScope(){return transition(scope,true);}
+  return {client,viewerImage,close,subscribeInvalidation,source,switchScope,refreshScope};
 }

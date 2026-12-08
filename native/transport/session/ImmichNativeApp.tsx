@@ -1,15 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copied only into explicitly staged native-session builds.
+// Staged legacy native library remains available for isolated diagnostics.
+// The main UI now requires scoped file ownership; the old response-body
+// factory cannot satisfy that contract. No live factory until the reviewed
+// production scoped module is available and the release gate is cleared.
 import React from 'react';
 import ImmichApp from './ImmichApp';
-import {createNativeSession} from './immich/nativeSession';
-import type {OpenNativeConnection} from './ImmichApp';
 
-const openNative: OpenNativeConnection = (server, key) => {
-  // Avoid loading the module during startup. The main app still gates live login.
-  const {ImmichTransport} = require('@amazon-devices/immichtransport') as typeof import('@amazon-devices/immichtransport');
-  return createNativeSession(server, key, ImmichTransport);
-};
 export default function ImmichNativeApp() {
-  return <ImmichApp openNative={openNative}/>;
+  return <ImmichApp/>;
 }

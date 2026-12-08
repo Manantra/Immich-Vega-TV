@@ -1609,3 +1609,52 @@ route or a text-only fallback. Do not silently fall back to the
 legacy image transport. Screen transitions within a gallery scope
 must also retire old page ownership, not rely on a same-scope no-op.
 Retain existing metadata/cursor validation and demo independence.
+
+## Main-app scoped screen ownership integration (2026-12-08)
+
+The actual main-app source now requires a scoped-file session for
+any future native connection factory. The legacy native entry no
+longer injects the response-body factory. It remains offline even
+if the old transport library is present in the staged package.
+The explicit LIVE_CONNECTIONS_ENABLED constant remains false.
+
+The new refreshScope operation renews an image generation within a
+scope using two real native transitions inside one shared queue slot.
+This deliberately does not rely on the current native same-scope
+no-op. Invalidate old sources, abort old image requests, drain the
+active worker, switch to the empty intermediate scope, switch back,
+and only then publish a fresh source. Failure at either transition
+closes the owner. Metadata client identity and cursor validation
+remain intact; no intermediate image request or source is admitted.
+
+ScreenImageOwner serializes scope selections, supersedes obsolete
+pending selections, suppresses stale transition completions and
+closes on unexpected source invalidation. The React commit-bound
+adapters in useScopedImages.ts select the gallery region for an
+album-cover page or photo page, viewer for the preview screen, and
+an empty region for screens without managed images. Old page images
+are not selected by a new region snapshot. Actions that can initiate
+metadata work are disabled during region selection. Page-owned
+thumbnail requests are bounded by the existing full-page lease
+controller; repeated album cover IDs share one lease. Image errors
+are forwarded only to the matching current thumbnail owner. Preview
+uses the generation-bound source, not a live client's image method.
+The existing demo keeps its independent synthetic image path.
+For future live people browsing, use names/initials until a bounded
+native portrait route is reviewed. No live legacy thumbnail fallback.
+
+Host checks: 258/258 core TypeScript tests passed (seven added tests
+cover same-scope renewal, stale leases, intermediate/final failure,
+metadata identity, screen transitions and shutdown). The native
+scoped host script passed with actual synthetic PNG pathname absence
+and a distinct renewed gallery path, and the fresh scratch copy of
+main-app and legacy native-entry sources passed Vega SDK TypeScript
+checking. No new main app build, React renderer integration run or
+device installation. The existing diagnostic probe package was not
+changed. The production scoped module still needs a reviewed native
+entry, private-root policy, exact request admission and public CA
+HTTPS integration; do not install a diagnostic module as production.
+The native factory must open the initial gallery scope. The double
+transition has additional filesystem cost; measure on target
+hardware before accepting it for release. No claim of cache eviction,
+retail behavior or live-gate clearance.

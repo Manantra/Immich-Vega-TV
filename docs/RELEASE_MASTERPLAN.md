@@ -154,3 +154,16 @@ on the selected release date. No legal opinion or store approval.
   admission. Authenticated videos and persistent credentials remain
   conditional on their independent gates. No feature removal,
   distribution decision or live-gate change made here.
+
+### R05 scoped screen integration checkpoint
+
+Main-app source now routes future live album covers, gallery pages
+and viewer previews through a scoped screen owner, with same-scope
+page renewal and old capability invalidation. Demo image behavior
+remains independent. Live person portraits use initials until a
+separate reviewed route exists. Legacy native factory disconnected
+from the main entry. 258 core tests, native scoped host test and
+SDK typecheck passed. R05 remains open pending production native
+module and actual main-app integration build/runtime, including
+large pages, screen transitions and failure cleanup. No release
+gate change or public feature commitment.

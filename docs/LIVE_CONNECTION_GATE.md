@@ -2062,3 +2062,47 @@ Shell stub regression tests (including 14 candidate refusal cases)
 and existing hosted orchestration tests passed; five new pure
 Python identity-guard tests passed. CI includes the guard tests.
 No UI pass claimed from mocked tooling. No release gate change.
+
+### Manual follow-up on the same installed minimal-network candidate
+
+After the automation commit, host pressure normalized. Repeated actual
+candidate preflight passed. The existing automation-toolkit flag was
+absent, so no Appium installation/server or toolkit mutation was
+attempted. Used the documented direct remote input instead. Exact
+already-installed candidate relaunched (no package change) into PID
+592892, instance 972. Same visible identity and normal host pressure
+were checked before each input/capture group; no unrelated process
+terminated. The prior unexplained process disappearance remains open.
+
+Visually reviewed synthetic UI checkpoint evidence:
+- Welcome with locked server login; opened offline demo and timeline,
+  first larger preview.
+- Fullscreen photo 1/2 with OK/Back controls hint, OK restores normal
+  viewer and the same photo.
+- Slideshow running at photo 1/2 with 5-second setting, automatic
+  advance to photo 2/2 without intervening remote input; paused and
+  same photo/state confirmed after an additional six-second wait.
+- Remote Back returns to gallery with second photo focused, then
+  library with timeline focused.
+- Settings reachable; English selected initially, switched to German
+  and observed translated settings, switched back to English. Other
+  shown preferences unchanged. No reset or persistence-after-restart
+  claim.
+- Local synthetic 20-second MP4: initial paused frame at 0.000,
+  playing at frame timestamp 2.833, paused at frame timestamp 4.125
+  and UI 00:04; same paused frame and UI after three additional seconds.
+- Seek forward/back changed paused UI position 00:04 -> 00:14 -> 00:04,
+  but the rendered video retained frame timestamp 4.125 at the forward
+  checkpoint. Do not count decoded-frame seeking as passed. Need
+  distinguish platform paused-seek behavior from UI-only position
+  updates, verify resume after seek and end/reopen behavior. No code
+  change to player based on a single snapshot.
+- Remote Back returned to the video list, library and logged-out
+  welcome, with visible login-lock notice, same process throughout.
+
+All screenshots local under .vega-local/scoped-minimal-net-ui-followup.
+No screenshot published, no real login, successful HTTPS, private
+video or renderer-cache evidence. Manual checkpoint smoke only, not
+an Appium suite pass, full advanced preferences/paging test, media
+release proof or retail certification. Candidate left installed at
+welcome. Host pressure level 1, reserve 44% at final capture.

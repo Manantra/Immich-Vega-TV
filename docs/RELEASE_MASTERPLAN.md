@@ -279,3 +279,16 @@ termination or global toolkit modification in this mode. Host stub
 admission/orchestration and five guard tests passed; actual advanced
 UI scenarios remain unexecuted. No build, new installation, live
 login or release approval.
+
+### R11/R12 manual minimal-network UI follow-up
+
+When host pressure returned to normal, repeated preflight passed,
+but the existing automation-toolkit flag was absent. Direct remote
+input used instead, with exact same-process visual checks. Fullscreen,
+OK reveal, automatic slideshow advance/pause, return focus,
+English/German switch and restore, local video start/play/pause
+and return to logged-out welcome passed the observed checkpoints.
+Paused video seek changes the UI clock but forward target frame
+was not displayed; decoded-frame seek/resume remains open. No
+automated scenario pass, full preferences/paging/lifecycle or
+retail claim. Prior unexplained process exit remains unresolved.

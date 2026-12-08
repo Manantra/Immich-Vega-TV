@@ -328,3 +328,16 @@ focus-driven navigation and six passing pure helper tests; actual
 corrected hosted route not yet verified. No app feature regression
 or quality-mode success inferred from the failed run. Local Mac
 pressure 2; no additional device work. Live gate unchanged.
+
+### R06/R08 HTTPS negative-response recovery extension
+
+Existing production scoped host TLS fixture expanded to 23 exact
+requests, including 13 rejected image responses, two rejected/
+suppressed metadata responses and subsequent successful image/
+version requests. Exact envelopes, no image leases or residual
+image files at rejection checkpoints, valid release and independent
+request ledger passed on both local and pinned curl/c-ares host
+variants. Production code unchanged. No positive public-CA Vega
+runtime test, actual Immich end-to-end scoped transfer, decoded
+pixel limit or retail proof. Both core CI runs at 276925d green;
+corrected hosted quality scenario still in progress at inspection.

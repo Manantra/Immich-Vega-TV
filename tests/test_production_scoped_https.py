@@ -31,6 +31,8 @@ def main(executable):
             with lock:events.append(("unexpected handler failure",))
             super().handle_error(request,address)
     asset="/api/assets/12345678-1234-4234-8234-000000000002/thumbnail?size="
+    def fixture_asset(suffix):
+        return f"/api/assets/12345678-1234-4234-8234-00000000000{suffix}/thumbnail?size=thumbnail"
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*_):pass
         def do_GET(self):self.handle_request()
@@ -48,6 +50,20 @@ def main(executable):
                 status,location=302,sink
             elif self.path in (asset+"thumbnail",asset+"preview"):
                 data,mime=images[key],"image/png"
+            elif self.path==fixture_asset(3):
+                status,data,mime=403,b"synthetic error body","text/plain"
+            elif self.path==fixture_asset(4):
+                data,mime=b"<html>not an image</html>","text/html"
+            elif self.path==fixture_asset(5):
+                status,data,mime=204,b"","image/png"
+            elif self.path==fixture_asset(6):
+                data,mime=b"x"*(512*1024+1),"image/png"
+            elif self.path==fixture_asset(7):
+                status,location=302,origin+asset+"thumbnail"
+            elif self.path=="/api/people?withHidden=false&size=12&page=1":
+                status,data,mime=403,b"synthetic private metadata error","application/json"
+            elif self.path=="/api/people?withHidden=false&size=12&page=2":
+                data,mime=b"<html>not metadata</html>","text/html"
             self.send_response(status)
             self.send_header("Content-Type",mime)
             self.send_header("Content-Length",str(len(data)))
@@ -84,9 +100,16 @@ def main(executable):
                 ("GET",asset+"preview","synthetic-a",b""),
                 ("GET",asset+"thumbnail","synthetic-b",b""),
             ]
+            expected.extend(("GET",fixture_asset(3+i%5),"synthetic-a",b"") for i in range(13))
+            expected.extend([
+                ("GET",asset+"thumbnail","synthetic-a",b""),
+                ("GET","/api/people?withHidden=false&size=12&page=1","synthetic-a",b""),
+                ("GET","/api/people?withHidden=false&size=12&page=2","synthetic-a",b""),
+                ("GET","/api/server/version","synthetic-a",b""),
+            ])
             with lock:
                 assert events==[("source",*event,False) for event in expected],events
-            print("PASS independent HTTPS fixture: six exact authenticated requests, no cookies, no redirect sink or wrong-host HTTP request")
+            print("PASS independent HTTPS fixture: 23 exact authenticated requests, no cookies, no redirect sink or wrong-host HTTP request")
         finally:
             for server in servers:server.shutdown();server.server_close()
 if __name__=="__main__":main(sys.argv[1])

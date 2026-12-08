@@ -2235,3 +2235,43 @@ sequences are not a device pass. No app or media code changes.
 Local Mac pressure 2 (39% reserve at inspection), simulator online,
 minimal-network process absent. No relaunch, build, input, global
 test flag modification or private video test. No live gate change.
+
+### Scoped real-HTTPS rejection and recovery coverage
+
+Expanded the existing host-only production scoped integration test
+from six to 23 expected authenticated HTTP requests. Still uses the
+actual ScopedTransportCore and generated curl multi worker with the
+test-only disposable TLS CA substitution; production trust settings
+and adapter are unchanged.
+
+Thirteen thumbnail requests cycle through HTTP 403 (error body
+suppressed), HTML MIME, HTTP 204 with no body, 512 KiB + 1 byte
+response against 512 KiB cap, and same-origin HTTPS redirect.
+Every result is checked against its exact expected envelope; none
+admits a lease or permits replay. After each rejected image request
+the independent recursive inspection of the trusted synthetic root
+finds only directories and zero-byte owner/scope lock files.
+A valid image is then received, hashed against the independent
+fixture digest and released; subsequent metadata 403 and HTML
+responses are rejected/suppressed and valid version JSON succeeds.
+The final close and file inspection pass. Existing account isolation,
+cross-origin HTTPS-to-HTTP redirect, wrong CA and wrong hostname
+checks retained. The independent fixture ledger requires all 23
+exact source requests (method/path/key/body), zero Cookie or
+Authorization headers, no HTTP request at the redirect sink or
+wrong-host TLS server. Same-origin redirects must not issue an
+additional request either.
+
+Both the Homebrew curl 8.23.0/OpenSSL 3.6.2 host build and the
+pinned static curl 8.23.0/c-ares 1.34.9 host variant with local
+OpenSSL passed. The pinned host link emitted duplicate library
+warnings but returned success. The test is already called by core
+CI's native-https job. No claim of production binary revalidation,
+all gallery reservation slots being independently enumerated,
+image decode bounds, actual Immich server, public-CA positive
+Vega network operation, native on-device cancellation or retail
+behavior. No production source, DNS, Docker or device changes.
+
+Both core runs 48181093832 and 48181083301 at 276925d passed.
+Corrected hosted UI run 48181082995 was still in progress at
+inspection; do not claim the new quality route passed yet.

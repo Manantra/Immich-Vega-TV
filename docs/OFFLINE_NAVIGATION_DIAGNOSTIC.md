@@ -383,3 +383,43 @@ not prior diagnostic or live gate markers. The sole packaged native
 library is byte-identical to the verified audit module; no certificate,
 key or video files in listing. No device action or memory observation
 yet; separate runtime authorization required.
+
+## First profile attempt and evidence-capture correction (2026-12-08)
+
+Installed the verified f7d46b94... profile artifact as the only addition
+to the existing exact simulated ARM64 device package inventory. Same
+visible process through the first three operator-confirmed phases.
+Observed 12/12 blue thumbnails, then paused blue Photo 1/12 preview.
+The exact-instance background/foreground transition showed only the
+B admission prompt. The required A audit pair was not returned by the
+snapshot logging command; the runner rejected the checkpoint and
+closed the memory monitor. A subsequent log snapshot returned no
+matching markers. The cause (rotation, query behavior or another log
+delivery issue) was not independently isolated. No audit success is
+inferred for this run from the screen alone, and no B session opened.
+
+Partial phase medians (15 samples per phase, raw monitor units):
+| Phase | TOTAL_Pss | OTHER_Uss | OTHER_Rss | TOTAL_NativeHeap |
+| --- | ---: | ---: | ---: | ---: |
+| baseline | 58489 | 25688 | 139004 | 2698 |
+| gallery-a | 75758 | 40764 | 159156 | 4878 |
+| viewer-a | 75874 | 40880 | 159272 | 4942 |
+
+Local evidence: .vega-local/offline-nav-profile-first and
+.vega-local/offline-nav-profile-screens. No completed idle measurement
+or memory reclamation claim. The process is still installed and
+visible at B prompt; no production app/package changed. The previous
+successful audit run remains separate evidence.
+
+Corrected observation driver starts a package- and PID-filtered
+loggingctl follow stream before any action, persists only the six
+expected synthetic markers, checks their exact cumulative sequence
+before and after each measurement window, bounds log-line size, and
+rejects missing, duplicate, reordered or failure markers. Monitor
+and stream are stopped on context exit. This corrects the measurement
+method; actual live delivery still needs verification. Eight profile
+and six monitor host tests passed (14/14). Use fresh independent
+package com.manantra.immichofflinenavprofile2, unchanged native
+0.0.26 module and source workload; do not overwrite or reset existing
+fixture directories. No new runtime or build evidence yet for the
+corrected observer.

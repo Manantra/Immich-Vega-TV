@@ -33,7 +33,8 @@ class SummaryTest(unittest.TestCase):
         for component in ("com.manantra.immichvegatv.main",
                           "com.manantra.immichvegatv.mediaprobe.main",
                           "com.manantra.immichvegatv.netprobe.main",
-                          "com.manantra.immichofflinenavprofile.main"):
+                          "com.manantra.immichofflinenavprofile.main",
+                          "com.manantra.immichofflinenavprofile2.main"):
             monitor = MemoryMonitor("unused", component=component)
             self.assertEqual(monitor.component, component)
         with self.assertRaises(ValueError):

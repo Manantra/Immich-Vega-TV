@@ -4,16 +4,19 @@
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 import re
 import subprocess
 import select
 import sys
 import time
+import threading
+import signal
 
 from vvd_memory_monitor import FIELDS, MemoryMonitor
 
-PACKAGE = "com.manantra.immichofflinenavprofile"
+PACKAGE = "com.manantra.immichofflinenavprofile2"
 COMPONENT = PACKAGE + ".main"
 SERIAL = "emulator-5554"
 # Each confirmation describes an observed stable UI, not an automated assertion.
@@ -76,6 +79,97 @@ def parse_markers(log, pid):
     pattern = re.compile(r"'IMMICH_OFFLINE_NAV', '([^']+)'")
     return [m.group(1) for line in log.splitlines()
             if f"{PACKAGE}[{pid}]" in line and (m := pattern.search(line))]
+
+EXPECTED_MARKERS = ("OPEN A", "AUDITED CLOSE A 13", "CLOSED A",
+                    "OPEN B", "AUDITED CLOSE B 25", "CLOSED B")
+PHASE_MARKER_COUNT = dict(baseline=0, **{
+    "gallery-a": 1, "viewer-a": 1, "closed-a": 3,
+    "idle-a-15": 3, "idle-a-45": 3, "gallery-b": 4,
+    "viewer-b": 4, "gallery-b-return": 4, "closed-b": 6,
+    "idle-b-15": 6, "idle-b-45": 6})
+
+class AuditStream:
+    """Collect only exact synthetic phase markers before they leave the log buffer."""
+    def __init__(self, pid, output):
+        self.pid = pid
+        self.output = Path(output)
+        self.markers = []
+        self.error = None
+        self.lock = threading.Lock()
+        self.stopping = threading.Event()
+
+    def accept(self, line):
+        for marker in parse_markers(line, self.pid):
+            with self.lock:
+                if len(self.markers) >= len(EXPECTED_MARKERS) or marker != EXPECTED_MARKERS[len(self.markers)]:
+                    self.error = "Unexpected audit stream marker"
+                    return
+                self.markers.append(marker)
+                self.output.write_text(json.dumps(self.markers, indent=2))
+
+    def read(self):
+        buffer = b""
+        try:
+            while not self.stopping.is_set():
+                if not select.select([self.proc.stdout], [], [], .25)[0]:
+                    if self.proc.poll() is not None:
+                        raise ValueError("Audit stream exited")
+                    continue
+                chunk = os.read(self.proc.stdout.fileno(), 16384)
+                if not chunk:
+                    raise ValueError("Audit stream ended")
+                buffer += chunk
+                while b"\n" in buffer:
+                    line, buffer = buffer.split(b"\n", 1)
+                    if len(line) > 65536:
+                        raise ValueError("Oversized audit log line")
+                    self.accept(line.decode("utf-8", errors="replace"))
+                if len(buffer) > 65536:
+                    raise ValueError("Oversized audit log line")
+        except Exception:
+            if not self.stopping.is_set():
+                with self.lock:
+                    self.error = "Audit stream read failed"
+
+    def __enter__(self):
+        self.proc = subprocess.Popen(
+            ["vega", "exec", "vda", "-s", SERIAL, "shell",
+             "loggingctl log -f -v " + PACKAGE + " -P " + str(self.pid)],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+        self.thread = threading.Thread(target=self.read, daemon=True)
+        self.thread.start()
+        return self
+
+    def snapshot(self):
+        with self.lock:
+            if self.error:
+                raise ValueError(self.error)
+            return list(self.markers)
+
+    def verify(self, label, timeout=8):
+        expected = list(EXPECTED_MARKERS[:PHASE_MARKER_COUNT[label]])
+        deadline = time.monotonic() + timeout
+        while True:
+            observed = self.snapshot()
+            if observed == expected:
+                return observed
+            if len(observed) > len(expected) or time.monotonic() >= deadline:
+                raise ValueError("Missing or unexpected audit stream phase " + label)
+            time.sleep(.1)
+
+    def __exit__(self, typ, value, tb):
+        self.stopping.set()
+        if self.proc.poll() is None:
+            os.killpg(self.proc.pid, signal.SIGTERM)
+        try:
+            self.proc.wait(timeout=4)
+        except subprocess.TimeoutExpired:
+            os.killpg(self.proc.pid, signal.SIGKILL)
+            self.proc.wait(timeout=4)
+        self.thread.join(timeout=3)
+        self.proc.stdout.close()
+        if typ is None:
+            self.snapshot()
 
 def audit_pair(markers, account):
     expected = [f"AUDITED CLOSE {account} {AUDIT[account]}", f"CLOSED {account}"]
@@ -141,7 +235,7 @@ def run(output):
         if command("sysctl", "-n", "kern.memorystatus_vm_pressure_level") != "1":
             raise ValueError("Host memory pressure not normal")
     run_start = time.monotonic()
-    with MemoryMonitor(output / "memory", component=COMPONENT) as monitor:
+    with AuditStream(pid, output / "stream-markers.json") as stream, MemoryMonitor(output / "memory", component=COMPONENT) as monitor:
         deadline = time.monotonic() + 35
         while time.monotonic() < deadline:
             with monitor.lock:
@@ -156,9 +250,9 @@ def run(output):
             if not select.select([sys.stdin], [], [], 90)[0] or sys.stdin.readline().strip() != label:
                 raise ValueError("Operator aborted")
             check()
+            observed = stream.verify(label)
             if label in ("closed-a", "closed-b"):
                 account = label[-1].upper()
-                observed = parse_markers(device("shell", "loggingctl log -v " + PACKAGE), pid)
                 markers[account] = audit_pair(observed, account)
             if delay:
                 until = time.monotonic() + delay
@@ -169,6 +263,7 @@ def run(output):
             started = time.monotonic()
             monitor.phase(label, 5)
             check()
+            stream.verify(label, timeout=0)
             row = monitor.phases[-1]
             validate_phase(row, label, pid)
             guard(monitor.phases[0]["TOTAL_Pss"], row["TOTAL_Pss"])

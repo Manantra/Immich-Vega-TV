@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
 import unittest
+import tempfile
+from pathlib import Path
 from run_offline_navigation_profile import (
     COMPONENT, PACKAGE, LABELS, FIELDS, AUDIT, visible_instance, parse_markers,
-    audit_pair, summarize_run, guard,
+    audit_pair, summarize_run, guard, AuditStream, EXPECTED_MARKERS,
 )
 
 def phases():
@@ -25,6 +27,34 @@ class ProfileTest(unittest.TestCase):
                         for pkg, pid, m in [(PACKAGE, 7, markers("A")[0]), (PACKAGE, 9, "FAIL"),
                                              ("com.other", 7, "FAIL"), (PACKAGE, 7, markers("A")[1])])
         self.assertEqual(audit_pair(parse_markers(log, 7), "A"), markers("A"))
+
+    def test_stream_cumulative_exact_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out=Path(tmp)/"markers.json"
+            stream=AuditStream(7,out)
+            def line(marker,pid=7):
+                return f"{PACKAGE}[{pid}]: 'IMMICH_OFFLINE_NAV', '{marker}'"
+            stream.accept(line("FAIL",9))
+            self.assertEqual(stream.verify("baseline",0),[])
+            for marker in EXPECTED_MARKERS[:3]:
+                stream.accept(line(marker))
+            self.assertEqual(stream.verify("closed-a",0),list(EXPECTED_MARKERS[:3]))
+            with self.assertRaises(ValueError):
+                stream.verify("closed-b",0)
+            for marker in EXPECTED_MARKERS[3:]:
+                stream.accept(line(marker))
+            self.assertEqual(stream.verify("closed-b",0),list(EXPECTED_MARKERS))
+            stream.accept(line("CLOSED B"))
+            with self.assertRaises(ValueError):
+                stream.snapshot()
+
+    def test_stream_rejects_missing_open_and_failure(self):
+        for marker in ("AUDITED CLOSE A 13","FAIL cleanup"):
+            with tempfile.TemporaryDirectory() as tmp:
+                stream=AuditStream(7,Path(tmp)/"markers.json")
+                stream.accept(f"{PACKAGE}[7]: 'IMMICH_OFFLINE_NAV', '{marker}'")
+                with self.assertRaises(ValueError):
+                    stream.snapshot()
 
     def test_bad_audit(self):
         for value in ([], ["AUDITED CLOSE A 0", "CLOSED A"], markers("A")[::-1],

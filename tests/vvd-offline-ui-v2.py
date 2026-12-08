@@ -192,7 +192,24 @@ def run(driver):
             click("open-settings", (103,))
             visible("quality-preview", enabled=True)
             visible("quality-thumbnail", enabled=True)
-            click("quality-"+quality, (108, 108, 106) if quality=="thumbnail" else (108, 108, 105))
+            if os.environ.get("IMMICH_UI_SCENARIO") == "quality-main":
+                from vvd_quality_focus import reach_quality
+                def focused_id():
+                    guard_candidate()
+                    items=driver.find_elements("UiSelector",json.dumps({"args":{"focused":True}}))
+                    if len(items)!=1:
+                        raise AssertionError("Expected exactly one focused settings control")
+                    current=items[0].get_attribute("UiObject:test-id")
+                    print("QUALITY FOCUS",current,flush=True)
+                    return current
+                def move(code):
+                    key(code)
+                    time.sleep(.35)
+                reach_quality(quality,focused_id,move)
+                # Revalidate exact visible enabled target before issuing Select.
+                click("quality-"+quality)
+            else:
+                click("quality-"+quality, (108, 108, 106) if quality=="thumbnail" else (108, 108, 105))
             key(158)
             visible("open-demo", enabled=True)
         def view(quality):

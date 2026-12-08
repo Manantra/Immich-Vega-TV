@@ -318,3 +318,13 @@ pending. Corrected R16 permission list to match reviewed setup.
 Local minimal-network process absent, host pressure 2; no local
 relaunch. Native successful photo flow, video resume, current
 local quality and retail QA remain open.
+
+### R11/R12 hosted quality test correction
+
+Run 48169647635 passed the six established scenarios but failed
+quality-main at the stale settings focus route (repeat-on instead
+of quality-thumbnail). Both core CI runs green. Added bounded
+focus-driven navigation and six passing pure helper tests; actual
+corrected hosted route not yet verified. No app feature regression
+or quality-mode success inferred from the failed run. Local Mac
+pressure 2; no additional device work. Live gate unchanged.

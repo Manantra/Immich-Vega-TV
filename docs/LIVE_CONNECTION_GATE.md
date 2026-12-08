@@ -2206,3 +2206,32 @@ Cause unverified; no fresh start, window capture, remote input
 or build attempted because host pressure was 2 (31–35% reserve).
 No new local paused-seek/resume evidence. Prior video observation
 remains open; no player workaround or live gate change.
+
+### Hosted quality scenario failure and focus correction (2026-12-08)
+
+Actual hosted x86_64 offline run 48169647635 at d75551a:
+https://github.com/Manantra/Immich-Vega-TV/actions/runs/48169647635
+Build, VPT (no native libraries), startup and all first six Appium
+scenarios succeeded. The seventh (quality-main) failed before
+selecting thumbnail: the old two Down/Right sequence ended on
+repeat-on, and the focus assertion refused to Select. Both core CI
+runs 48169655708 and 48169647631 succeeded. The UI suite as a whole
+failed; no quality selection or renderer failure established.
+
+The settings layout now includes slideshow options above quality.
+Replaced the outdated fixed quality-main route with bounded
+observed-focus navigation (vvd_quality_focus.py). It reads the
+currently focused control, moves down at most eight times until
+one of the two quality IDs is focused, then moves horizontally
+if needed and revalidates the exact visible enabled target before
+Select. No Select in the navigation helper; fail if the reset
+control is reached, the target cannot be reached, or the horizontal
+neighbor does not receive focus. The existing diagnostic
+quality-probe route is unchanged. Six pure helper tests passed.
+Added helper to core CI and hosted workflow path filters.
+Actual runtime route still needs verification; simulated focus
+sequences are not a device pass. No app or media code changes.
+
+Local Mac pressure 2 (39% reserve at inspection), simulator online,
+minimal-network process absent. No relaunch, build, input, global
+test flag modification or private video test. No live gate change.

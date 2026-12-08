@@ -184,3 +184,18 @@ R06 remains open for end-to-end TLS/network tests with exact module.
 R12 first-start stability and R13 final permissions, dependency
 licensing/security and retail build still open. No production
 login, upload, distribution or release approval.
+
+### R05/R06 direct runtime and HTTPS composition checkpoint
+
+Exact new scoped library passed 26 direct ARM64 VVD policy/session
+checks using synthetic credentials and closed loopback, including
+production JS bridge error mapping and source renewal. No successful
+network response on device. Existing 46-case pinned host HTTPS
+matrix and new real loopback TLS + scoped-core integration passed
+(default host and pinned curl/c-ares), with exact synthetic PNG
+hashes, pathname teardown, account replacement and independent
+server ledger. R05/R06 remain open pending public-CA positive
+Vega endpoint and actual main-UI live integration. R08 real Immich
+server on exact native app, R04 renderer, R02 retail hardware and
+R03 rights still open. Need approved synthetic HTTPS test endpoint;
+no external service, Docker, DNS or certificate change made.

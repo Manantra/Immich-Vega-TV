@@ -77,6 +77,7 @@ jobs:
       - run: bash scripts/test-gallery-private-page.sh
       - run: bash scripts/test-scoped-image-session.sh
       - run: bash scripts/test-production-scoped-transport.sh
+      - run: bash scripts/test-production-scoped-https.sh
       - run: bash scripts/test-image-recovery-root.sh
       - run: bash scripts/test-recovery-fixture.sh
       - run: bash scripts/test-file-image-session.sh

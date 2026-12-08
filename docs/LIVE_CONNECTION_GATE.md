@@ -1762,3 +1762,71 @@ with the actual public CA, followed by integrated main-UI live-flow
 testing only under a separately reviewed test admission. No real
 login gate toggle before release evidence. Recheck first-start
 stability, target-specific performance and exact retail architecture.
+
+## Exact scoped-module policy runtime and host HTTPS composition (2026-12-08)
+
+Built independent com.manantra.immichscopedpolicy on the existing SDK
+2.0.15159 ARM64 Release target, using NativeProductionScopedProbe.tsx,
+the exact 0.0.1 scoped module tarball and pinned 118-certificate CA.
+Typecheck, VPT zero manifest errors, ABI, expected bundle markers,
+sole native library and public CA asset checks passed. Extracted
+library byte-identical to the main-UI candidate (7a49df363d08e12559f9c8ca2f20980763fcf8d344b2ef9218d4c06ceb675024).
+Package 2814518 bytes, SHA-256
+b414cbef82a31ebb5ad3b33cba1663048bb529a0db2ba8eb253f86e72908b40f.
+Installed only this independent package; main and previous packages
+preserved. Existing optional network-manager privilege/default icon
+information remains; no privilege added.
+
+Admitted only simulated emulator-5554. Confirmed no reverse mapping
+and no TCP/IPv6 listener on port 18787 via /proc/net/tcp and tcp6
+before running. The app uses synthetic keys and HTTPS IPv4 loopback
+only. All 26 ordered PASS markers and one ALL PASS 26 terminal,
+no FAIL, observed in one package/PID-filtered follow stream from
+PID 227191, instance 180, continuously verified visible at checkpoints.
+Checks include HTTP/prefix/key rejection; exact route, mutation,
+portrait, original, video and gallery limit rejection; stale tokens,
+unknown lease/request and replay rejection; actual native scope
+transitions, negative loopback connection, token replacement,
+production JS client error mapping, source renewal/old-source
+rejection and affirmed idempotent close. No successful image or
+metadata transfer on device, no decoded-image/issued-path evidence.
+Screenshots and scoped logs remain local under
+.vega-local/scoped-policy-runtime. The last screenshot clips the
+bottom two lines; terminal evidence comes from the full log.
+The probe remains installed with sessions closed.
+
+Re-ran the existing 46-case host HTTPS matrix with pinned curl 8.23.0,
+c-ares 1.34.9 and local OpenSSL: all passed, 30 redirects and zero
+destination requests, no cookies; partial-response cancellation,
+worker shutdown and managed-session reuse passed (peer closure
+observed about 26 ms on this host, not a device latency bound).
+
+New test-production-scoped-https.sh composes the actual scoped core
+with the generated multi worker and disposable loopback TLS servers.
+The host-only injected performer checks the fixed production CA
+path before substituting a temporary test CA and shorter test timeout;
+no change to production CA admission, SDK adapter or main app.
+The fixture creates distinct valid 1x1 synthetic PNGs for accounts
+A/B and checks exact SHA-256 against actual issued files and envelope.
+Metadata GET and search POST succeed; thumbnail-to-viewer transition,
+close and explicit release remove prior pathnames. New account
+receives distinct path and expected bytes. Redirect downgrade, wrong
+trust and trusted certificate with wrong hostname fail. Independent
+server ledger verifies six exact requests, correct synthetic keys
+and method/body, zero wrong-host HTTP or redirect sink requests, no
+cookies or Authorization. Both default host dependency and pinned
+curl/c-ares variants passed. Expected resets during rejected TLS
+are handled by fixture, unexpected handler errors are recorded.
+Added to core CI. Not a real Immich server, not a retail test,
+not a public-CA positive runtime test. No real credentials used.
+
+Remaining R06/R08 blocker: an approved controlled synthetic endpoint
+with a hostname matching a certificate chained to the exact packaged
+public CA, reachable from Vega. Need operator-controlled source and
+redirect sinks, bounded synthetic accounts and independent request
+ledger, successful metadata and image responses first, then negative
+cert/host, redirect, limit, timeout, cancellation, IPv4/v6, reverse
+proxy and private LAN controls. Do not send dummy API keys to
+unrelated public sites, reuse personal Immich data, change DNS,
+issue certificates or expose services without specific approval.
+Docker remains stopped. No live gate change.

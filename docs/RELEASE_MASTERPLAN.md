@@ -167,3 +167,20 @@ SDK typecheck passed. R05 remains open pending production native
 module and actual main-app integration build/runtime, including
 large pages, screen transitions and failure cleanup. No release
 gate change or public feature commitment.
+
+### R05/R06 scoped candidate checkpoint
+
+New separately named production-scoped module and explicit production
+root built for ARM64 with the reviewed c-ares/multi candidate. Read-only
+route policy and distinct path admission tested; 260/260 TypeScript,
+native host and three staging tests passed. The full gated main-UI
+candidate built and validated with the exact native library and
+pinned public CA. Installed under independent identity; first
+startup exited without a known cause, one observed retry stable
+and offline setup/library/gallery/preview displayed correctly.
+No genuine native connection or retail test. R05 remains open
+for actual scoped bridge runtime and integrated file ownership;
+R06 remains open for end-to-end TLS/network tests with exact module.
+R12 first-start stability and R13 final permissions, dependency
+licensing/security and retail build still open. No production
+login, upload, distribution or release approval.

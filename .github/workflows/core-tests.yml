@@ -29,6 +29,7 @@ jobs:
       - run: python3 tests/test_vega_resolver_audit.py
       - run: python3 tests/test_vega_dns_tcp_fixture.py
       - run: python3 tests/test_multi_https_stage.py
+      - run: python3 tests/test_stage_production_scoped_transport.py
       - run: python3 tests/test_vega_mit_notices.py
       - run: python3 tests/test_source_draft.py
       - run: python3 tests/test_ca_source.py
@@ -75,6 +76,7 @@ jobs:
       - run: bash scripts/test-gallery-page-budget.sh
       - run: bash scripts/test-gallery-private-page.sh
       - run: bash scripts/test-scoped-image-session.sh
+      - run: bash scripts/test-production-scoped-transport.sh
       - run: bash scripts/test-image-recovery-root.sh
       - run: bash scripts/test-recovery-fixture.sh
       - run: bash scripts/test-file-image-session.sh

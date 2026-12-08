@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createScopedFileSession} from '../src/immich/managedFileSession.ts';
+import {createScopedFileSession,createProductionScopedFileSession} from '../src/immich/managedFileSession.ts';
 import type {ScopedFileModule,ImageScope} from '../src/immich/managedFileSession.ts';
 import type {PollClock} from '../src/immich/managedSession.ts';
 import {GALLERY_FILE_BYTES as cap,GALLERY_PAGE_BYTES as budget} from '../src/immich/fileImageLeases.ts';
@@ -13,7 +13,7 @@ const page=Array.from({length:12},(_,i)=>'12345678-1234-4234-8234-'+String(i+2).
 const version='done:{"error":"none","status":200,"mime":"application/json","body":"eyJtYWpvciI6Mn0="}';
 const terminalError=(error:string)=>'done:'+JSON.stringify({error});
 const tickMicrotasks=async()=>{for(let i=0;i<60;i++)await Promise.resolve();};
-function fixture(initial:ImageScope='gallery',sessionKey=key){
+function fixture(initial:ImageScope='gallery',sessionKey=key,production=false){
   let scope=initial,active='',raw='pending',limit=0,last=0,now=0,nextTimer=0,closed=false;
   let directory=0;
   const timers=new Map<number,()=>void>(),files=new Map<string,number>(),calls:string[]=[],starts:{id:string;path:string;limit:number}[]=[];
@@ -56,14 +56,14 @@ function fixture(initial:ImageScope='gallery',sessionKey=key){
   };
   const path=()=>{
     const dir='Ab12'+String(directory).padStart(2,'0');
-    return '/tmp/immich-scoped-probe-v1/'+(scope==='gallery'?'gallery/gallery-page-'+dir+'/thumb-'+active.slice(7):'viewer/immich-probe-'+dir+'/'+active)+'.png';
+    return (production?'/tmp/immich-image-store-v1/':'/tmp/immich-scoped-probe-v1/')+(scope==='gallery'?'gallery/gallery-page-'+dir+'/thumb-'+active.slice(7):'viewer/immich-probe-'+dir+'/'+active)+'.png';
   };
   const file=(bytes=187833,overrides:object={})=>{
     assert.ok(active);assert.ok(bytes<=limit);
     raw='file:'+JSON.stringify({status:200,mime:'image/png',byteLength:bytes,path:path(),sha256:'a'.repeat(64),...overrides});tick();
   };
   return {module,clock,files,starts,calls,timers,tick,file,complete:(terminal:string)=>{raw=terminal;tick();},
-    session:()=>createScopedFileSession(server,sessionKey,module,initial,clock)};
+    session:()=>production?createProductionScopedFileSession(server,sessionKey,module,clock):createScopedFileSession(server,sessionKey,module,initial,clock)};
 }
 test('full page holds twelve thumbnails; thirteenth is local; metadata allowed; old generation cannot request after switch',async()=>{
   const f=fixture(),s=f.session(),g=s.source();
@@ -542,4 +542,25 @@ test('screen owner shutdown during worker handoff never admits queued selection'
   assert.equal(owner.close(),true);await p;
   assert.equal((await switching).kind,'closed');assert.equal((await waiting).kind,'closed');
   assert.equal(failures,0);assert.equal(f.timers.size,0);
+});
+
+test('production scoped factory accepts only the fixed production root across scope transitions',async()=>{
+  const f=fixture('gallery',key,true),s=f.session();
+  const p=s.source().viewerImage(page[0],undefined,'thumbnail');f.file();const image=await p;
+  assert.ok(image.uri.startsWith('file:///tmp/immich-image-store-v1/gallery/'));
+  assert.ok(await s.switchScope('viewer'));assert.equal(image.release(),'inactive');
+  const v=s.source().viewerImage(page[0]);f.file();const view=await v;
+  assert.ok(view.uri.startsWith('file:///tmp/immich-image-store-v1/viewer/'));
+  assert.ok(await s.refreshScope());assert.equal(view.release(),'inactive');
+  assert.ok(s.close());
+});
+test('production and diagnostic factories reject each other’s file roots',async()=>{
+  for(const production of [true,false]){
+    const f=fixture('gallery',key,production),s=f.session(),g=s.source();
+    const wrong=production?'immich-scoped-probe-v1':'immich-image-store-v1';
+    const p=assert.rejects(g.viewerImage(page[0],undefined,'thumbnail'),{message:'network'});
+    f.file(3,{path:'/tmp/'+wrong+'/gallery/gallery-page-Ab1200/thumb-1.png'});
+    await p;assert.throws(()=>s.source(),{message:'network'});
+    assert.equal(f.calls.filter(c=>c==='close').length,1);
+  }
 });

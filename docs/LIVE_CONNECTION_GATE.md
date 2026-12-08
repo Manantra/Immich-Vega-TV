@@ -1658,3 +1658,107 @@ The native factory must open the initial gallery scope. The double
 transition has additional filesystem cost; measure on target
 hardware before accepting it for release. No claim of cache eviction,
 retail behavior or live-gate clearance.
+
+## Production scoped module candidate and offline main-UI build (2026-12-08)
+
+Introduced the independently named ImmichScopedTransport native module
+(0.0.1) and explicit createProductionScopedFileSession factory. The
+existing diagnostic factories retain their original path admission.
+Production accepts only /tmp/immich-image-store-v1/gallery/ and
+/viewer/ beneath the fixed native root, with the existing exact file
+name, MIME, byte, generation and lease checks. Neither namespace is
+accepted in the other factory. The native root must pass directory
+owner/mode/no-follow lock checks and recover both stores before
+admission. The application-specific /tmp isolation and recovery
+behavior still need verification on retail hardware.
+
+ScopedTransportCore adds an explicit read-only route allowlist in
+front of Session's independent admission and scoped worker. GET
+server/version, albums/list/detail, people list with hidden=false
+and exact asset thumbnail/preview paths; POST only search/metadata
+with the existing bounded body. No portraits, original assets,
+video, mutation, alternate CA path, origin override per request or
+legacy image-body envelope. Successful JSON metadata is bounded
+to 2 MiB (version 64 KiB), base64 encoded; HTTP errors discard
+response bodies. File terminals carry only restricted MIME, length,
+path and digest, not image bytes. Native key-string wiping remains
+best effort; runtime/libcurl/SDK copies are not proven erased.
+Metadata search JSON semantics and authorization still rely on the
+existing validated client/server contract; native admission is not a
+full JSON-schema or server-version/permission validator.
+
+The fresh SDK module is staged from explicitly enumerated shared
+headers, without the diagnostic adapters or offline fixture images.
+The staging script derives the same previously tested curl multi
+transfer implementation, retains fixed public CA and TLS verification,
+no redirects/proxy/netrc/cookies, and selects pinned libcurl 8.23.0,
+OpenSSL 3.5.10 and c-ares 1.34.9 with threaded resolver disabled.
+The resolver build guard is explicitly restricted to this separate
+scoped candidate target. SDK linkage/notice and current dependency
+security clearance remain open; no production package distribution.
+The shared candidate headers remain in tests/cares-vega for now;
+the staging allowlist copies exact source files, not a probe package.
+
+Host verification: 260/260 TypeScript tests, three staging tests,
+production scoped C++ test and main SDK typecheck passed. Host C++
+test injects synthetic response bytes, verifies exact request origin,
+API prefix and fixed public CA path, read-only route rejection, a
+70,000-byte metadata body, error-body suppression, cancellation,
+account replacement, private-root symlink rejection and pathname
+removal. It does not perform TLS or decode the image bytes. The
+new host and stage tests are included in core CI. SDK 2.0.15159
+official fresh basic-turbo-module generation, offline dependencies,
+codegen, JS build and ARM64 Release cross-compile passed.
+Native library SHA-256:
+7a49df363d08e12559f9c8ca2f20980763fcf8d344b2ef9218d4c06ceb675024.
+
+The separate main-UI consumer uses ImmichScopedApp.tsx, which
+lazily imports the exact new module only if a future live connection
+is admitted. The legacy native entry remains offline. Existing
+LIVE_CONNECTIONS_ENABLED remains false, so no real address/key input
+or native network session is invoked during this smoke test.
+Fresh SDK consumer com.manantra.immichscopedcandidate, ARM64 Release,
+whole-app SDK typecheck and VPT manifest/ABI validation passed.
+Local artifact:
+.vega-local/ImmichScopedCandidateApp/build/aarch64-release/immichscopedcandidateapp_aarch64.vpkg
+Size 3439695 bytes; SHA-256:
+fed60fe29399d4fca06d76eb3625cce828a3b61ed188f17cc09fca7910c683e9
+The extracted sole native library is byte-identical to the new module.
+The only certificate asset is the independently verified pinned
+118-certificate public CA (SHA-256 427c064216761a1e72a8b30f0d954d08cb6e4435a82091fb865afd20c8497285).
+The only video asset is the previously generated synthetic demo
+(SHA-256 9d3a106125e5c093c89b9e91ec04eb1e3a340e77c83caf78894e09bae777004d).
+No diagnostic native library, synthetic network keys, fixture CA or
+private key asset observed in the package checks. VPT reports zero
+manifest errors, successful ABI and default-icon/network-manager
+optional-privilege information plus regenerated meta-info warning.
+No added Wi-Fi credential, scan or network admin privileges. Final
+manifest least-privilege review remains required; existing offline
+demo media services are retained.
+
+Installed exact independent candidate on verified simulated ARM64
+Vega OS 2.0 emulator-5554; only that package added, main and all
+previous packages preserved. First launch briefly VISIBLE then absent
+before screen capture. No matching app-scoped snapshot error or
+candidate crash-vault artifact was found; cause unknown. One
+diagnostic relaunch with package-filtered follow log before launch
+remained same instance VISIBLE at cumulative 2, 8 and 18 second
+checkpoints. No matched fatal/error strings in the bounded retrieved
+startup log (1151 bytes). Visual inspection: welcome login-disabled
+note; example-only server setup; second step displays four read
+permissions and no real key field, server connection not yet
+available; offline demo library cover, two timeline thumbnails and
+first larger demo preview displayed. This is a limited offline
+main-UI smoke result after a failed first start, not a clean
+cold-start pass, full regression suite or native-module runtime
+admission. Local-only evidence in
+.vega-local/scoped-production-runtime. Candidate remains installed;
+main unchanged. No raw screenshots/logs published; no real user
+credentials, Immich server, or live gate change.
+
+Next: isolated direct native scoped-module runtime verification and
+positive/negative HTTPS against an approved synthetic test endpoint
+with the actual public CA, followed by integrated main-UI live-flow
+testing only under a separately reviewed test admission. No real
+login gate toggle before release evidence. Recheck first-start
+stability, target-specific performance and exact retail architecture.

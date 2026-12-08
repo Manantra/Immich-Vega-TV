@@ -5843,3 +5843,26 @@ The legacy module remains available for explicitly staged isolated
 transport diagnostics. Production scoped module integration and
 release-gate review are still required; no diagnostic native module
 may be substituted for production. See docs/LIVE_CONNECTION_GATE.md.
+
+### Independent scoped production candidate (2026-12-08)
+
+The new ImmichScopedTransport adapter and core are under scoped/.
+Use the official SDK 2.0.15159 fresh template:
+```bash
+vega project generate -t basic-turbo-module -n ImmichScopedTransport \
+  --idlPackage com.manantra.immich.scopedtransport \
+  --outputDir "$PWD/.vega-local/ImmichScopedTransportCandidate"
+python3 scripts/stage-production-scoped-transport.py stage .vega-local/ImmichScopedTransportCandidate
+(cd .vega-local/ImmichScopedTransportCandidate && npm install --offline --ignore-scripts && npm run kepler-codegen)
+python3 scripts/stage-production-scoped-transport.py adapter .vega-local/ImmichScopedTransportCandidate
+```
+Build JS, then ARM64 Release using the staged pinned transport archives
+and the existing c-ares source archive, with IMMICH_TRANSPORT_SOURCES
+and IMMICH_CARES_ARCHIVE set through the official CMake flags.
+Use a fresh output directory. Pack locally without scripts and stage
+only this exact module into scripts/prepare-scoped-candidate-app.sh's
+independent consumer. The live gate is checked closed by that script.
+The existing legacy module staging script is unchanged and remains
+offline. Do not copy candidate binaries into version control, or
+substitute this test build for a store release. Detailed build and
+offline runtime evidence/limitations: docs/LIVE_CONNECTION_GATE.md.

@@ -31,8 +31,9 @@ export class FileImageLeases {
   private directory='';
   private token:string;
   private clean:boolean|undefined;
-  constructor(token:string,private readonly native:NativeOwner,private profile:FileLeaseProfile='legacy-viewer'){
-    if(typeof token!=='string'||!token||!Object.prototype.hasOwnProperty.call(profiles,profile))throw new ImmichError('config');
+  constructor(token:string,private readonly native:NativeOwner,private profile:FileLeaseProfile='legacy-viewer',private readonly rootKind:'diagnostic'|'production'='diagnostic'){
+    if(typeof token!=='string'||!token||!Object.prototype.hasOwnProperty.call(profiles,profile)||
+       (rootKind!=='diagnostic'&&rootKind!=='production')||(rootKind==='production'&&profile==='legacy-viewer'))throw new ImmichError('config');
     this.token=token;
   }
   // Remaining compressed bytes. Released-but-not-yet-removed leases
@@ -85,7 +86,10 @@ export class FileImageLeases {
     try{
       if(job.limit===null||typeof raw!=='string'||raw.length>512||!raw.startsWith('file:'))throw Error();
       const v=JSON.parse(raw.slice(5));
-      const {root,directory,count}=profiles[this.profile];
+      const {root:diagnosticRoot,directory,count}=profiles[this.profile];
+      const root=this.rootKind==='production'
+        ?'/tmp/immich-image-store-v1/'+(this.profile==='scoped-gallery'?'gallery/':'viewer/')
+        :diagnosticRoot;
       if(!v||typeof v!=='object'||Array.isArray(v)||
         Object.keys(v).sort().join(',')!=='byteLength,mime,path,sha256,status'||
         !Number.isInteger(v.status)||v.status<200||v.status>=300||v.status===204||v.status===205||

@@ -30,6 +30,13 @@ export function createManagedFileSession(server:string,key:string,module:Managed
     close:engine.close,subscribeInvalidation:engine.subscribeInvalidation};
 }
 export function createScopedFileSession(server:string,key:string,module:ScopedFileModule,initial:ImageScope='gallery',clock=realClock){
+  return scopedFileSession(server,key,module,initial,clock,'diagnostic');
+}
+// Explicit separate namespace; diagnostic paths are never accepted here.
+export function createProductionScopedFileSession(server:string,key:string,module:ScopedFileModule,clock=realClock){
+  return scopedFileSession(server,key,module,'gallery',clock,'production');
+}
+function scopedFileSession(server:string,key:string,module:ScopedFileModule,initial:ImageScope,clock:PollClock,rootKind:'diagnostic'|'production'){
   if((initial!=='gallery'&&initial!=='viewer')||typeof module.switchScope!=='function'||typeof module.releaseImage!=='function')throw new ImmichError('config');
   const bridge:ManagedFileModule={
     openSession:(origin,prefix,key)=>module.openSession(origin,prefix,key,initial),
@@ -39,11 +46,11 @@ export function createScopedFileSession(server:string,key:string,module:ScopedFi
     closeSession:(...args)=>module.closeSession(...args),
     releaseImage:(...args)=>module.releaseImage(...args),
   };
-  const engine=createEngine(server,key,bridge,clock,{initial,switchScope:(token,scope)=>module.switchScope(token,scope)});
+  const engine=createEngine(server,key,bridge,clock,{initial,switchScope:(token,scope)=>module.switchScope(token,scope),rootKind});
   return {client:engine.client,source:engine.source,switchScope:engine.switchScope,refreshScope:engine.refreshScope,close:engine.close};
 }
 function createEngine(server:string,key:string,module:ManagedFileModule,clock:PollClock,
-    scoped?:{initial:ImageScope;switchScope:(token:string,scope:ImageScope)=>boolean}){
+    scoped?:{initial:ImageScope;switchScope:(token:string,scope:ImageScope)=>boolean;rootKind:'diagnostic'|'production'}){
   if(typeof module.releaseImage!=='function')throw new ImmichError('config');
   const api=normalizeServer(server),base=readUrl(api);
   const secret=key.trim();
@@ -52,7 +59,7 @@ function createEngine(server:string,key:string,module:ManagedFileModule,clock:Po
   try{token=module.openSession(base.origin,base.pathname,secret);}catch{throw new ImmichError('config');}
   if(typeof token!=='string'||!token)throw new ImmichError('config');
   let scope:ImageScope=scoped?.initial??'viewer',switching=false;
-  const owner=new FileImageLeases(token,module,scoped?(scope==='gallery'?'scoped-gallery':'scoped-viewer'):'legacy-viewer'),queue=new RequestQueue();
+  const owner=new FileImageLeases(token,module,scoped?(scope==='gallery'?'scoped-gallery':'scoped-viewer'):'legacy-viewer',scoped?.rootKind),queue=new RequestQueue();
   type Generation={controller:AbortController;listeners:Set<()=>void>};
   const fresh=():Generation=>({controller:new AbortController(),listeners:new Set()});
   let generation=fresh();

@@ -61,6 +61,30 @@ class EvidenceTest(unittest.TestCase):
             self.assertEqual(sha((self.out / filename).read_bytes()), expected)
         self.assertEqual(len(list(self.out.iterdir())), 6)
 
+    def test_optional_cares_exact_bytes(self):
+        archive = self.root / "cares.tar.gz"
+        with tarfile.open(archive, "w:gz") as stream:
+            for name, data in (("LICENSE.md", b"fixture MIT text"), ("AUTHORS", b"fixture authors")):
+                info = tarfile.TarInfo("c-ares-1.34.9/" + name)
+                info.size = len(data)
+                stream.addfile(info, io.BytesIO(data))
+        with patch.object(evidence, "CARES_SHA256", sha(archive.read_bytes())):
+            evidence.collect(self.root, self.ca, self.mpl, self.out, archive)
+        self.assertEqual((self.out / "c-ares-LICENSE.md").read_bytes(), b"fixture MIT text")
+        self.assertEqual((self.out / "c-ares-AUTHORS.txt").read_bytes(), b"fixture authors")
+        self.assertIn("Optional diagnostic candidate", (self.out / "SOURCES.txt").read_text())
+        for line in (self.out / "SHA256SUMS").read_text().splitlines():
+            expected, filename = line.split("  ")
+            self.assertEqual(sha((self.out / filename).read_bytes()), expected)
+        self.assertEqual(len(list(self.out.iterdir())), 8)
+
+    def test_modified_cares_rejected(self):
+        archive = self.root / "cares.tar.gz"
+        archive.write_bytes(b"modified")
+        with self.assertRaises(ValueError):
+            evidence.collect(self.root, self.ca, self.mpl, self.out, archive)
+        self.assertFalse(self.out.exists())
+
     def test_modified_mpl_rejected(self):
         self.mpl.write_bytes(b"modified")
         with self.assertRaises(ValueError):

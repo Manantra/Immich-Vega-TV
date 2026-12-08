@@ -465,3 +465,26 @@ profile and six monitor tests passed (16/16), including wrong content,
 preexisting files, symlinks, FIFO and timeout. Third attempt uses
 fresh independent package com.manantra.immichofflinenavprofile3;
 no existing app reset/uninstall. Runtime still needs verification.
+
+## Third profile package build (2026-12-08)
+
+At d7acdd0, fresh official helloWorld consumer
+com.manantra.immichofflinenavprofile3, unchanged audit-v2 sources
+and verified 0.0.26 module. SDK 2.0.15159 whole-app TypeScript check
+and ARM64 Release build passed; VPT reports zero manifest errors,
+successful ABI validation, default icon information and regenerated
+meta-info warning. Verified exact manifest identity and interactive
+component, OS minimum/target 2.0, no explicit network manager,
+expected JS/native audit markers, no certificate/key/video assets,
+and byte-identical sole native library.
+
+Local artifact:
+.vega-local/CaresOfflineNavigationProfile3Probe/build/aarch64-release/caresofflinenavigationprofile3probe_aarch64.vpkg
+Size: 2586838 bytes.
+SHA-256: 4a83d304a0c6f9e3c5385a89fae5b9f93abbb5c5c2ce9c36a387374ca748cf53
+
+Host pressure level rose to 2 after build and remained 2 at subsequent
+preflight. No install or runtime started. Continue independent
+release tasks until normal pressure is restored; do not terminate
+unrelated applications. The corrected profile tests are now part of
+the core CI workflow. Earlier profile packages remain untouched.

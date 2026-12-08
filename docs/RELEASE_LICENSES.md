@@ -352,3 +352,77 @@ regression tests passed. No shipped trust asset, app binary or SDK was
 changed. The source availability mechanism for distribution, exact native
 runtime notices, complete corresponding source and Amazon terms remain
 unresolved. The local archive is still only a draft.
+
+## Optional c-ares candidate notice evidence (2026-12-08)
+
+The 1.34.9 archive used by the isolated resolver/file-owner candidate
+has the same SHA-256 as the existing diagnostic CMake pin
+(9364b70a12eb59a06830fb488d9357f90100dff0d98b23ea3593a183d43e6f2f).
+Its root LICENSE.md identifies MIT and refers to AUTHORS. Both files
+are preserved byte-for-byte, not substituted with a newer notice.
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 scripts/collect-transport-license-evidence.py \
+  .vega-local/transport-upstream \
+  .vega-local/ImmichVegaTV/assets/immich-public-ca.pem \
+  .vega-local/license-review/MPL-2.0.txt \
+  .vega-local/license-review/cares-candidate-evidence \
+  --cares-archive .vega-local/cares-evaluation/c-ares-1.34.9.tar.gz
+(cd .vega-local/license-review/cares-candidate-evidence && shasum -a 256 -c SHA256SUMS)
+```
+
+All seven listed content digests verified; eight files including
+SHA256SUMS. LICENSE.md SHA-256
+460f5e768fda3752ca2169a95df062578a10fb126bfd65f3b9b1a1bed2f84807;
+AUTHORS SHA-256
+10274d04e1aa59b340e84dbef26550bfc9827fc70908f78bfa755e1a8729939b.
+Seven collector tests passed, including original optional candidate
+bytes and rejection of modified archive. The default collection
+remains unchanged. The actual production candidate has not yet been
+linked against c-ares; if selected, preserve exact source archive,
+audit retained link inputs and integrate its notices in the final
+corresponding-source/release process. This does not reverify upstream
+signature or current security status, or constitute release clearance.
+
+## SDK distribution questions for qualified review (2026-12-08)
+
+Official Amazon Program Materials License Agreement and Developer
+Services Agreement reviewed again, along with GNU's GPL FAQ:
+- https://developer.amazon.com/support/legal/pml
+- https://developer.amazon.com/support/legal/da
+- https://www.gnu.org/licenses/gpl-faq.html
+
+Both Amazon agreements restrict combinations that would impose
+disclosure or redistribution duties on proprietary additional
+materials. The existing actual 0.0.2 native inventory identifies static
+SDK inputs libturbomoduleAPI.a, libJsonContainer.a, libLogger.a and
+compiler runtime requests, as well as shared libkeplerscript.so and
+libapmf.so. These are concrete review items, not a finding of violation.
+A GPL system-library exception requires analysis of the actual component
+and its role; neither static nor dynamic linkage alone settles it.
+
+Questions to resolve with Amazon and qualified rights review:
+1. For a GPL-3.0-only third-party Vega application using the documented
+   native TurboModule SDK, which generated code, static archives and
+   referenced system bundles may be redistributed, under which exact
+   license and notice terms?
+2. Which required SDK artifacts are supplied by the device/runtime
+   versus copied into the submitted app? Is a supported interface-only
+   or dynamically linked alternative available for the three identified
+   SDK archives, and how can a release build verify this?
+3. Is corresponding source for any redistributable combined component
+   available or excluded under an applicable system-library analysis?
+   Can the end user receive applicable source/build/install information
+   without redistributing restricted SDK materials?
+4. Which Vega Appstore signing, DRM and device installation restrictions
+   apply to a free open-source app, and what supported distribution
+   options preserve applicable GPL rights?
+5. What license and attribution obligations apply to generated native
+   adapter code and exact LLVM/compiler runtime components?
+
+Amazon can explain its terms and supported architectures, but a support
+reply alone may not resolve all third-party GPL rights. Do not publish
+the draft source archive as complete, accept terms, relicense, add a
+linking exception or assume that a photo-only scope eliminates SDK
+linkage. Obtain the actual final link inventory and rights determination.
+Questions prepared only; no external message submitted.

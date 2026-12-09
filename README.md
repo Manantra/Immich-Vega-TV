@@ -2,7 +2,22 @@
 
 An independent, open-source, remote-friendly Immich client for Amazon Fire TV devices running Vega OS.
 
-**Status:** Planning and initial development. No installable app or Amazon Appstore release is available yet.
+**Status (2026-12-10):** Active development. An offline TV prototype
+and experimental native HTTPS integration are under test. Live server
+login remains disabled. No public installable release or Amazon Appstore
+listing is available.
+
+**Looking for the app source?** The current code, tests and technical
+documentation are on the
+[feature/immich-photo-mvp development branch](https://github.com/Manantra/Immich-Vega-TV/tree/feature/immich-photo-mvp).
+The default branch contains the reviewed overview; the development
+branch is not a production release.
+
+- [Source code](https://github.com/Manantra/Immich-Vega-TV/tree/feature/immich-photo-mvp/src)
+- [Technical documentation](https://github.com/Manantra/Immich-Vega-TV/tree/feature/immich-photo-mvp/docs)
+- [Integration pull request](https://github.com/Manantra/Immich-Vega-TV/pull/2)
+- [GitHub Actions](https://github.com/Manantra/Immich-Vega-TV/actions)
+- [Development workflow](https://github.com/Manantra/Immich-Vega-TV/blob/feature/immich-photo-mvp/docs/CONTRIBUTING.md)
 
 ## Goals
 

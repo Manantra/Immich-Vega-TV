@@ -1,0 +1,91 @@
+name: Core API tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Ensure FFmpeg is installed
+        run: command -v ffmpeg && command -v ffprobe || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - run: bash -n scripts/prepare-vega.sh && bash -n scripts/generate-demo-video.sh && bash -n scripts/smoke-vvd.sh && bash -n scripts/build-baseline.sh && bash -n scripts/collect-vvd-crash.sh && bash -n scripts/vvd-ci-target.sh
+      - run: python3 tests/test_main_component.py
+      - run: python3 tests/test_crash_summary.py
+      - run: python3 tests/test_package_identity.py
+      - run: python3 tests/test_transport_sources.py
+      - run: python3 tests/test_immich_api_contract.py
+      - run: bash -n scripts/run-immich-hosted-contract.sh
+      - run: IMMICH_TEST_REAL_FFMPEG=1 PYTHONDONTWRITEBYTECODE=1 python3 tests/test_hosted_immich_contract.py
+      - run: python3 tests/test_public_ca.py
+      - run: python3 tests/test_transport_license_evidence.py
+      - run: python3 tests/test_vega_bundle_inventory.py
+      - run: python3 tests/test_vega_native_inventory.py
+      - run: python3 tests/test_release_evidence.py
+      - run: python3 tests/test_verify_scoped_candidate.py
+      - run: python3 tests/test_vega_resolver_audit.py
+      - run: python3 tests/test_vega_dns_tcp_fixture.py
+      - run: python3 tests/test_multi_https_stage.py
+      - run: python3 tests/test_stage_production_scoped_transport.py
+      - run: python3 tests/test_vega_mit_notices.py
+      - run: python3 tests/test_source_draft.py
+      - run: python3 tests/test_ca_source.py
+      - run: python3 tests/test_vega_https_probe_server.py
+      - run: python3 tests/test_native_lifecycle_probe.py
+      - run: python3 tests/test_managed_dns_probe.py
+      - run: python3 tests/test_vega_response_cancel_fixture.py
+      - run: python3 tests/test_vega_managed_image_fixture.py
+      - run: python3 tests/test_vega_managed_formats_fixture.py
+      - run: python3 tests/test_managed_memory_controls.py
+      - run: python3 tests/test_verified_main_restore.py
+      - run: python3 tests/test_vega_managed_render_fixture.py
+      - run: python3 tests/test_vega_scoped_fixture.py
+      - run: python3 tests/test_scoped_render_assets.py
+      - run: python3 tests/test_compare_scoped_renderer_memory.py
+      - run: python3 tests/test_export_vega_renderer_repro.py
+      - run: python3 tests/test_managed_recovery_probe.py
+      - run: bash scripts/test-synthetic-bridge-envelope.sh
+      - run: bash -n scripts/run-vvd-ui.sh
+      - run: bash tests/vvd-ui-target.test.sh
+      - run: python3 tests/test_vvd_minimal_ui_target.py
+      - run: python3 tests/test_vvd_quality_focus.py
+      - run: bash tests/vvd-hosted-suite.test.sh
+      - run: python3 -m py_compile tests/vvd-offline-ui.py tests/vvd-offline-ui-v2.py tests/vvd_memory_monitor.py
+      - run: python3 tests/test_vvd_memory_monitor.py
+      - run: python3 tests/test_offline_navigation_profile.py
+      - run: python3 tests/test_compare_video_memory.py
+      - run: python3 tests/test_compare_video_frames.py
+      - run: bash tests/prepare-vega.test.sh
+      - run: bash tests/smoke-vvd.test.sh
+      - run: bash tests/runtime-check.test.sh
+      - run: bash -n scripts/verify-packages.sh && bash tests/verify-packages.test.sh
+      - run: bash -n scripts/stage-native-session-app.sh && bash -n scripts/verify-native-session-app.sh && bash -n scripts/verify-no-dso.sh
+      - run: bash tests/verify-no-dso.test.sh
+      - run: node --experimental-transform-types --test tests/*.test.ts
+  native-https:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev libssl-dev pkg-config openssl
+      - run: bash scripts/test-native-https.sh
+      - run: python3 tests/test_managed_worker_peer_end.py
+      - run: bash scripts/test-multi-https.sh
+      - run: bash scripts/test-native-session.sh
+      - run: bash scripts/test-split-image-session.sh
+      - run: bash scripts/test-private-images.sh
+      - run: bash scripts/test-gallery-page-budget.sh
+      - run: bash scripts/test-gallery-private-page.sh
+      - run: bash scripts/test-scoped-image-session.sh
+      - run: bash scripts/test-image-dimensions.sh
+      - run: bash scripts/test-production-scoped-transport.sh
+      - run: bash scripts/test-production-scoped-https.sh
+      - run: python3 tests/test_public_https_identity.py
+      - run: bash scripts/test-image-recovery-root.sh
+      - run: bash scripts/test-recovery-fixture.sh
+      - run: bash scripts/test-file-image-session.sh
+      - run: bash scripts/test-managed-worker.sh

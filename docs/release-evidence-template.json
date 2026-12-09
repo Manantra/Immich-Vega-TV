@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "source_commit": null,
+  "target_architectures": [],
+  "artifacts": {},
+  "gates": {
+    "R01": {
+      "status": "open"
+    },
+    "R02": {
+      "status": "open"
+    },
+    "R03": {
+      "status": "open"
+    },
+    "R04": {
+      "status": "open"
+    },
+    "R05": {
+      "status": "open"
+    },
+    "R06": {
+      "status": "open"
+    },
+    "R07": {
+      "status": "open"
+    },
+    "R08": {
+      "status": "open"
+    },
+    "R09": {
+      "status": "open"
+    },
+    "R10": {
+      "status": "open"
+    },
+    "R11": {
+      "status": "open"
+    },
+    "R12": {
+      "status": "open"
+    },
+    "R13": {
+      "status": "open"
+    },
+    "R14": {
+      "status": "open"
+    },
+    "R15": {
+      "status": "open"
+    },
+    "R16": {
+      "status": "open"
+    },
+    "R17": {
+      "status": "open"
+    },
+    "R19": {
+      "status": "open"
+    }
+  }
+}

@@ -10,3 +10,19 @@ build/
 *.pem
 *.key
 .DS_Store
+
+# Locally generated Vega SDK project
+.vega-local/
+
+# Local-only diagnostics, build outputs and credentials
+__pycache__/
+*.pyc
+.local-test/
+.private/
+*.apk
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.so
+*.a

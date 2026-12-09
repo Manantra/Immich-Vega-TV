@@ -1,0 +1,110 @@
+name: Experimental Vega virtual-device smoke test
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/immich-photo-mvp
+    paths:
+      - .github/workflows/virtual-vega.yml
+      - scripts/smoke-vvd.sh
+      - scripts/vvd-ci-target.sh
+      - scripts/collect-vvd-crash.sh
+      - scripts/configure-media.cjs
+      - scripts/prepare-vega.sh
+      - 'src/**'
+      - scripts/run-vvd-ui.sh
+      - tests/vvd-offline-ui.py
+      - tests/vvd-offline-ui-v2.py
+      - tests/vvd_quality_focus.py
+      - tests/vvd_minimal_ui_target.py
+permissions:
+  contents: read
+concurrency:
+  group: virtual-vega-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  vvd:
+    name: VVD ${{ matrix.variant }}
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [immich]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      NONINTERACTIVE: 'true'
+      VEGA_SDK_VERSION: '2.0.15159'
+      VVD_HEADLESS: '1'
+      IMMICH_DISPOSABLE_CI: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check host virtualization
+        run: |
+          uname -m
+          df -h .
+          ls -l /dev/kvm
+          # Only adjust permissions on this disposable hosted runner if needed.
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+          python3 scripts/vvd-preflight.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install host prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends curl tar jq ca-certificates build-essential ffmpeg lz4 libgl1 libegl1 libxkbcommon0 python3-venv
+      - name: Install SDK including virtual device
+        run: |
+          curl -fsSL https://sdk-installer.vega.labcollab.net/get_vvm.sh -o "$RUNNER_TEMP/get_vvm.sh"
+          SKIP_SDK_INSTALL=true bash "$RUNNER_TEMP/get_vvm.sh"
+          export PATH="$HOME/vega/bin:$PATH"
+          unset SKIP_VVD_INSTALL
+          vega sdk install "$VEGA_SDK_VERSION" --non-interactive
+          echo "$HOME/vega/bin" >> "$GITHUB_PATH"
+      - name: Build app and resolve entry point
+        run: |
+          if [[ -f "$HOME/vega/env" ]]; then source "$HOME/vega/env"; fi
+          vega sdk use "$VEGA_SDK_VERSION"
+          if [[ "${{ matrix.variant }}" == baseline ]]; then
+            bash scripts/build-baseline.sh
+          else
+            bash scripts/build-native.sh
+          fi
+          component="$(python3 scripts/main-component.py .vega-local/ImmichVegaTV/manifest.toml)"
+          echo "APP_COMPONENT=$component" >> "$GITHUB_ENV"
+      - name: Start VVD and app
+        run: |
+          if [[ -f "$HOME/vega/env" ]]; then source "$HOME/vega/env"; fi
+          timeout 300 bash scripts/smoke-vvd.sh .vega-local/ImmichVegaTV/build/x86_64-release/immichvegatv_x86_64.vpkg "$APP_COMPONENT"
+      - name: Offline TV feature suite (Appium)
+        env:
+          IMMICH_UI_HOSTED_SUITE: '1'
+          IMMICH_RESET_APPROVED: '1'
+        run: |
+          if [[ -f "$HOME/vega/env" ]]; then source "$HOME/vega/env"; fi
+          timeout 1500 bash scripts/run-vvd-ui.sh
+      - name: Upload raw offline UI diagnostic screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: immich-vega-ui-screenshots-${{ github.sha }}
+          path: ui-screenshots/**/*.png
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Capture runtime diagnostics
+        if: failure()
+        run: |
+          if command -v vega >/dev/null; then
+            timeout 90 bash scripts/collect-vvd-crash.sh || true
+          fi
+      - name: Stop virtual device
+        if: always()
+        run: |
+          if command -v vega >/dev/null && [[ -n "${IMMICH_CI_DEVICE_SERIAL:-}" ]]; then
+            source scripts/vvd-ci-target.sh
+            if require_disposable_ci && require_ci_target "$IMMICH_CI_DEVICE_SERIAL"; then timeout 60 vega virtual-device stop || true; fi
+          fi
